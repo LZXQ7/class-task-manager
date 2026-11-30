@@ -65,6 +65,21 @@ Page({
     loading: true,
     failed: false,
     list: [],
+    /**
+     * 分类筛选（2026-11-29 方案2）：全部 / 调课 / 班费 / 请假 / 公告。
+     * _all 存全量视图项（未读口径的唯一来源），data.list 只放当前筛选的可见项——
+     * 这样左滑删除 / 折叠 / 卡片堆叠的 data-index 都落在可见列表上，不会错位。
+     */
+    filters: [
+      { key: 'all', text: '全部' },
+      { key: 'shift', text: '调课' },
+      { key: 'fee', text: '班费' },
+      { key: 'leave', text: '请假' },
+      { key: 'notice', text: '公告' }
+    ],
+    activeFilter: 'all',
+    filterCounts: { all: 0, shift: 0, fee: 0, leave: 0, notice: 0 },
+    unreadCount: 0,
     /* 1.0.8.85：左滑删除二次确认。删除是软删（进回收站可恢复），但仍是 destructive
        入口，统一弹确认；确认后才播飞入回收站动画。 */
     delShow: false,
@@ -88,6 +103,11 @@ Page({
      * ∨ 辅导员。原先这个入口在首页管理员卡片里，首页精简后归到通知页（发与看同一处）。
      */
     canPublish: false,
+    /**
+     * 请假审批权（2026-11-29）：与 leave 页 / classinfo 页同源，读 auth.login 下发的 canApprove。
+     * 决定「已收到 → 某某已审批」标签是否渲染；普通成员恒 false，连标签都不显示。
+     */
+    canApprove: false,
 
     /* 回收站（v0.7.13 需求②）：右下角常驻入口 + 弹层里的已删列表 */
     recycleShow: false,
@@ -120,7 +140,8 @@ Page({
     // 生产环境普通成员仍不可见，逻辑不变。
     const isDemo = !!(app && app.globalData && app.globalData.demo);
     const canPublish = isDemo || !!(app && app.isAdmin && app.isAdmin()) || !!(p && p.groupTag === 'X');
-    this.setData({ isSuper: s, canClear: !!(s && p.test), canPublish, demo: isDemo });
+    const canApprove = !!(app && app.canApprove && app.canApprove());
+    this.setData({ isSuper: s, canClear: !!(s && p.test), canPublish, canApprove, demo: isDemo });
 
     /* 按班查看（2026-10-28 需求）：从班级信息页切到某个班后点「通知」会带
      * `?classId=xx&name=示例班级C`。带班进来 = 只看这个班的通知（后端 msgList 有班级视角）；
@@ -139,11 +160,12 @@ Page({
     // 缓存按班级分槽（classId=0 是全局槽）：按班看时不能拿全局列表先顶，否则会闪一下别班的通知。
     const cached = notice.read(0, vc);
     if (cached) {
-      this.setData({ loading: false, list: withSwipe(notice.toItems(cached)) });
+      this._all = notice.toItems(cached);
+      this.setData({ loading: false, list: withSwipe(this._visible()) });
+      this._syncCounts();
     }
-    // 需求⑤：一进通知页就把「未读游标」推到最新 —— 返回首页 / 我的，红点立刻消失。
-    // 用缓存先推一次（同步渲染的那份就是用户此刻看到的），网络回来后再推一次。
-    if (cached && this._shouldAdvanceSeen()) notice.markSeen(cached, this._memberId());
+    /* 2026-11-29 方案2：进页面**不再**推进 seen 游标 —— 红点要保留到点开那条通知才消。
+       已读状态改由 notice_msg_read（后端 msgList 逐行 acked）承载，点开走 onOpen。 */
     this.setData({ viewClassId: vc, viewClassName: vn, navTitle: vn ? vn + ' · 通知' : '通知' });
     this.load();
   },
@@ -172,6 +194,113 @@ Page({
     if (!vc) return true;
     const p = (getApp().globalData && getApp().globalData.profile) || {};
     return vc === (Number(p.classId) || 0);
+  },
+
+  /* ---------------- 分类筛选 + 未读消费（2026-11-29 方案2） ---------------- */
+
+  /** 当前筛选下可见的项（_all 是未读/分类的唯一真源，data.list 只是它的视图）
+   *  ⚠️ filterKey 必须显式传入：onFilter 里 activeFilter 还没被 setData 生效，
+   *     若这里读 this.data.activeFilter 拿到的是**旧**分类 ⇒ 列表内容与 tab 恒差一档
+   *     （「一会有一会无」真根因，2026-11-29）。缺省回落仅供筛选态已稳定后的调用点用。 */
+  _visible(filterKey) {
+    const f = filterKey || this.data.activeFilter || 'all';
+    const all = this._all || [];
+    return f === 'all' ? all.slice() : all.filter(x => x.kind === f);
+  },
+
+  /**
+   * 角标与每个筛选 tab 的未读数必须从同一份数据算（来源二/三阶注意项②）：
+   * 排除自己发的 / forMe=false / 已 acked（notice_msg_read），与 utils/notice.unackedCount 同口径。
+   */
+  _syncCounts() {
+    const counts = { all: 0, shift: 0, fee: 0, leave: 0, notice: 0 };
+    (this._all || []).forEach((x) => {
+      if (x.isPublisher || x.forMe === false || x.acked) return;
+      counts.all += 1;
+      if (counts[x.kind] === undefined) counts.notice += 1;
+      else counts[x.kind] += 1;
+    });
+    // 把计数并进 filters，WXML 只认 item.count —— 避免动态下标表达式在真机基础库上静默失效
+    const filters = (this.data.filters || []).map(f => Object.assign({}, f, { count: counts[f.key] || 0 }));
+    this.setData({ filterCounts: counts, filters, unreadCount: counts.all });
+  },
+
+  onFilter(e) {
+    const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'all');
+    if (key === this.data.activeFilter) return;
+    this._passed = 0;
+    // 把新 key 显式传给 _visible：setData 是异步生效的，若这里调 this._visible()
+    // 读到的仍是旧 activeFilter ⇒ 列表停在上一分类（tab 变、内容不变 = 一会有一会无）。
+    this.setData({ activeFilter: key, list: withSwipe(this._visible(key)) }, () => this._restackSoon());
+  },
+
+  /**
+   * 点开通知卡片头部 = 消费未读（方案2「未读保留到点开才消」）。
+   * 🔴 动作通知（resync:）绝不在这里写 notice_msg_read：那张表同时是
+   *    schedule.resyncAfterShift 的一次性 claim，点开就写会让重排按钮永久失效。
+   *    动作通知的已读只在用户点重排按钮时由 onResync 消费。
+   */
+  onOpen(e) {
+    const id = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || 0);
+    const item = (this._all || []).find(x => x.id === id);
+    // 🔴 needAck 通知的 notice_msg_read 是「确认收到」的业务回执，不是单纯的已读标记：
+    //    点开头部就写会让「确认收到」按钮当场消失（2026-11-29 用户真机反馈）。
+    //    这类通知的红点保留到用户显式点「确认收到」才消；普通通知仍点开即已读。
+    if (!item || item.acked || item.isPublisher || item.resyncKind || item.needAck) return;
+    api.msgRead(this._noticeArg(id), { toast: false })
+      .then(() => this._markRead(id))
+      .catch(() => {});
+  },
+
+  /** 本地同步一条已读：内存缓存 / 全量视图 / 当前列表三处一起改，角标不回跳 */
+  _markRead(id) {
+    notice.patchAcked(id);
+    const patchOne = (x) => (x.id === id ? Object.assign({}, x, {
+      acked: true, canAck: false,
+      ackCount: (Number(x.ackCount) || 0) + 1,
+      ackText: x.recipientCount ? ((Number(x.ackCount) || 0) + 1) + '/' + x.recipientCount : '—'
+    }) : x);
+    this._all = (this._all || []).map(patchOne);
+    this.setData({ list: (this.data.list || []).map(patchOne) });
+    this._syncCounts();
+  },
+
+  /**
+   * 一键已读：只处理当前筛选下的普通未读通知，动作通知一律跳过（claim 不能被批量消费）。
+   * 逐条走既有 api.msgRead —— 后端已鉴权、INSERT IGNORE 幂等、带 classId 切班隔离，
+   * 不为「批量」另开后端 action（不新增表/不改云函数，纯前端即可落地）。
+   */
+  onReadAll() {
+    if (this._readingAll) return;
+    const ids = this._visible()
+      .filter(x => !x.acked && !x.isPublisher && x.forMe !== false && !x.resyncKind)
+      .map(x => x.id);
+    if (!ids.length) { util.toast('当前没有可一键已读的通知'); return; }
+    this._readingAll = true;
+    const run = (from) => {
+      const part = ids.slice(from, from + 6);
+      if (!part.length) return Promise.resolve();
+      return Promise.all(part.map(id => api.msgRead(this._noticeArg(id), { toast: false })))
+        .then(() => run(from + 6));
+    };
+    run(0)
+      .then(() => {
+        ids.forEach(id => notice.patchAcked(id));
+        const done = {};
+        ids.forEach(id => { done[id] = 1; });
+        const patchOne = (x) => (done[x.id] ? Object.assign({}, x, { acked: true, canAck: false }) : x);
+        this._all = (this._all || []).map(patchOne);
+        this._passed = 0;
+        this.setData({ list: withSwipe(this._visible()) }, () => this._restackSoon());
+        this._syncCounts();
+        this._readingAll = false;
+        util.toast('已读 ' + ids.length + ' 条');
+      })
+      .catch(() => {
+        this._readingAll = false;
+        util.toast('部分标记失败，请重试');
+        this.load();
+      });
   },
 
   /**
@@ -221,8 +350,12 @@ Page({
   },
 
   load(done) {
-    // 已经有内容就别再退回骨架：刷新过程对用户应当是无感的
-    const hasContent = !!(this.data.list && this.data.list.length);
+    // 「有没有内容」必须取**全量真源 _all**，不能取 data.list —— 后者在通知中心升级后
+    // 只是「当前分类的可见切片」：切到空分类它就是 0，任何一次 load()（切班 onShow /
+    // 一键已读失败重试 / 恢复 / 900ms 重试）都会据此把 loading 打成 true、筛选条消失；
+    // 网络再失败连 failed 也为 true，正好复现「筛选条时不时显示 / 切换一下又不显示」。
+    // _all 在 onLoad 命中缓存时就已同步注入，用它判定既正确又不闪骨架（M1/M5 状态语义）。
+    const hasContent = !!((this._all || []).length);
     this.setData({ loading: !hasContent, failed: false });
     // 班级视角（2026-10-28）：带 classId 时后端只回该班归属的通知（超管任意活动班 /
     // 辅导员限绑定班，越权时后端静默回落成老口径，不会白屏）
@@ -231,11 +364,12 @@ Page({
       .then((list) => {
         this._retriedOnce = false;
         notice.write(list, vc);
-        // 需求⑤：拿到最新列表后同步推进未读游标（仅当列表口径 = 角标口径，见 _shouldAdvanceSeen）
-        if (this._shouldAdvanceSeen()) notice.markSeen(list, this._memberId());
+        // 2026-11-29 方案2：不再推进 seen 游标（红点点开才消），角标只认 notice_msg_read
+        this._all = notice.toItems(list);
+        this._syncCounts();
         // 列表整批换掉 → 堆叠从头算（不重置的话，旧的第几层会挂到新列表上）
         this._passed = 0;
-        this.setData({ loading: false, list: withSwipe(notice.toItems(list)) }, () => {
+        this.setData({ loading: false, list: withSwipe(this._visible()) }, () => {
           // 渲染完再量：此时可能已经滚了一段，但首卡还没被钉住（_passed=0）→ 量得到自然位置
           this._measureStack(() => this._applyPile(this._lastScroll || 0));
         });
@@ -267,14 +401,7 @@ Page({
       .then(() => {
         this._acking = false;
         util.toast('已确认收到');
-        notice.patchAcked(id);            // 同步内存缓存，「我的」页角标不会跳回去
-        const list = this.data.list.map((x) => {
-          if (x.id !== id || x.acked) return x;
-          const next = Object.assign({}, x, { acked: true, ackCount: x.ackCount + 1 });
-          next.ackText = next.recipientCount ? (next.ackCount + '/' + next.recipientCount) : '—';
-          return next;
-        });
-        this.setData({ list });
+        this._markRead(id);               // 同步内存缓存 + 全量视图 + 角标计数（三处同源）
       })
       .catch(() => { this._acking = false; });
   },
@@ -290,9 +417,7 @@ Page({
       .then(() => {
         this._resyncing = false;
         util.toast('排班已更新');
-        notice.patchAcked(id);
-        const list = this.data.list.map((x) => (x.id === id ? Object.assign({}, x, { acked: true }) : x));
-        this.setData({ list });
+        this._markRead(id);               // 消费 claim 后同步已读（动作通知绝不由 onOpen 批量写）
       })
       .catch((err) => {
         this._resyncing = false;
@@ -326,19 +451,24 @@ Page({
   },
   _doDelete(id, index) {
     this._deleting = true;
+    this._flyId = id;   // 飞行期间记下目标 id：切分类/换班会换掉整个 list，旧下标会失效
     const req = api.msgDelete(this._noticeArg(id), { toast: false });
     Promise.all([
       req,
       new Promise((resolve) => { this._flyToTrash(index, resolve); })
     ]).then(() => {
       this._deleting = false;
+      this._flyId = null;
       if (this._openId === id) this._openId = null;
       notice.removeFromCache(id);       // 同步缓存，返回列表页它不会又冒出来
-      // 少了一张卡 → 后面所有卡的位置都往上移，堆叠必须清掉重新量
+      this._all = (this._all || []).filter((x) => x.id !== id);  // 全量视图也要摘掉，筛选切回来才不会复活
+      // 只摘 data.list 这一条；其余卡保留 wrapStyle（含已堆好的层级），不再整体重建/清空 ——
+      // 否则已堆叠的卡会先掉层再回弹，看得见地「闪一下」。
+      // _passed 置 -1 强制重排：既按新下标重写层级，又让 _measureStack 不拿
+      // 已钉住的 rect.top 去覆盖自然基准（sticky 的 rect.top 是假位置）。
       const next = this.data.list
-        .filter((x) => x.id !== id)
-        .map((x) => Object.assign({}, x, { wrapStyle: '' }));
-      this._passed = 0;
+        .filter((x) => x.id !== id);
+      this._passed = -1;
       this.setData({
         list: next,
         recycleCount: (Number(this.data.recycleCount) || 0) + 1
@@ -359,20 +489,30 @@ Page({
    * 量不到位置（极端情况：节点还没渲染）就立刻回调 —— 宁可没有动画，也不能删不掉。
    */
   _flyToTrash(index, done) {
-    this._measureFly(index, (dx, dy) => {
+    this._measureFly(index, (dx, dy, h) => {
       if (dx === null) { done(); return; }
       const at = 'list[' + index + '].';
-      // 第 1 拍：只挂上过渡 class，**还没有任何位移** ——
+      // 列表可能在飞行途中被换掉（切分类/换班）—— 旧下标必须按 id 复核，
+      // 否则下面的 patch 会打到别的卡上（静默，不报错）。
+      const still = this.data.list[index] && this.data.list[index].id === this._flyId;
+      if (!still) { done(); return; }
+      // 外壳自然高度 = 卡高 + .nt-item 的 16rpx 间距。先钉住确定值，第二拍收到 0，
+      // height 的过渡才会真的跑起来；下方卡片因此跟着飞行平滑上移，而不是飞完才跳。
+      this._flyH = h + this._rpx(16);
+      // 第 1 拍：只挂上过渡 class 与确定高度，**还没有任何位移** ——
       // 若把「过渡」和「目标位移」放在同一次 setData 里，元素的 before-change 样式里
       // 根本不存在 transition，浏览器不会起过渡，卡片会瞬移（踩过的坑，别合并成一次）。
       this.setData({
         [at + 'flying']: true,
-        [at + 'wrapStyle']: 'z-index:60',
+        [at + 'wrapStyle']: 'z-index:60;height:' + this._flyH + 'px',
         [at + 'flyStyle']: 'transform:translateY(0px) scale(1) rotate(0deg);opacity:1'
       }, () => {
-        // 第 2 拍：给目标位移 → 过渡真的跑起来（X 线性 + Y ease-in = 弧线）
+        const same = this.data.list[index] && this.data.list[index].id === this._flyId;
+        if (!same) { done(); return; }
+        // 第 2 拍：给目标位移 + 收拢高度 → 过渡真的跑起来（X 线性 + Y ease-in = 弧线）。
+        // 外壳不设置裁切：飞行中的卡片必须能越出外壳，否则会被裁掉。
         this.setData({
-          [at + 'wrapStyle']: 'z-index:60;transform:translateX(' + dx + 'px)',
+          [at + 'wrapStyle']: 'z-index:60;height:0px;transform:translateX(' + dx + 'px)',
           [at + 'flyStyle']: 'transform:translateY(' + dy + 'px) scale(.14) rotate(26deg);opacity:0'
         });
         this.setData({ trashPulse: true });
@@ -394,10 +534,11 @@ Page({
       const cards = (res && res[0]) || [];
       const trash = (res && res[1]) || null;
       const c = cards[index];
-      if (!c || !trash || !trash.width) { cb(null, null); return; }
+      if (!c || !trash || !trash.width) { cb(null, null, 0); return; }
       cb(
         (trash.left + trash.width / 2) - (c.left + c.width / 2),
-        (trash.top + trash.height / 2) - (c.top + c.height / 2)
+        (trash.top + trash.height / 2) - (c.top + c.height / 2),
+        c.height || 0       // 外壳收拢的起点高度（按真实卡高，换机型也对）
       );
     });
   },
@@ -405,13 +546,20 @@ Page({
   /** 删除失败：把卡片飞回原位（保留过渡，所以是「飞回来」而不是硬弹） */
   _flyBack(index) {
     const at = 'list[' + index + '].';
+    const still = this.data.list[index] && this.data.list[index].id === this._flyId;
+    if (!still) return;
+    // 飞回时先把外壳高度还原，再让卡片飞回原位 ——
+    // 若只清 transform 而高度还是 0，列表会永久留一个 0 高度的洞。
     this.setData({
-      [at + 'wrapStyle']: 'z-index:60;transform:translateX(0px)',
+      [at + 'wrapStyle']: 'z-index:60;height:' + this._flyH + 'px;transform:translateX(0px)',
       [at + 'flyStyle']: 'transform:translateY(0px) scale(1) rotate(0deg);opacity:1'
     });
     util.toast('删除失败，请重试');
     this._flyTimer = setTimeout(() => {
-      this.setData({ [at + 'flying']: false, [at + 'wrapStyle']: '', [at + 'flyStyle']: '' });
+      if (this.data.list[index] && this.data.list[index].id === this._flyId) {
+        this.setData({ [at + 'flying']: false, [at + 'wrapStyle']: '', [at + 'flyStyle']: '' });
+      }
+      this._flyId = null;
     }, FLY_MS);
   },
 

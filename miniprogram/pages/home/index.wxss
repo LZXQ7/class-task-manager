@@ -661,3 +661,54 @@
 .hero.blue .hero-speech-done { color: rgba(255, 255, 255, 0.80); }
 .hero.blue .hero-speech-day { color: #FFFFFF; }
 .hero.blue .hero-speech-done.done { color: #FFFFFF; }
+
+/* ---------- 班委行动卡（2026-11-30）：只列需本人决策的动作，与通知流分开 ---------- */
+.act-card { margin-bottom: 24rpx; padding: 8rpx 28rpx 12rpx; }
+.act-head {
+  height: 72rpx;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 2rpx solid var(--bg-fill);
+}
+.act-title { font-size: 30rpx; font-weight: 600; color: var(--text-1); }
+.act-refresh { display: flex; flex-direction: row; align-items: center; }
+.act-time { font-size: 22rpx; color: var(--text-3); }
+.act-state { margin-left: 12rpx; font-size: 22rpx; color: var(--text-3); }
+.act-state.act-fail { color: var(--danger); }
+.act-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: 108rpx;
+  padding: 16rpx 0;
+}
+.act-row + .act-row { border-top: 2rpx solid var(--bg-fill); }
+.act-row:active { opacity: 0.72; }
+.act-ico {
+  flex-shrink: 0;
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  font-weight: 600;
+}
+.act-ico-leave { background: var(--warning-bg); color: var(--warning-strong); }
+.act-ico-swap { background: var(--brand-light); color: var(--brand); }
+.act-copy { flex: 1; min-width: 0; margin-left: 20rpx; }
+.act-name { font-size: 28rpx; line-height: 40rpx; color: var(--text-1); }
+.act-sub { font-size: 22rpx; line-height: 32rpx; color: var(--text-3); }
+.act-num {
+  flex-shrink: 0;
+  min-width: 56rpx;
+  text-align: right;
+  font-size: 40rpx;
+  font-weight: 600;
+  line-height: 48rpx;
+  color: var(--brand);
+}
+.act-arrow { flex-shrink: 0; margin-left: 8rpx; font-size: 36rpx; line-height: 48rpx; color: var(--text-3); }

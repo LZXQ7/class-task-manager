@@ -78,7 +78,11 @@ function call(name, action, payload, opt) {
    * 所以读类请求默认自动重试 1 次。写类请求**绝不**自动重试 —— 第一次可能已经
    * 落库、只是响应在路上丢了，重放会造成重复记录。按 action 命名识别写操作，
    * 调用方仍可用 opt.retry 显式覆盖（0 = 关，1~3 = 指定次数）。 */
-  const WRITE_ACTION = /(add|save|set|update|remove|delete|clear|publish|unpublish|apply|import|revert|confirm|cancel|bind|unbind|toggle|move|append|copy|submit|upsert|generate|reassign|swap|handle|track|send|create|mark|reset|upload)/i;
+  /* ⚠️ approve / reject 也是写：名字里没有写关键词，正则曾漏判 ⇒
+   * adjust.leaveApprove 被当读请求（超时自动重试 → 重复审批；成功不清缓存 →
+   * leavePendingList 命中旧列表 → 通过后的卡片不消失）。
+   * 与 common/review-demo.js 的 DEMO_WRITE_ACTIONS 显式清单保持同口径（M1 同源）。 */
+  const WRITE_ACTION = /(add|save|set|update|remove|delete|clear|publish|unpublish|apply|approve|reject|import|revert|confirm|cancel|bind|unbind|toggle|move|append|copy|submit|upsert|generate|reassign|swap|handle|track|send|create|mark|reset|upload)/i;
   // 只读预览态（**仅演示班级 demo**，2026-11-12 起；2026-11-16 移除 trial 环境兜底）：
   // 写类操作一律拦截，绝不真正上报服务器 —— 演示班是所有体验者共享的一个班，
   // 任一条写入都会被别人看见。

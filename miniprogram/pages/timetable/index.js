@@ -551,9 +551,10 @@ Page({
       this.setData({ failed: true, failMsg: '课表渲染出错：' + ((e && e.message) || e) });
       return;
     }
-    // 临时调课弹层依赖的课次列表 / 周次按钮跟着本周刷新
+    // 临时调课弹层依赖的课次列表 / 周次按钮 / 目标周次跟着本周刷新
     this._syncShiftSessions();
     this._syncShiftWeekBtns();
+    this._syncShiftToWeeks();
     this._recomputeFab();
     this.setData({ loading: false });
   },
@@ -1257,6 +1258,7 @@ Page({
     this.setData({ shiftGroupFilter: course.groupScope || 'all', shiftSessionIndex: 0 });
     this._syncShiftSessions();
     this._syncShiftWeekBtns();
+    this._syncShiftToWeeks();
     const idx = (this._shiftSessions || []).findIndex(s => Number(s.sessionId) === sid);
     if (idx < 0) { util.toast('这节课不在本周课次里，不能调课'); return; }
     this.setData({

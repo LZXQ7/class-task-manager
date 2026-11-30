@@ -117,6 +117,13 @@ function buildProbes(raw) {
     /bindtap="onShiftGroupFilter"/.test(wxml) &&
     /onShiftGroupFilter\s*\(/.test(js);
   p.abFilterBehavior = abFilterBehavior(js);
+  // M1 同源对称：三个「临时调课弹层」入口都必须同步目标周次下拉，
+  // 少任一处 ⇒ 长按格子进来时 picker 的 range 仍是初值 []（显示回退到「本周」，点开空白）。
+  const loadBody = methodBody(js, 'load');
+  const openBody = methodBody(js, 'onShiftOpen');
+  p.shiftToWeeksSynced = !!loadBody && /_syncShiftToWeeks\(\)/.test(loadBody) &&
+    !!openBody && /_syncShiftToWeeks\(\)/.test(openBody) &&
+    !!actionBody && /_syncShiftToWeeks\(\)/.test(actionBody);
   return p;
 }
 
@@ -204,6 +211,26 @@ const mutants = [
     build: () => {
       const wxml = mutate(raw.wxml, 'cellActionShow) ?', 'cellActionLock) ?');
       return wxml === null ? null : Object.assign({}, raw, { wxml });
+    }
+  },
+  {
+    name: '长按格子入口漏同步目标周次（picker 空白）',
+    expect: 'shiftToWeeksSynced',
+    build: () => {
+      const js = mutate(raw.js,
+        '    this._syncShiftWeekBtns();\n    this._syncShiftToWeeks();\n    const idx = (this._shiftSessions',
+        '    this._syncShiftWeekBtns();\n    const idx = (this._shiftSessions');
+      return js === null ? null : Object.assign({}, raw, { js });
+    }
+  },
+  {
+    name: '切周 load() 漏同步目标周次（本周标签陈旧）',
+    expect: 'shiftToWeeksSynced',
+    build: () => {
+      const js = mutate(raw.js,
+        '    this._syncShiftWeekBtns();\n    this._syncShiftToWeeks();\n    this._recomputeFab();',
+        '    this._syncShiftWeekBtns();\n    this._recomputeFab();');
+      return js === null ? null : Object.assign({}, raw, { js });
     }
   }
 ];

@@ -74,6 +74,16 @@ Page({
     tomorrowSessions: [],
     tomorrowText: '',
     pendingSwapCount: 0,
+    /* 班委行动卡（2026-11-30）：只汇总需本人决策的两类动作，普通成员 / 0 待办恒隐藏。
+       数字只来自现有接口，不写 homeSnap 等持久缓存（切号不串数、不留本地隐私）。 */
+    showActionCard: false,
+    actLeaveShow: false,
+    actSwapShow: false,
+    leavePendingCount: 0,
+    swapPendingCount: 0,
+    actionsLoading: false,
+    actionsFailed: false,
+    actionsTimeText: '',
     unreadNotice: null,
     isAdmin: false,
     member: null,
@@ -311,6 +321,86 @@ Page({
         this.setData({ noticeUnacked: notice.unackedCount(list, meId) });
       })
       .catch(() => {});
+  },
+
+  /**
+   * 班委行动卡（2026-11-30）：汇总「需要本人决策」的两类动作。
+   * · 请假数只取 api.leavePendingList（审批人 = 班长/副班长/超管），换班数只取 api.adjustPending
+   *   （确认人 = 生活委员/超管）；**不拿 dutyToday.pendingSwapCount 冒充**——后者对非超管统计的是
+   *   本人相关申请，不是待本人确认的队列。
+   * · 权限沿用后端：超管保持全库口径，其余角色由后端按本班收口；前端只用 app.canApprove /
+   *   app.canSchedule 做入口门控，不传伪造 classId，不放大任何接口权限。
+   * · 两条请求独立静默、不 await、不阻塞 dutyToday 首屏；onShow 重复进入用 _actInFlight 拦截。
+   * · 身份/班级在请求期间变化 → 用序号丢弃旧响应并补拉一次，防串号与残留。
+   * · 失败保留上次成功数字与更新时间并标注失败，绝不清零伪装成「暂无」。
+   */
+  _loadCommitteeActions() {
+    const app = getApp();
+    const canApprove = !!(app && typeof app.canApprove === 'function' && app.canApprove());
+    const canSchedule = !!(app && typeof app.canSchedule === 'function' && app.canSchedule());
+    const seq = (this._actSeq || 0) + 1;
+    this._actSeq = seq;
+
+    if (!canApprove && !canSchedule) {
+      this._actPending = false;
+      this.setData({
+        showActionCard: false, actLeaveShow: false, actSwapShow: false,
+        leavePendingCount: 0, swapPendingCount: 0,
+        actionsLoading: false, actionsFailed: false, actionsTimeText: ''
+      });
+      return Promise.resolve();
+    }
+    if (this._actInFlight) { this._actPending = true; return Promise.resolve(); }
+    this._actInFlight = true;
+    this.setData({ actionsLoading: true });
+
+    const pLeave = canApprove
+      ? api.leavePendingList({}, { toast: false, retry: 1 })
+        .then((r) => ((r && r.list) || []).length).catch(() => null)
+      : Promise.resolve(null);
+    const pSwap = canSchedule
+      ? api.adjustPending({}, { toast: false, retry: 1 })
+        .then((list) => (Array.isArray(list) ? list.length : 0)).catch(() => null)
+      : Promise.resolve(null);
+
+    return Promise.all([pLeave, pSwap]).then((r) => {
+      this._actInFlight = false;
+      if (seq !== this._actSeq) {
+        if (this._actPending) { this._actPending = false; return this._loadCommitteeActions(); }
+        return;
+      }
+      const leaveN = r[0], swapN = r[1];
+      const failed = (canApprove && leaveN === null) || (canSchedule && swapN === null);
+      // 失败保留上次成功值；能力已失去的那一类直接归零，不残留旧数字。
+      const leaveCount = canApprove ? (leaveN === null ? (this.data.leavePendingCount || 0) : leaveN) : 0;
+      const swapCount = canSchedule ? (swapN === null ? (this.data.swapPendingCount || 0) : swapN) : 0;
+      const leaveShow = canApprove && leaveCount > 0;
+      const swapShow = canSchedule && swapCount > 0;
+      const patch = {
+        actionsLoading: false,
+        actionsFailed: failed,
+        leavePendingCount: leaveCount,
+        swapPendingCount: swapCount,
+        actLeaveShow: leaveShow,
+        actSwapShow: swapShow,
+        showActionCard: leaveShow || swapShow
+      };
+      // 全成功才刷新更新时间；任一失败保留旧时间（没有旧时间就留空，由失败态文案兜住）。
+      if (!failed) patch.actionsTimeText = this._fmtActionTime(new Date());
+      this.setData(patch);
+    }).catch(() => {
+      this._actInFlight = false;
+      if (seq !== this._actSeq) {
+        if (this._actPending) { this._actPending = false; return this._loadCommitteeActions(); }
+        return;
+      }
+      this.setData({ actionsLoading: false, actionsFailed: true });
+    });
+  },
+
+  _fmtActionTime(d) {
+    const p = (n) => (n < 10 ? '0' : '') + n;
+    return p(d.getHours()) + ':' + p(d.getMinutes());
   },
 
   /** 身份指纹：任一维度变化都视为换了身份，需要重拉数据 */
@@ -1020,6 +1110,12 @@ Page({
 
   load(force) {
     /*
+     * 班委行动卡（2026-11-30）：独立静默重拉，放在 STALE_MS 早退之前——
+     * 每次 onShow / 下拉刷新 / 身份或班级变化都会刷新，且不与 dutyToday 首屏互相等待。
+     * 在途并发由 _loadCommitteeActions 内部的 _actInFlight 拦截。
+     */
+    this._loadCommitteeActions();
+    /*
      * 需求①「切换页面若无变化则无需重载」：Tab 切换回来时，只要上一次数据还很新鲜
      * （STALE_MS 内拉过），就直接复用已渲染的内容、连请求都不发 —— 切回来「秒显」。
      * 显式操作（点开 Hero 弹层后换班等）走 `load(true)` 强制刷新。
@@ -1601,6 +1697,38 @@ Page({
       url: '/pages/notice/index',
       fail: () => wx.switchTab({ url: '/pages/mine/index' })
     });
+  },
+
+  /* ---- 班委行动卡直达入口（2026-11-30）：两种入口失败都必须可见，不静默 ---- */
+
+  /** 待审批请假 → 请假审批页；tab=approve 在请假页会再按 canApprove 门控一次 */
+  onActionLeave() {
+    const app = getApp();
+    if (app && app.track) app.track.action('act_leave_open');
+    wx.navigateTo({
+      url: '/pages/leave/index?tab=approve',
+      fail: () => wx.showToast({ title: '打开请假审批失败，请重试', icon: 'none' })
+    });
+  },
+
+  /** 待确认换班 → 置 openApps 后切「我的」，复用 mine.onShow 已有的待确认弹层自动展开 */
+  onActionSwap() {
+    const app = getApp();
+    if (app && app.track) app.track.action('act_swap_open');
+    if (app && app.globalData) app.globalData.openApps = true;
+    wx.switchTab({
+      url: '/pages/mine/index',
+      fail: () => {
+        if (app && app.globalData) app.globalData.openApps = false;
+        wx.showToast({ title: '打开待确认失败，请重试', icon: 'none' });
+      }
+    });
+  },
+
+  /** 刷新状态点击：只重拉行动卡，不触发首屏其它数据 */
+  onActionRefresh() {
+    if (this.data.actionsLoading) return;
+    this._loadCommitteeActions();
   },
 
   noop() {}

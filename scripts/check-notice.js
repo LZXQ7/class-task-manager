@@ -274,9 +274,20 @@ assertTrue(/notice\.unackedCount\(/.test(homeSrc),
   '首页角标走 utils/notice.js 的 unackedCount（不再本地各算一遍）');
 assertTrue(/function unackedCount\([\s\S]{0,300}?!x\.isPublisher[\s\S]{0,160}?Number\(x\.id\)\s*>\s*seen/.test(noticeUtil),
   '角标口径 = 我还没看过的新通知（排除自己发的 + 按未读游标过滤）');
-assertTrue(/function markSeen\([\s\S]{0,500}?setStorageSync/.test(noticeUtil)
-  && /notice\.markSeen\(/.test(readM('pages/notice/index.js')),
-  '进通知页推进「未读游标」（否则返回列表页红点会复活）');
+/* 2026-11-29 方案2 改口径：进通知页**不再**推进 seen 游标，红点保留到点开那条通知才消；
+   已读状态改由 notice_msg_read（后端 acked）承载。markSeen 工具函数保留兼容旧缓存，
+   但通知页不得再调用它（否则「点开才消」被进页面瞬间清空）。 */
+assertTrue(/function markSeen\([\s\S]{0,500}?setStorageSync/.test(noticeUtil),
+  'markSeen 工具仍在（旧缓存兼容）');
+const noticePageSrc = readM('pages/notice/index.js');
+assertTrue(!/notice\.markSeen\(/.test(noticePageSrc),
+  '通知页进入/刷新时不推进未读游标（未读保留到点开才消）');
+assertTrue(/onOpen\(e\)\s*\{[\s\S]{0,600}?api\.msgRead\(this\._noticeArg\(id\)/.test(noticePageSrc)
+  && /data-id="\{\{item\.id\}\}"\s+bindtap="onOpen"/.test(readM('pages/notice/index.wxml')),
+  '点开通知头部走 msgRead（幂等 + classId 切班隔离）');
+assertTrue(/item\.resyncKind\) return;/.test(noticePageSrc)
+  && /filter\(x => !x\.acked[\s\S]{0,120}?!x\.resyncKind\)/.test(noticePageSrc),
+  '动作通知不写 notice_msg_read（保住 resync 一次性 claim）');
 assertTrue(/SEEN_KEY/.test(noticeUtil) && /\+\s*\(Number\(memberId\)\s*\|\|\s*0\)/.test(noticeUtil),
   '未读游标按成员隔离（同一台机切换测试账号互不串味）');
 

@@ -664,7 +664,7 @@ const routes = {
       const [rows] = await pool.query(
         `SELECT n.id, n.title, n.content, n.images, n.link_url, n.link_name, n.scope, n.need_ack, n.popup, n.created_at,
                 n.class_id, n.publisher_id,
-                m.name AS publisherName,
+                COALESCE(m.name, '系统通知') AS publisherName,
                 (r.member_id IS NOT NULL) AS acked,
                 (ps.notice_id IS NOT NULL) AS popupSeen,
                 (SELECT COUNT(*) FROM notice_msg_read x JOIN member xm ON xm.id = x.member_id
@@ -676,7 +676,7 @@ const routes = {
             ELSE (SELECT COUNT(*) FROM notice_msg_target t WHERE t.notice_id = n.id AND t.member_id <> n.publisher_id)
           END AS recipientCount
      FROM notice_msg n
-     JOIN member m ON m.id = n.publisher_id
+     LEFT JOIN member m ON m.id = n.publisher_id
      LEFT JOIN notice_msg_read r ON r.notice_id = n.id AND r.member_id = ?
      LEFT JOIN notice_popup_seen ps ON ps.notice_id = n.id AND ps.member_id = ?
     WHERE (
@@ -744,6 +744,29 @@ const routes = {
       const [myClassRows] = await pool.query(
         'SELECT notice_id FROM notice_msg_class WHERE class_id = ?', [myClassId]);
       const myClassNotices = new Set(myClassRows.map(r => Number(r.notice_id)));
+      /*
+       * 「某某已审批」（2026-11-29）：请假类通知在 adjust.leaveApply 写入
+       * link_name = 'leave:<leaveId>'。这里批量 join leave_request.approved_by → member.name，
+       * 只给**审批人**（超管/班长/副班长，与 guard.isLeaveApprover 同源）下发姓名；
+       * 普通成员即便可见这条通知，approvedByName 也恒为空（隐私 + 权限门控双闸）。
+       * 一次 IN 查询收口所有 leave 标记，避免逐条查库（M1/M2）；status='APPROVED' 才显示。
+       */
+      const viewerCanApprove = guard.isLeaveApprover(ctx.member);
+      const leaveIds = new Set();
+      rows.forEach((r) => {
+        const m = /^leave:(\d+)$/.exec(String(r.link_name || ''));
+        if (m) leaveIds.add(Number(m[1]));
+      });
+      const approvedNames = new Map();
+      if (viewerCanApprove && leaveIds.size) {
+        const ids = Array.from(leaveIds);
+        const [appr] = await pool.query(
+          'SELECT lr.id, mm.name FROM leave_request lr JOIN member mm ON mm.id = lr.approved_by ' +
+          'WHERE lr.id IN (' + ids.map(() => '?').join(',') + ") AND lr.status = 'APPROVED'",
+          ids
+        );
+        appr.forEach((a) => approvedNames.set(Number(a.id), a.name));
+      }
       const out = [];
       for (const r of rows) {
         // 谁能看回执：发布人自己、超级管理员，或正在「按班管理」的辅导员（viewClassId>0）
@@ -791,7 +814,16 @@ const routes = {
           // 只是把「按班管理时看到的别班通知」也挡在按钮之外：辅导员不是收件人，
           // 点确认只会给自己留一行无意义的回执（ackCount 里 X 组本来就不计数）。
           canAck: !!r.need_ack && !isPublisher && !r.acked && forMe,
-          ackList
+          ackList,
+          // 请假待审批通知的「某某已审批」：leaveId 从 link_name 标记解析，
+          // approvedByName 仅审批人拿到且仅 APPROVED 才有；非审批人 / 未通过 / 老记录恒空。
+          leaveId: (function () {
+            const m = /^leave:(\d+)$/.exec(String(r.link_name || ''));
+            return m ? Number(m[1]) : 0;
+          })(),
+          approvedByName: approvedNames.get(Number(
+            (/^leave:(\d+)$/.exec(String(r.link_name || '')) || [])[1]
+          )) || ''
         });
       }
       return out;
@@ -831,10 +863,11 @@ const routes = {
       const me = guard.requireBind(ctx);
       const pool = getPool();
       const [rows] = await pool.query(
-        `SELECT n.id, n.title, n.content, n.images, n.created_at, d.deleted_at, m.name AS publisherName
+        `SELECT n.id, n.title, n.content, n.images, n.created_at, d.deleted_at,
+                COALESCE(m.name, '系统通知') AS publisherName
            FROM notice_msg_delete d
            JOIN notice_msg n ON n.id = d.notice_id
-           JOIN member m ON m.id = n.publisher_id
+           LEFT JOIN member m ON m.id = n.publisher_id
           WHERE d.member_id = ?
             -- 与 msgList 同一道「绑定之后」过滤：发布早于绑定的，恢复出来也还是看不见，
             -- 放进回收站只会让人「恢复了却找不到」（2026-09-25 用户定的口径）

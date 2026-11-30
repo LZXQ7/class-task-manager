@@ -29,6 +29,9 @@ const {
  * 自动排班的轮转名册**必须**过滤测试账号 —— 每周 cron 是无人值守的，
  * 一旦把测试账号排进课次，超管手动排班的「测试账号只在手动时存在」这个前提就破了。 */
 const { NOT_TEST } = require('./common/test-account');
+/* 系统事件通知写入助手：与 common/system-notice.js 单一真源，禁止在此另写一份
+ * notice_msg + notice_msg_target 双记录逻辑（M1 同源漏改）。 */
+const systemNotice = require('./common/system-notice');
 
 const DAY_MS = 86400000;
 const DAY_TEXT = ['一', '二', '三', '四', '五', '六', '日'];
@@ -346,6 +349,160 @@ async function hourlyJobs(pool) {
   return { swapCancelled: sw.affectedRows, auditBlocked: blocked };
 }
 
+/* ---------- 提前 3 天站内提醒（值日 / 课前演讲） ---------- */
+
+/**
+ * 提前多少天提醒。用户口径定死 3 天；抽成常量便于门禁真值核对。
+ * 用 DAY_MS + week.fmtDate（内部已 +8h）算东八区墙钟日期，与系统其余日期口径同源。
+ */
+const UPCOMING_LEAD_DAYS = 3;
+
+/** 去重键 = 目标日期钉进标题；按（标题, 接收人）做 upsert，不按标题盲目跳过 */
+function upcomingTitle(targetDate) {
+  return '日程提醒（' + String(targetDate).slice(0, 10) + '）';
+}
+
+/** 星期几文案：复用 week.weekdayOf 唯一真源（东八区墙钟），不在本文件另算一套 */
+function upcomingWeekday(targetDate) {
+  return '星期' + ['一', '二', '三', '四', '五', '六', '日'][week.weekdayOf(targetDate) - 1];
+}
+
+/** 文案唯一真源：有事项 → 用户给定原话；无事项 → 明确告知「已按最新排班更新」 */
+function upcomingContent(targetDate, items) {
+  const head = '3天后（' + targetDate + '）' + upcomingWeekday(targetDate) + '，';
+  return items.length
+    ? head + '你有：' + items.join('；') + '。请提前做好准备。'
+    : head + '当前没有你的值日或课前演讲安排（已按最新排班更新）。';
+}
+
+/**
+ * 目标日「当前有效」的值日 / 演讲事项，按人聚合。
+ *
+ * 🔴 本轮（2026-11-30）修复的核心：旧实现（未并入 main 的功能分支）直接把
+ *    duty / speech 的**原始草稿行**冻结成通知正文，排班重排 / 草稿未发布后错误永久留存。
+ *    现在与 `schedule.listWeek` / `speechList` 的学生可见口径同源 —— 周次必须已发布
+ *    （`schedule_publish` / `speech_publish` 的 status = 'PUBLISHED'），未发布一律不提醒。
+ *    同时补齐规范过滤：SWAPPED_OUT 已换出、X 组、测试账号、非 ACTIVE、无 openid 都不算有效。
+ */
+async function upcomingValidItems(pool, classId, targetDate) {
+  const cfg = await week.getConfig(pool, classId);
+  const wk = week.getWeek(cfg.termStart, targetDate);
+  const byMember = new Map();
+  if (wk < 1 || wk > cfg.totalWeeks) return { wk, byMember };
+  const [dutyPub] = await pool.query(
+    'SELECT status FROM schedule_publish WHERE class_id = ? AND week = ? LIMIT 1', [classId, wk]
+  );
+  const [speechPub] = await pool.query(
+    'SELECT status FROM speech_publish WHERE class_id = ? AND week = ? LIMIT 1', [classId, wk]
+  );
+  if (dutyPub.length && dutyPub[0].status === 'PUBLISHED') {
+    const [rows] = await pool.query(
+      `SELECT d.member_id, s.period, s.kind AS sessionKind, co.name AS courseName
+         FROM duty d
+         JOIN member m ON m.id = d.member_id
+         LEFT JOIN session s ON s.id = d.session_id
+         LEFT JOIN course co ON co.id = s.course_id
+        WHERE d.class_id = ? AND d.class_date = ? AND d.status IN ('PENDING','ONGOING')
+          AND d.status <> 'SWAPPED_OUT'
+          AND m.status = 'ACTIVE' AND m.openid IS NOT NULL AND m.group_tag <> 'X' AND ${NOT_TEST('m')}`,
+      [classId, targetDate]
+    );
+    rows.forEach(r => {
+      const mid = Number(r.member_id);
+      const cur = byMember.get(mid) || { memberId: mid, classId, items: [] };
+      const item = r.sessionKind === 'CLEAN'
+        ? '值日（18点前保洁）'
+        : '值日（第' + Number(r.period) + '节' + (r.courseName ? ' ' + r.courseName : '') + '）';
+      if (cur.items.indexOf(item) < 0) cur.items.push(item);
+      byMember.set(mid, cur);
+    });
+  }
+  if (speechPub.length && speechPub[0].status === 'PUBLISHED') {
+    const [rows] = await pool.query(
+      `SELECT sp.member_id, sp.slot
+         FROM speech sp
+         JOIN member m ON m.id = sp.member_id
+        WHERE sp.class_id = ? AND sp.class_date = ? AND sp.status = 'PENDING'
+          AND sp.status <> 'SWAPPED_OUT'
+          AND m.status = 'ACTIVE' AND m.openid IS NOT NULL AND m.group_tag <> 'X' AND ${NOT_TEST('m')}`,
+      [classId, targetDate]
+    );
+    rows.forEach(r => {
+      const mid = Number(r.member_id);
+      const cur = byMember.get(mid) || { memberId: mid, classId, items: [] };
+      const item = '课前演讲（' + (r.slot === 'PM' ? '下午第3节前' : '上午第1节前') + '）';
+      if (cur.items.indexOf(item) < 0) cur.items.push(item);
+      byMember.set(mid, cur);
+    });
+  }
+  return { wk, byMember };
+}
+
+/**
+ * 每日 06:00 给「3 天后」有当前有效事项的同学写一条站内通知（need_ack=0）。
+ *
+ * 为什么是站内通知而不是订阅消息（用户 2026-11-29 拍板）：
+ *   系统事件统一走 notice_msg（common/system-notice.js），不消耗稀缺的一次性订阅额度；
+ *   need_ack=0，不进「待确认」角标，避免把提醒做成待办噪音。
+ *
+ * 自愈（本轮新增）：同一 (标题, 接收人) 已存在通知时不再跳过，而是比对当前内容 ——
+ *   排班重排 / 撤回发布后事项变了 ⇒ UPDATE 同一行；已无有效事项 ⇒ 改成「当前没有安排」。
+ *   既不新增重复行，也不删历史行（线上数据由本人决定是否处理）。
+ */
+async function remindUpcoming(pool) {
+  const target = week.fmtDate(new Date(Date.now() + UPCOMING_LEAD_DAYS * DAY_MS));
+  const title = upcomingTitle(target);
+  const result = { date: target, title, classes: 0, receivers: 0, notices: 0, updated: 0 };
+  const validByMember = new Map();
+  const [classes] = await pool.query('SELECT id FROM `class` WHERE is_active = 1 ORDER BY id');
+  for (const c of classes) {
+    const classId = Number(c.id);
+    result.classes += 1;
+    try {
+      const { byMember } = await upcomingValidItems(pool, classId, target);
+      byMember.forEach((v, k) => validByMember.set(k, v));
+    } catch (e) {
+      // 单班配置缺失不能拖垮其它班（M3：错误必须留痕，不静默吞）
+      console.error('[cron-weekly] upcoming valid items failed', classId, String((e && e.message) || e));
+    }
+  }
+  result.receivers = validByMember.size;
+
+  // ① 自愈已发通知：按标题 + 接收人比对，内容变了就 UPDATE（不新增行、不删行）
+  const [existing] = await pool.query(
+    `SELECT n.id, n.content, t.member_id
+       FROM notice_msg n JOIN notice_msg_target t ON t.notice_id = n.id
+      WHERE n.title = ?`, [title]
+  );
+  const seen = new Set();
+  for (const row of existing) {
+    const mid = Number(row.member_id);
+    seen.add(mid);
+    const items = (validByMember.get(mid) || { items: [] }).items;
+    const content = upcomingContent(target, items);
+    if (String(row.content || '') !== content) {
+      await pool.query('UPDATE notice_msg SET content = ? WHERE id = ?', [content, row.id]);
+      result.updated += 1;
+    }
+  }
+
+  // ② 新增：有当前有效事项、且该目标日还没通知过的人
+  for (const [mid, cur] of validByMember) {
+    if (seen.has(mid)) continue;
+    await systemNotice.writeNotice(pool, {
+      classId: cur.classId,
+      publisherId: 0,
+      scope: 'PICK',
+      memberIds: [mid],
+      needAck: 0,
+      title,
+      content: upcomingContent(target, cur.items)
+    });
+    result.notices += 1;
+  }
+  return result;
+}
+
 /* ---------- 订阅消息（值日提醒） ---------- */
 
 /**
@@ -530,6 +687,13 @@ exports.main = async (event) => {
       result.daily = await markExpired(pool);
       // 假条图片回收站：结束后满 7 天物理清除（与过期扫描同一趟，幂等）
       result.leaveImagePurge = await purgeLeaveImages(pool);
+      // 提前 3 天站内提醒：只认当前有效事项；新任务异常不得拖垮既有每日任务（M3）
+      try {
+        result.upcomingReminder = await remindUpcoming(pool);
+      } catch (e) {
+        console.error('[cron-weekly] upcoming reminder failed', e);
+        result.upcomingReminder = { error: String((e && e.message) || e) };
+      }
     } else if (trigger === 'remind') {
       // 每日 21:00：预告明天
       result.remind = await remindDuty(pool, 'tomorrow');

@@ -176,13 +176,14 @@ Page({
   },
 
   _loadPending() {
-    api.leavePendingList({}, { toast: false })
+    // cache:false 强制拉新：审批后若仍读到 req-cache 里的旧待批列表，通过了的卡片不会消失（M3 静默失败）。
+    api.leavePendingList({}, { toast: false, cache: false })
       .then((r) => {
         const list = ((r && r.list) || []).map((x) => this._decorate(x));
         this.setData({ pendingList: list });
         this._refreshImages('pendingList');
       })
-      .catch(() => {});
+      .catch((err) => { console.error('[leave] 待审批列表刷新失败', err); });
   },
 
   /**
@@ -381,11 +382,17 @@ Page({
     if (!id || this.data.busyId) return;
     this.setData({ busyId: id });
     api.leaveApprove({ leaveId: id, agree }, { toast: false })
-      .then(() => {
-        this.setData({ busyId: 0 });
+      .then((r) => {
+        // 先即时移除卡片，再拉新对账：请求已成功（含后端返回 already）就不能让旧卡片留在屏幕上；
+        // 对账失败时列表会在下次 onShow 重拉，不会误显示成「还没处理」。
+        this.setData({
+          busyId: 0,
+          pendingList: (this.data.pendingList || []).filter((x) => Number(x.leaveId) !== id)
+        });
         util.toast(agree ? '已通过' : '已驳回');
         this._loadPending();
         // 审批后申请人状态变化在本页不可见，无需动 myList；通知会推给申请人
+        // r.already（并发下另一审批人已处理）同样视为成功：卡片已移除、状态由后端裁定。
       })
       .catch((err) => {
         this.setData({ busyId: 0 });

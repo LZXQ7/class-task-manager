@@ -39,6 +39,18 @@ try {
   if (!process.env.USERPROFILE && home) process.env.USERPROFILE = home
 } catch {}
 
+// Node 25+ 暴露了实验性 globalThis.localStorage，却没有 getItem/getItemAsync，
+// miniprogram-ci 的 shouldRunInMainProcess 会直接调 getItem 而崩（r.getItem is not a function）。
+// 主进程删掉这个残缺全局对象；同时给子进程带上 NODE_OPTIONS，否则 miniprogram-ci
+// fork 出的 compiler 子进程会带着同样的残缺 localStorage 再崩一次。
+if (globalThis.localStorage && typeof globalThis.localStorage.getItem !== 'function') {
+  delete globalThis.localStorage
+}
+const WS_FLAG = '--no-experimental-webstorage'
+if (!(process.env.NODE_OPTIONS || '').includes(WS_FLAG)) {
+  process.env.NODE_OPTIONS = [process.env.NODE_OPTIONS, WS_FLAG].filter(Boolean).join(' ')
+}
+
 const require = createRequire(import.meta.url)
 let ci
 try {

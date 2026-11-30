@@ -29,6 +29,27 @@ function ackText(x) {
 }
 
 /* ------------------------------------------------------------
+ * 通知分类（2026-11-29 通知中心升级，方案2）
+ * ------------------------------------------------------------
+ * notice_msg 表没有 kind/type 列（系统事件由 common/system-notice.js 写 title/content，
+ * 调课动作的 link_url 形如 `resync:duty|speech?...`）。分类只能从这两处派生，
+ * 抽纯函数单点实现，通知页 tab 与角标共用，避免两处各写一份口径漂移（M1）。
+ * 优先级：动作通知(resync) → 调课 → 班费 → 请假 → 公告（兜底）。
+ * 输入是 media.msgList 的原始行或 toItems 的视图项，两者都认。
+ * ------------------------------------------------------------ */
+function kindOf(x) {
+  const link = String((x && x.linkUrl) || '');
+  if (/^resync:(duty|speech)[:?]/.test(link)) return 'shift';
+  const title = String((x && x.title) || '') + ' ' + String((x && x.content || '').slice(0, 40));
+  // 「课表已调整」是 course 写给全体成员的调课提醒：title 里是「已调整」不是「调整」，
+  // 旧正则会把它漏进「公告」。课表 + 任意「调整」也算调课（2026-11-29 真机反馈）。
+  if (/调课|课表.*调整|课程调整|补课/.test(title)) return 'shift';
+  if (/班费|团费|消费明细|新增消费/.test(title)) return 'fee';
+  if (/请假/.test(title)) return 'leave';
+  return 'notice';
+}
+
+/* ------------------------------------------------------------
  * 正文折叠（2026-09-26 需求⑥）：正文超过 3 行就折叠，点「展开全文」再看。
  * 行数按**显示宽度**估算（正文字号 27rpx、卡片内容宽 630rpx → 一行约 23 个汉字）：
  *   汉字/全角 = 1，ASCII ≈ 0.55；换行符强制断行。
@@ -67,17 +88,28 @@ function toItems(list) {
     const ackList = (x.ackList || []).map(a => ({ name: a.name, seq: a.seq || 0 }));
     // 系统事件动作通知（2026-11-28）：link_url = resync:duty|speech?...，通知页据此渲染重排按钮
     const resync = /^resync:(duty|speech)[:?]/.exec(String(x.linkUrl || ''));
+    // 请假审批通知（2026-11-29）：adjust.leaveApply 在 link_name 写 `leave:<leaveId>`。
+    // 前端据此把「已收到」回执行换成只读的「某某已审批」（审批人可见、need_ack=0 不配确认按钮）。
+    // 后端先行下发 leaveId；未部署时从 linkName 兜底解析，避免窗口期整片不显示。
+    const leaveMark = /^leave:(\d+)$/.exec(String(x.linkName || ''));
+    const leaveId = Number(x.leaveId) || (leaveMark ? Number(leaveMark[1]) : 0);
     // 确认人序号预览：最多展示前 12 个，多了折叠成「+N」，避免一条通知占半屏
     const seqs = ackList.map(a => a.seq);
     const preview = seqs.slice(0, 12).join('、');
     const more = seqs.length > 12 ? seqs.length - 12 : 0;
     return Object.assign({}, x, {
       ackText: ackText(x),
+      // 分类（2026-11-29）：通知页 tab 与未读数都读这一个字段
+      kind: kindOf(x),
       // 配图（v0.7.14）：后端已 parse 成数组，这里兜底保证永远是数组，
       // 否则 WXML 里 `item.images.length` 在 undefined 上静默出错
       images: Array.isArray(x.images) ? x.images : [],
       linkLabel: x.linkName || '在线文档',
       resyncKind: resync ? resync[1] : '',
+      // 请假审批标签：isLeaveNotice 决定「已收到 → 某某已审批」的切换，
+      // approvedByName 由后端按 canApprove 门控下发，普通成员恒空 → 标签整行不渲染。
+      isLeaveNotice: !!leaveId,
+      approvedByName: String(x.approvedByName || ''),
       // 标题选填（2026-09-25）：没填标题就用内容前 16 字兜底展示
       titleText: String(x.title || '').trim() || String(x.content || '').trim().slice(0, 16) || '班级通知',
       // 回执可见性（需求②）：只有发布人自己或超管能看「多少人确认 + 确认人序号/名字」，
@@ -127,10 +159,17 @@ function seenId(memberId) {
   }
 }
 
-/** 未查看的新通知条数（首页红色角标） */
+/**
+ * 未查看的新通知条数（首页红色角标 / 通知页筛选 tab 同源）。
+ * 2026-11-29 方案2：追加 `!x.acked` —— 已读状态以 notice_msg_read 为准（后端 msgList
+ * 逐行回传 acked），点开某条普通通知写 notice_msg_read 后，角标与筛选未读数一起减一。
+ * 旧的 seen 游标判据原样保留：①门禁 fixture 无 acked 字段时行为不变（兼容旧缓存 /
+ * 旧后端）；②自己发的 / forMe=false 的口径不动；③动作通知不写 notice_msg_read，
+ * 仍由 seen 游标兜底（打开列表不再推进游标，避免误伤 resync 一次性 claim）。
+ */
 function unackedCount(list, memberId) {
   const seen = seenId(memberId);
-  return (list || []).filter(x => !x.isPublisher && Number(x.id) > seen && x.forMe !== false).length;
+  return (list || []).filter(x => !x.isPublisher && Number(x.id) > seen && x.forMe !== false && !x.acked).length;
 }
 
 /**
@@ -239,7 +278,7 @@ function invalidate() {
 
 module.exports = {
   FRESH_MS, FOLD_LINES, LINE_UNITS, LINE_H_RPX, FOLD_H_RPX,
-  toItems, estimateLines,
+  toItems, estimateLines, kindOf,
   unackedCount, seenId, markSeen,
   write, read, patchAcked, removeFromCache, invalidate
 };

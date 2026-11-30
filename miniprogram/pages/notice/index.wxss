@@ -40,6 +40,67 @@
   background: #ff9500;
   border-radius: 12rpx;
 }
+
+/* ===== 分类筛选 + 一键已读（2026-11-29 方案2）=====
+ * 纯色/令牌实现，不引 backdrop-filter（本文件不自带降级块，交由全局 .card 处理）。
+ * 深色下 --bg-fill / --line-1 / --brand 已由主题切换，无需 .t-dark 覆盖。 */
+.nt-filterbar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin: 20rpx 32rpx 4rpx;
+}
+.nt-filter-tabs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background: var(--bg-fill, #F2F3F5);
+  border-radius: var(--r-sm);
+  padding: 4rpx;
+}
+.nt-filter {
+  flex: 1;
+  min-width: 0;
+  height: 56rpx;
+  line-height: 56rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--text-2, #4E5969);
+  border-radius: 20rpx;
+  white-space: nowrap;
+}
+.nt-filter.on {
+  color: var(--brand, #3370FF);
+  font-weight: 600;
+  background: var(--bg-card, #FFFFFF);
+}
+.nt-filter-num {
+  margin-left: 4rpx;
+  font-size: 20rpx;
+  color: var(--brand, #3370FF);
+}
+.nt-readall {
+  flex-shrink: 0;
+  margin-left: 12rpx;
+  padding: 0 16rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  font-size: 24rpx;
+  color: var(--brand, #3370FF);
+  border: 2rpx solid var(--brand, #3370FF);
+  border-radius: 20rpx;
+}
+/* 未读圆点：点开卡片头部写 notice_msg_read 后即时消失 */
+.nt-unread-dot {
+  flex-shrink: 0;
+  width: 12rpx;
+  height: 12rpx;
+  margin: 14rpx 10rpx 0 0;
+  border-radius: 50%;
+  background: var(--brand, #3370FF);
+}
 .nt-tiptext {
   flex: 1;
   min-width: 0;
@@ -299,9 +360,14 @@
   position: relative;
   display: block;
   z-index: 5;
+  /* 2026-11-30：越线堆叠时 transform/opacity 淡入淡出，不再「越线才突变」。
+     写在基类而不是越线那一拍的 inline style —— 同一拍加 transition 时
+     before-change 样式里没有过渡，仍会瞬移（与飞行两拍同一个坑）。 */
+  transition: transform .22s ease-out, opacity .22s ease-out, height .52s linear;
 }
-/* 横向：linear（匀速） */
-.nt-fly-x { transition: transform .52s linear; }
+/* 横向：linear（匀速）。飞行时外壳高度同步收拢，两段时长都 == JS FLY_MS（520ms）。
+   ⚠️ 这里必须把 height 一起写上：.nt-fly-x 的 transition 是简写，会整条盖掉 .nt-wrap 的。 */
+.nt-fly-x { transition: transform .52s linear, height .52s linear; }
 /* 纵向 + 缩小 + 旋转 + 淡出：ease-in（越走越快）
    —— 横向匀速、纵向加速，两条曲线合成出来才是**弧线**，不是一条斜直线。 */
 .nt-fly-y {
@@ -432,6 +498,8 @@
 @media (prefers-reduced-motion: reduce) {
   .nt-body { transition-duration: .01ms; }
   .nt-fold-arrow { transition-duration: .01ms; }
+  /* 堆叠淡入 + 删除时外壳收拢同理：直接到位，不做过渡 */
+  .nt-wrap { transition-duration: .01ms; }
   /* 飞行同理：直接落到回收站，不做曲线飞行 */
   .nt-fly-x { transition-duration: .01ms; }
   .nt-fly-y { transition-duration: .01ms; }

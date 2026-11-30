@@ -254,14 +254,18 @@ async function markDutiesLeave(pool, classId, memberId, startDate, endDate, oper
   return duties.length;
 }
 
-/** 发系统通知给指定成员（scope=PICK），复用 notice_msg + notice_msg_target */
-async function notifyMembers(pool, { classId, publisherId, title, content, memberIds }) {
+/** 发系统通知给指定成员（scope=PICK），复用 notice_msg + notice_msg_target
+ *  linkName（2026-11-29）：请假类通知写 `leave:<leaveId>` 标记，供 media.msgList
+ *  批量 join leave_request.approved_by → member.name 渲染「某某已审批」（仅审批人可见）。
+ *  该字段前端不渲染为外链（WXML 只在 linkUrl 非空时出链接行），不新增表/列。
+ */
+async function notifyMembers(pool, { classId, publisherId, title, content, memberIds, linkName }) {
   const ids = [...new Set((memberIds || []).map(Number).filter(Boolean))]
     .filter(id => id !== Number(publisherId));
   if (!ids.length) return 0;
   const [n] = await pool.query(
-    "INSERT INTO notice_msg (class_id, publisher_id, title, content, scope, week) VALUES (?,?,?,?, 'PICK', NULL)",
-    [classId, publisherId, title, content]
+    "INSERT INTO notice_msg (class_id, publisher_id, title, content, scope, week, link_name) VALUES (?,?,?,?, 'PICK', NULL, ?)",
+    [classId, publisherId, title, content, linkName || null]
   );
   const noticeId = n.insertId;
   for (const mid of ids) {
@@ -1154,7 +1158,8 @@ const routes = {
         classId, publisherId: me.id,
         title: '请假待审批',
         content: (me.name || '某同学') + ' 申请请假（' + spanText + ' ' + periodsText(periods) + '），请审批。',
-        memberIds: approvers.map(r => Number(r.id))
+        memberIds: approvers.map(r => Number(r.id)),
+        linkName: 'leave:' + leaveId
       });
       console.log(JSON.stringify({ fn: 'adjust', action: 'leaveApply', by: me.id, classId, leaveId, periods: periods.join(',') }));
       return { leaveId, existed: false, status: 'PENDING' };
@@ -1166,6 +1171,8 @@ const routes = {
    *   agree=true  → APPROVED + 标记区间内值日 LEAVE + 通知申请人
    *   agree=false → REJECTED + 通知申请人
    * 已处理过（非 PENDING）的记录原样返回当前状态（幂等，防重复审批把值日又标一遍）。
+   * 2026-11-30：状态翻转用 `UPDATE ... WHERE status='PENDING'` 做原子闸门，确保并发/重试
+   * 只有一个请求发通知、标值日；另一个拿 already 返回，不再产生无对应请假数据的孤儿通知。
    */
   leaveApprove: {
     auth: { needBind: true },
@@ -1192,29 +1199,42 @@ const routes = {
       const endDate = week.dateStr(leave.end_date);
       const spanText = startDate + (endDate !== startDate ? '~' + endDate : '');
       if (agree) {
-        await pool.query(
-          "UPDATE leave_request SET status = 'APPROVED', approved_by = ?, approved_at = NOW() WHERE id = ?",
+        /* 并发幂等（2026-11-30）：上面 SELECT 到条件 UPDATE 之间有窗口，快速连点/网络重试
+         * 会让两个请求都读到 PENDING ⇒ 都标值日、都发通知。用带状态条件的 UPDATE 做原子闸门：
+         * 只有命中的那一个继续写副作用，另一个按 already 返回，不再产生第二条通知。 */
+        const [upd] = await pool.query(
+          "UPDATE leave_request SET status = 'APPROVED', approved_by = ?, approved_at = NOW() WHERE id = ? AND status = 'PENDING'",
           [me.id, leaveId]
         );
+        if (!upd.affectedRows) {
+          const [latest] = await pool.query('SELECT status FROM leave_request WHERE id = ?', [leaveId]);
+          return { status: (latest[0] && latest[0].status) || leave.status, already: true };
+        }
         const affected = await markDutiesLeave(pool, classId, memberId, startDate, endDate, me.id);
         await notifyMembers(pool, {
           classId, publisherId: me.id,
           title: '请假已通过',
           content: '你的请假申请（' + spanText + '）已通过审批。',
-          memberIds: [memberId]
+          memberIds: [memberId],
+          linkName: 'leave:' + leaveId
         });
         console.log(JSON.stringify({ fn: 'adjust', action: 'leaveApprove', by: me.id, leaveId, agree: true, affected }));
         return { status: 'APPROVED', affected };
       }
-      await pool.query(
-        "UPDATE leave_request SET status = 'REJECTED', approved_by = ?, approved_at = NOW() WHERE id = ?",
+      const [updReject] = await pool.query(
+        "UPDATE leave_request SET status = 'REJECTED', approved_by = ?, approved_at = NOW() WHERE id = ? AND status = 'PENDING'",
         [me.id, leaveId]
       );
+      if (!updReject.affectedRows) {
+        const [latest] = await pool.query('SELECT status FROM leave_request WHERE id = ?', [leaveId]);
+        return { status: (latest[0] && latest[0].status) || leave.status, already: true };
+      }
       await notifyMembers(pool, {
         classId, publisherId: me.id,
         title: '请假未通过',
         content: '你的请假申请（' + spanText + '）未通过审批。',
-        memberIds: [memberId]
+        memberIds: [memberId],
+        linkName: 'leave:' + leaveId
       });
       console.log(JSON.stringify({ fn: 'adjust', action: 'leaveApprove', by: me.id, leaveId, agree: false }));
       return { status: 'REJECTED' };

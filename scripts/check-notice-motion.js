@@ -30,6 +30,11 @@ const chk = (c, m) => (c ? ok(m) : bad(m));
 
 const num = (src, re) => { const m = re.exec(src); return m ? Number(m[1]) : NaN; };
 const durMs = (src, re) => { const m = re.exec(src); return m ? Number('0.' + m[1]) * 1000 : NaN; };
+/* 同一条 transition 里两段时长（2026-11-30：飞行横向/外壳收拢必须同为 FLY_MS） */
+const dur2 = (src, re) => {
+  const m = re.exec(src);
+  return m ? [Number('0.' + m[1]) * 1000, Number('0.' + m[2]) * 1000] : [NaN, NaN];
+};
 
 const ntJs = read('pages/notice/index.js');
 const ntWxml = read('pages/notice/index.wxml');
@@ -134,6 +139,55 @@ console.log('\n── 需求② 两拍 setData（不然过渡根本不会起）'
 }
 
 /* ================================================================== */
+console.log('\n── 2026-11-30 两项动效平滑化：飞行期让位 / 堆叠淡入');
+/* ================================================================== */
+const flyBody = (/_flyToTrash\(index, done\) \{[\s\S]*?\n  \},/.exec(ntJs) || [])[0] || '';
+const backBody = (/_flyBack\(index\) \{[\s\S]*?\n  \},/.exec(ntJs) || [])[0] || '';
+const delBody = (/_doDelete\(id, index\) \{[\s\S]*?\n  \},/.exec(ntJs) || [])[0] || '';
+const wrapRule = (/\.nt-wrap\s*\{([^}]*)\}/.exec(ntWxss) || [])[1] || '';
+const flyXRule = (/\.nt-fly-x\s*\{([^}]*)\}/.exec(ntWxss) || [])[1] || '';
+const FLY_MS_30 = num(ntJs, /const\s+FLY_MS\s*=\s*(\d+)/);
+{
+  /* ① 飞行第一拍量到卡高，先把外壳高度钉住；第二拍收到 0 —— 下方卡片随飞行上移 */
+  chk(/_flyToTrash\(index, done\)\s*\{\s*this\._measureFly\(index,\s*\(dx, dy, h\)/.test(ntJs),
+    '_measureFly 把实测卡高交给飞行回调（收拢高度必须按真实卡高，不能写死）');
+  chk(/this\._flyH\s*=\s*h\s*\+\s*this\._rpx\(16\)/.test(flyBody)
+    && /height:' \+ this\._flyH \+ 'px/.test(flyBody),
+    '第 1 拍把外壳高度钉到「实测卡高 + 16rpx 间距」（先有确定高度，过渡才起得来）');
+  chk(/height:0px/.test(flyBody), '第 2 拍把外壳高度收到 0（飞行期就让位，不是飞完再整排跳）');
+  chk(!/overflow:hidden/.test(flyBody),
+    '收拢不加 overflow:hidden（否则飞出外壳的卡片被裁掉，动画静默失效）');
+  chk(/transition:[^;]*height\s*\.52s\s*linear/.test(flyXRule)
+    && dur2(flyXRule, /transition:\s*transform\s*\.(\d+)s\s*linear,\s*height\s*\.(\d+)s\s*linear/).every((v) => v === FLY_MS_30),
+    '飞行时 .nt-fly-x 同时覆盖 transform 与 height 过渡，两段都 == FLY_MS（' + FLY_MS_30 + 'ms）');
+
+  /* ② 下标的生命期：切分类/换班会换掉整个 list，飞行回调只能作用于同一条 */
+  chk(/this\._flyId\s*=\s*id/.test(delBody), '删除开始时记下目标 id');
+  chk(/this\.data\.list\[index\][\s\S]{0,80}id\s*===\s*this\._flyId/.test(flyBody),
+    '飞行第 2 拍用 id 守卫下标（列表被换掉后不误改别的卡）');
+  chk(/this\.data\.list\[index\][\s\S]{0,80}id\s*===\s*this\._flyId/.test(backBody),
+    '失败飞回同样有 id 守卫（M3 静默失败）');
+  chk(/height:' \+ this\._flyH \+ 'px/.test(backBody),
+    '失败飞回先把外壳高度还原（否则列表留一个 0 高度的洞）');
+
+  /* ③ 移除时只摘那一条，不再整体重置其它卡的 wrapStyle */
+  chk(/const next = this\.data\.list[\s\S]{0,160}\.filter\(/.test(delBody),
+    '删除按 id 从**当前**列表过滤这一条（不按旧下标 splice）');
+  chk(!/wrapStyle:\s*''/.test(delBody),
+    '删除后不再把其余卡片的 wrapStyle 整体重置为空串（否则已堆叠的卡闪一下）');
+
+  /* ④ 堆叠：过渡写在基类 CSS，越线那一拍只改 transform/opacity */
+  chk(/transition:[^;]*transform\s*\.22s\s*ease-out/.test(wrapRule)
+    && /transition:[^;]*opacity\s*\.22s\s*ease-out/.test(wrapRule),
+    '.nt-wrap 基类有 transform/opacity 220ms ease-out 过渡（越线不再瞬移）');
+  const ap30 = (/_applyPile\(scrollTop\) \{[\s\S]*?\n  \},/.exec(ntJs) || [])[0] || '';
+  chk(!/transition:/.test(ap30),
+    '过渡只写在基类 CSS，不在越线那一拍的 inline wrapStyle（同一拍加 transition 仍会瞬移）');
+  chk(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.nt-wrap[\s\S]*?transition-duration:\s*\.01ms[\s\S]*?\.nt-fly-x/.test(ntWxss),
+    '减弱动态效果同时退化 .nt-wrap 与飞行（含高度收拢），无障碍不静默失效');
+}
+
+/* ================================================================== */
 console.log('\n── 需求② 回收站弹层：可查看 + 可恢复');
 /* ================================================================== */
 {
@@ -217,6 +271,17 @@ console.log('\n── 双向自证');
   const deep = { TOP: 40, STEP: 16, MAX: 5 };
   chk(deep.TOP - (deep.MAX - 1) * deep.STEP < 0,
     '自证：层数过多把最深那层顶到屏幕外的参数组合会被抓到');
+
+  const oldDel = "const next = this.data.list.filter((x) => x.id !== id)"
+    + ".map((x) => Object.assign({}, x, { wrapStyle: '' }));";
+  chk(/wrapStyle:\s*''/.test(oldDel),
+    '自证：旧的「整体 setData 重建 + 清空全部 wrapStyle」样本会被新判据抓到');
+  const noWrapTransition = '.nt-wrap { position: relative; display: block; z-index: 5; }';
+  chk(!/transition:[^;]*transform\s*\.22s\s*ease-out/.test(noWrapTransition),
+    '自证：没有 transform 过渡的 .nt-wrap 样本会被抓到');
+  const clipped = 'height:0px;overflow:hidden;';
+  chk(/overflow:hidden/.test(clipped),
+    '自证：收拢时加 overflow:hidden 会把飞行卡片裁掉的样本会被抓到');
 }
 
 console.log('');

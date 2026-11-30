@@ -139,3 +139,44 @@
 - **确认结果**：先建 `check-homework-removed.js`（67 红）与 `check-admin-ui-consistency.js`（7 红）判红，再逐项修绿。三个最高风险点已纳入判据：`cron-weekly` 对已删 `homework-limit.js` 的 require、`sync-common.js` 只复制不删除旧副本（16 份需手清）、`check-admin-web.js` 用 `homework_open` 行做变异锚点（删后必须换锚）。历史版本记录（CHANGELOG/HANDOFF/DECISIONS 旧条目）保留不回改。
 
 ---
+
+## 2026-11-30 · 通知页两条修复线合流（审批展示 + 分类筛选/已读/动效）
+
+- **需求原话**：「体验版通知页缺少'某某已审批'展示，需合并审批展示与通知页修复两条代码线并回归全部通知功能。1.0.8.100 发布包包含请假待审批通知显示'某某已审批'的实现；通知筛选/已读/删除等修复构建自另一条分支，未完整包含该展示，导致两个体验包功能不一致。必须同时保留：审批展示的 canApprove 权限门控和普通成员不可见规则；通知分类筛选、点开已读、一键已读、左滑删除/回收站、下拉刷新、切班重进、删除飞行动效与堆叠动效；系统通知、调课通知和请假通知的现有语义。」
+- **我理解的口径**：这是历史已定口径两条代码线的**合并基线**，不是新需求、不改呈现规则——①审批展示沿用 11-29 已确认「按现有审批权、仅审批人可见、approvedByName 后端按 canApprove 门控下发、普通成员恒空」；②分类筛选/点开已读/一键已读沿用 11-29 已拍板的方案2及真机回归三条修正（needAck/动作通知跳过、hasContent 取 `_all`、onFilter 显式传 key）；③两项动效沿用当日 card91「授权按文字自行定动画方案」已落地的飞行期高度收拢 + 堆叠淡入。主工作区 22 个文件是行尾差异（git blob 与 HEAD 一致、无内容改动），不 reset/checkout 覆盖，新工作只在独立分支；本轮只落本地源码与门禁，不 push main、不部署云函数、不上传体验版、不碰线上数据。
+- **触发文件**：`miniprogram/pages/notice/index.js`、`miniprogram/pages/notice/index.wxml`、`miniprogram/pages/notice/index.wxss`、`miniprogram/utils/notice.js`、`cloudfunctions/adjust/index.js`、`cloudfunctions/media/index.js`、`scripts/check-notice-center.js`、`scripts/check-notice-filter-sync.js`、`scripts/check-leave-approved-display.js`、`scripts/check-notice-motion.js`、`scripts/check-notice.js`、`DECISIONS.md`（本条）。
+- **确认结果**：呈现口径均由既往决定钉死（card91 动效方案自定、card40/79 请假审批显示与上传、11-29 通知中心方案2与三条真机回归、11-29 审批展示仅审批人可见），本轮按「小程序修Bug」规则派单的明确保留清单执行机械合流，无新增产品方向分歧；真机验收由本人在体验版完成，本轮不做线上/真机取舍。
+
+---
+
+## 2026-11-30 · 全量有效修复线单一本地整合基线（feishu-mp-code-merge）
+
+- **需求原话**：「将当前未提交改动、体验版已有功能和近期仍有效的修复整理为单一可上传本地基线，排除备份与废弃分支；完成全量门禁和真机验收清单，不部署、不上传、不发布。」「以用户体验版应具备的完整功能为业务目标，而不是按版本号外观或盲目合并所有分支。」
+- **我理解的口径**：跨领域对标后选**发布列车式单一基线**：消费级 App 走「切发布分支→只挑已验证修复→冻结→全量回归→单一包交付」；效率工具/协作产品（Linear/Notion）走「主干合并 + 远程开关」，但小程序无远程配置、开关会留永久代码分支，长期维护成本更高；包管理器用「版本号即契约」，仅在全量绿后 bump。对个人主体微信小程序，最优解 = 在通知基线 `e1296ce` 上合入四条已验证修复线（请假审批即时移除+幂等、首页班委行动卡、临时调课目标周次、06:00 日程提醒只认已发布且星期四文案），保留各自源码分支以便单条回退，历史备份/旧实验/已替代分支（含 1622 被 1513 重写替代）不并入。二三阶推演：①审批展示与幂等同改 `adjust/index.js` 是 M1 同源高危，须以现网 CAS + linkName 语义逐项合并并用两条门禁双向钉死；②四条线合入一个包使真机一次验收覆盖全部，但任一回归会阻塞整批，故保留源分支可单独摘除；③新增门禁脚本会抬高全量门禁数量，须与红基线对比确认零新增红；④版本号收敛到 1.0.9.1（1424 已定），避免与已上传的 1.0.8.100 开发版错位。本轮只落本地源码与门禁，不 push main、不部署云函数、不上传开发版/体验版、不送审发布、不改线上数据。
+- **触发文件**：`miniprogram/pages/notice/index.js`、`miniprogram/pages/notice/index.wxml`、`miniprogram/pages/notice/index.wxss`、`miniprogram/pages/home/index.js`、`miniprogram/pages/home/index.wxml`、`miniprogram/pages/home/index.wxss`、`miniprogram/pages/leave/index.js`、`miniprogram/pages/timetable/index.js`、`cloudfunctions/admin-web/public/app.js`、`miniprogram/utils/notice.js`、`cloudfunctions/adjust/index.js`、`cloudfunctions/media/index.js`、`cloudfunctions/cron-weekly/index.js`、`miniprogram/utils/config.js`。
+- **确认结果**：呈现口径均为既往决定钉死（card113 合流范围、card98 动效、card32/28 审批展示、card29 站内提醒、card91 动效方案自定、11-29 通知中心方案2），本轮按规则派单的执行清单做机械合流，无新增产品方向分歧，故不再发 ask；真机验收由本人设体验版后完成，本轮不做线上/真机取舍。
+---
+
+## 2026-11-30 · 请假审批通过后卡片即时消失 + 审批通知幂等
+
+- **需求原话**：「请假审批页面，点击通过后，卡片未消失，再次点击后，通知页面就会多出一个‘你的请假申请已通过审批’，修复，并且将多出的‘你的请假申请已通过审批’卡片清掉，因为请假数据就没有这个。」验收要求覆盖单次通过、快速连点、网络重试及通知页无重复。
+- **我理解的口径**：① 审批请求成功（含后端返回 `already`）后该待批卡片必须立即从列表移除，失败时保留并给出准确提示；② 快速连点 / 请求超时重试只允许产生一条真实审批通知，不允许重复写入 `notice_msg`；③ 通知与请假状态一致，只保留真实成功审批对应的那一条，历史多出的孤儿通知需**精确识别**后清理，禁止误删正常记录（清理涉及线上数据，单独请本人拍板后才动）；④ 审批人和申请人的其它列表、值日 LEAVE 标记、真实通知文案与展示口径均不变，不新增界面元素。
+- **触发文件**：`miniprogram/pages/leave/index.js`（审批成功即时移除 + 待批列表强制拉新）、`miniprogram/utils/request.js`（`approve/reject` 纳入写动作判定）、`cloudfunctions/adjust/index.js`（`leaveApprove` 条件 UPDATE 原子闸门）、`scripts/check-leave-approve-idempotency.js`（新建门禁）。
+- **确认结果**：用户以 bug 报告 + 明确验收口径直接授权修复，未新增呈现口径；线上多余通知清理与云函数部署/开发版上传列入本轮 ask 卡片，待本人决定后执行，不默认已授权。
+---
+
+## 2026-11-30 · 首页班委行动卡（待审批请假 / 待确认换班）
+
+- **需求原话**：「首页新增角色化班委行动卡，汇总待审批请假与待确认换班并提供直达入口。」用户拍板选择「实装方案1：班委行动卡」（card 69）。
+- **我理解的口径**：在首页加一张仅角色可见的「待你处理」卡：只汇总**需要本人决策**的两类动作——待审批请假数（数据源 `leavePendingList`，由 `app.canApprove()` 门控）与待确认换班数（数据源 `adjust.pendingList`，由 `app.canSchedule()` 门控）；显示最近更新时间与刷新状态；点击分别直达请假审批页与「我的」页已有的换班确认弹层。只在本人具备对应能力且至少一项待办大于 0 时展示，普通成员不得看到空卡。沿用后端既有班级与权限口径（超管全库、班长/副班长/生活委员本班），不放大任何接口权限，不用 `dutyToday.pendingSwapCount` 冒充待本人确认的队列，不新增表/不新增第二套待办数据，不把计数写进 homeSnap 等持久缓存。汇总请求独立静默加载、不阻塞 dutyToday 首屏，并防止 onShow 重复并发；切换账号、切班、返校、下拉刷新、审批/确认处理后重新拉取；网络失败保留上次成功数字与更新时间并标注失败，不清零伪装成「暂无」。与通知中心职责分开。跨领域对标：待办工具 Today 视图、邮箱待处理收件箱、客服待分配队列——只聚合需本人决策的动作、给数字+直达，不复制通知流。二阶/三阶推演：① 独立请求避免拖慢首屏与并发放大；② 数字只来自现有接口，不改审批/换班状态机；③ 失败保留旧值避免「0 待办」误导与串号；④ 身份/班级指纹变化时丢弃在途响应，避免串行残留；⑤ 不持久化降低切号隐私风险；⑥ 不加弹层，避免动 page-meta 滚动锁与入场动画档位（M1 同源多点漏改）。
+- **触发文件**：`miniprogram/pages/home/index.js`、`miniprogram/pages/home/index.wxml`、`miniprogram/pages/home/index.wxss`、`cloudfunctions/admin-web/public/app.js`（两个直达入口埋点补中文映射，避免后台统计页裸奔英文 key）
+- **确认结果**：用户拍板选择「实装方案1：班委行动卡」（card 69），需求口径已给定，无需再问。
+---
+
+## 2026-11-30 · 06:00「日程提醒」错误归属 / 排班变更后陈旧提醒
+
+- **需求原话**：「用户补发截图确认：06:00日程提醒显示其12-03有值日/课前演讲，但本人明确两项均无。请核对cron-weekly生成提醒、duty/speech、接收人映射及通知页展示，修正错误归属或排班变更后的陈旧提醒；只显示本人当前有效事项，文案含『3天后（2026-12-03）星期四，你有：』，补回归测试；不部署、不改线上数据，勿再以缺截图退回。」
+- **我理解的口径**：线上 06:00 的「日程提醒（YYYY-MM-DD）」来自**从未并入 main 的功能分支**（`autoloop/feat-20261129-1622` 的 `remindUpcoming`，线上已部署、仓库 main 没有），它把目标日（今天+3）当天的 `duty` / `speech` **原始草稿行**冻结成通知正文，且按标题去重 ⇒ 排班重排 / 未发布草稿导致的错误归属永久无法自愈。修复口径：①在 `cron-weekly` 以**发布态门禁**（`schedule_publish` / `speech_publish` 均须 `PUBLISHED`，与 `schedule.listWeek` / `speechList` 学生可见口径同源）+ 规范过滤（`status<>SWAPPED_OUT`、`group_tag<>'X'`、`NOT_TEST`、ACTIVE、有 openid）只取**当前有效事项**；②文案按用户给定原话加星期几：`3天后（YYYY-MM-DD）星期四，你有：…`；③把「按标题 INSERT 跳过」改为**按（标题, 接收人）upsert**：内容变化就 UPDATE 自愈，无有效事项就改成「当前没有安排」文案，不新增行、不删行；④`media.msgList` 把 `publisher_id=0` 系统通知从 INNER JOIN 漏掉改为 LEFT JOIN + `COALESCE(...,'系统通知')`。本轮只改仓库代码，不部署云函数、不改线上数据、不删任何通知行；线上存量错误通知留待下次部署后的 06:00 运行自愈，由本人决定是否部署。
+- **触发文件**：`cloudfunctions/cron-weekly/index.js`（提醒生成与文案）、`cloudfunctions/media/index.js`（系统通知可见性）、`scripts/check-upcoming-reminder.js`（回归门禁）、`scripts/check-clean-label.js`（require stub）、`DECISIONS.md`。
+- **确认结果**：用户本轮以 bug 报告形式直接下达修复指令并给出确切文案；card 90 要求的「补发当时那条提醒的截图或原文」已由本轮事件确认满足，且明确「勿再以缺截图退回」。呈现文案口径即上述用户原话，无需另行拍板；部署、设为体验版、改线上数据均不在本轮授权内。
+---

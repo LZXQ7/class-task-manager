@@ -237,6 +237,10 @@ else bad('auth.login 没回传 remindBlock（「我的」页拿不到失效状�
       if (name === './common/test-account') {
         return require(path.join(ROOT, 'cloudfunctions', 'common', 'test-account.js'));
       }
+      // 提前 3 天站内提醒的顶层 require：本门禁只跑订阅消息分支，不真写通知，给空实现
+      if (name === './common/system-notice') {
+        return { writeNotice: () => Promise.resolve(0) };
+      }
       throw new Error('意外的 require：' + name);
     };
     const saved = {

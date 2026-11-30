@@ -72,6 +72,39 @@
   <block wx:else>
     <view class="wrap">
 
+      <!-- 班委行动卡（2026-11-30）：只汇总需要本人决策的待审批请假 / 待确认换班。
+           普通成员、无对应能力或 0 待办时整卡隐藏；数字取自现有接口，不复制待办数据。
+           刷新失败保留上次成功数字与时间并标注，不清零伪装成「暂无」。与通知流职责分开。 -->
+      <view wx:if="{{showActionCard}}" class="card act-card">
+        <view class="act-head">
+          <text class="act-title">待你处理</text>
+          <view class="act-refresh" bindtap="onActionRefresh">
+            <text wx:if="{{actionsTimeText}}" class="act-time">{{actionsTimeText}} 更新</text>
+            <text wx:if="{{actionsLoading}}" class="act-state">刷新中…</text>
+            <text wx:elif="{{actionsFailed}}" class="act-state act-fail">失败·重试</text>
+            <text wx:else class="act-state">已更新</text>
+          </view>
+        </view>
+        <view wx:if="{{actLeaveShow}}" class="act-row" data-kind="leave" bindtap="onActionLeave">
+          <view class="act-ico act-ico-leave">批</view>
+          <view class="act-copy">
+            <view class="act-name">待审批请假</view>
+            <view class="act-sub">点此进入审批</view>
+          </view>
+          <view class="act-num">{{leavePendingCount}}</view>
+          <view class="act-arrow">›</view>
+        </view>
+        <view wx:if="{{actSwapShow}}" class="act-row" data-kind="swap" bindtap="onActionSwap">
+          <view class="act-ico act-ico-swap">换</view>
+          <view class="act-copy">
+            <view class="act-name">待确认换班</view>
+            <view class="act-sub">点此确认</view>
+          </view>
+          <view class="act-num">{{swapPendingCount}}</view>
+          <view class="act-arrow">›</view>
+        </view>
+      </view>
+
       <!-- 关注的学生（2026-11-14 用户要求：放首页最上面；同日改紧凑排布）
            数据仍走后端 v0.7.17 需求⑥ 的 member.pinList / pinToggle（**仅辅导员**可见）。
            2026-10-27 曾整体迁到成员页，现按用户口径回到首页顶部 —— 辅导员首页的 Hero 与

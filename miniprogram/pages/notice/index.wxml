@@ -14,6 +14,28 @@
     <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:else class="nt-tipbtn" bindtap="onRemind">开启</view>
   </view>
 
+  <!-- 分类筛选 + 一键已读（2026-11-29 方案2）：未读数与角标同源（utils/notice.unackedCount 口径）。
+       ⚠️ 筛选条是导航 chrome，必须**任何数据状态下常驻**：不放在「列表非空」的 <block wx:else> 里，
+       也不挂 wx:if="!loading && !failed"。否则切到空分类 / 后台刷新 / 网络失败任一种情况都会
+       让它消失，用户被困在当前分类切不回来（只能返回重进）—— 这就是「筛选条时隐时现」的根因。
+       骨架 / 空态 / 错误态一律渲染在它下方，筛选条本身永不随数据状态增减。 -->
+  <view class="nt-filterbar">
+    <view class="nt-filter-tabs">
+      <view
+        wx:for="{{filters}}"
+        wx:key="key"
+        data-key="{{item.key}}"
+        data-pressable
+        hover-class="press-dim"
+        hover-start-time="0"
+        hover-stay-time="60"
+        bindtap="onFilter"
+        class="nt-filter {{activeFilter === item.key ? 'on' : ''}}"
+      >{{item.text}}<text wx:if="{{item.count}}" class="nt-filter-num">{{item.count}}</text></view>
+    </view>
+    <view wx:if="{{unreadCount}}" data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onReadAll" class="nt-readall">一键已读</view>
+  </view>
+
   <skeleton wx:if="{{loading}}" type="card" rows="{{3}}" height="{{220}}" />
 
   <empty-state
@@ -29,8 +51,8 @@
   <empty-state
     wx:elif="{{!list.length}}"
     icon="empty-box"
-    title="{{viewClassName ? '这个班还没有通知' : '还没有通知'}}"
-    desc="{{viewClassName ? viewClassName + ' 的通知会显示在这里' : '班委发布的通知会出现在这里'}}"
+    title="{{activeFilter !== 'all' ? '这个分类还没有通知' : (viewClassName ? '这个班还没有通知' : '还没有通知')}}"
+    desc="{{activeFilter !== 'all' ? '切换上面的分类看看其它通知' : (viewClassName ? viewClassName + ' 的通知会显示在这里' : '班委发布的通知会出现在这里')}}"
     padding="{{140}}"
   />
 
@@ -67,10 +89,17 @@
         bindtouchend="onSwipeEnd"
         bindtouchcancel="onSwipeEnd"
       >
-        <view class="nt-head">
+        <!-- 点开头部 = 消费未读（方案2）；动作通知 onOpen 内部跳过，不碰 resync claim -->
+        <view class="nt-head" data-id="{{item.id}}" bindtap="onOpen">
+          <text wx:if="{{!item.acked && !item.isPublisher && !item.resyncKind}}" class="nt-unread-dot"></text>
           <text class="nt-title">{{item.titleText}}</text>
           <view class="nt-head-right">
-            <view wx:if="{{item.needAck && !item.isPublisher}}" class="nt-acktag {{item.acked ? 'on' : ''}}">
+            <!-- 请假待审批（2026-11-29）：有审批权的人把「已收到」换成只读的「某某已审批」；
+                 approvedByName 由后端按 canApprove 门控下发，普通成员恒空 → 整行不渲染。 -->
+            <view wx:if="{{item.isLeaveNotice && canApprove && item.approvedByName}}" class="nt-acktag on">
+              {{item.approvedByName}}已审批
+            </view>
+            <view wx:elif="{{item.needAck && !item.isPublisher && !item.isLeaveNotice}}" class="nt-acktag {{item.acked ? 'on' : ''}}">
               {{item.acked ? '已收到' : '待收到'}}
             </view>
           </view>
@@ -142,15 +171,19 @@
              ⚠️ canAck（2026-10-28）：后端算好「我是不是这条通知的收件人」。按班管理时看到的
                  别班通知 canAck=false → 不渲染确认按钮（辅导员不是收件人，点了也只是给自己
                  留一行无意义回执）。`!== false` 兜底：后端未部署时字段缺失 → 退回老条件。 -->
-        <view wx:if="{{item.canSeeAck || (item.needAck && !item.acked && !item.isPublisher && item.canAck !== false)}}" class="nt-foot">
-          <view wx:if="{{item.canSeeAck}}" class="nt-ackinfo">
+        <!-- 请假类通知 need_ack=0：不配「确认收到」按钮；底部改为只读「某某已审批」，仅审批人可见。 -->
+        <view wx:if="{{(item.isLeaveNotice && canApprove) || item.canSeeAck || (item.needAck && !item.acked && !item.isPublisher && !item.isLeaveNotice && item.canAck !== false)}}" class="nt-foot">
+          <view wx:if="{{item.isLeaveNotice && canApprove}}" class="nt-ackinfo">
+            <text class="nt-acknum">{{item.approvedByName ? (item.approvedByName + '已审批') : '待审批'}}</text>
+          </view>
+          <view wx:elif="{{item.canSeeAck && !item.isLeaveNotice}}" class="nt-ackinfo">
             <text class="nt-acknum">已收到 {{item.ackText}}</text>
             <view wx:if="{{item.ackSeqPreview}}" class="nt-acklist">
               <text class="nt-ackchip">{{item.ackSeqPreview}}号</text>
               <text wx:if="{{item.ackMore}}" class="nt-ackmore">+{{item.ackMore}}</text>
             </view>
           </view>
-          <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{item.needAck && !item.acked && !item.isPublisher && item.canAck !== false}}" class="nt-btn" data-id="{{item.id}}" bindtap="onAck">确认收到</view>
+          <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{item.needAck && !item.acked && !item.isPublisher && !item.isLeaveNotice && item.canAck !== false}}" class="nt-btn" data-id="{{item.id}}" bindtap="onAck">确认收到</view>
         </view>
       </view>
       </view>
