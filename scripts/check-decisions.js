@@ -154,7 +154,9 @@ const M = [
   // 用记录体内独有的整行内容做锚。
   { name: '删掉记录体的「确认结果」要素', patch: { decisions: S.decisions.replace('- **确认结果**：「按推荐来」→「我不知道三个都有什么区别，按最优的来」→「确认，开始执行 (Recommended)」。', '- **答复结果**：「按推荐来」。') }, judge: b => b.some(x => /field_0_确认结果/.test(x)) },
   { name: '删掉「能力边界」说明（弱化自我约束）', patch: { decisions: S.decisions.replace('能力边界', '说明') }, judge: b => b.some(x => /formatDoc/.test(x)) },
-  { name: '改了呈现文件但无记录覆盖', patch: { changedFiles: ['miniprogram/pages/duty/index.wxml'], added: {} }, judge: b => b.some(x => /covered::miniprogram\/pages\/duty\/index\.wxml/.test(x)) },
+  /* 2026-11-30：原样本用真实的 duty/index.wxml，本轮新 DECISIONS 记录覆盖了它 ⇒ 变异不再翻红（假绿）。
+     改用虚构呈现文件，与「后台呈现文件」探针同理，避免真实记录污染变异样本。 */
+  { name: '改了呈现文件但无记录覆盖', patch: { changedFiles: ['miniprogram/pages/_probe_uncovered.wxml'], added: {} }, judge: b => b.some(x => /covered::miniprogram\/pages\/_probe_uncovered\.wxml/.test(x)) },
   // 变异样本须选「确定不在任何真实记录触发文件里」的虚构路径：曾用真实 app.js，
   // 一旦当日记录覆盖了它，audit 正确判已覆盖 ⇒ 自证误报漏放（测试数据污染）。
   { name: '改了后台呈现文件但无记录覆盖', patch: { changedFiles: ['cloudfunctions/admin-web/public/_probe_uncovered.js'], added: {} }, judge: b => b.some(x => /covered::cloudfunctions\/admin-web\/public\/_probe_uncovered\.js/.test(x)) },

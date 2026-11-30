@@ -180,3 +180,11 @@
 - **触发文件**：`cloudfunctions/cron-weekly/index.js`（提醒生成与文案）、`cloudfunctions/media/index.js`（系统通知可见性）、`scripts/check-upcoming-reminder.js`（回归门禁）、`scripts/check-clean-label.js`（require stub）、`DECISIONS.md`。
 - **确认结果**：用户本轮以 bug 报告形式直接下达修复指令并给出确切文案；card 90 要求的「补发当时那条提醒的截图或原文」已由本轮事件确认满足，且明确「勿再以缺截图退回」。呈现文案口径即上述用户原话，无需另行拍板；部署、设为体验版、改线上数据均不在本轮授权内。
 ---
+
+## 2026-11-30 · 体验版四项呈现修复（通知堆叠 / 已审批标签去重 / 助教室文案 / 日程提醒隐私）
+
+- **需求原话**：①「通知页往下滑动，卡片到上面这个位置就固定住了，很奇怪」「现在看不出来堆叠效果，只能感觉卡片突然固定住了，然后也没有多个卡片堆叠的效果，仅能看到最后固定住的卡片，而且不要放在底层，可以放在顶层」；②「这些日程提醒，我在3天后并没有课前演讲和值日」「将所有『保洁』改为『助教室』」；③「右上角的已审批和卡片下面都有显示已审批，仅保留下面的，并且样式和右上角这个绿色的一样」；④「首页的『待你处理』行动卡现在是否正常」。
+- **我理解的口径**：①通知堆叠旧实现 `top=TOP-d*STEP` 让旧卡跑到新卡上方却被低 z 盖住、三层只差 32rpx ⇒ 只看到一张「固定住的卡」；改为 `top=TOP+d*STEP`（最新贴顶、旧卡往下错开 48rpx 露出顶边），堆卡层级从 10 起（高于未进堆卡 5、低于飞行卡 60）⇒ 钉住的卡在最上层可见、看得出一摞。②线上 10 条 11-30 日程提醒经逐条核对**完全对应 12-03 已发布真实排班**（发给示例成员13/示例成员53等当事人，非发给示例成员01），属有效通知，**不删数据**；用户看到是因「按班查看」让管理者看到本班同学的 PICK 通知 ⇒ 在 msgList 的 WHERE 链加独立约束：非日程提醒放行，日程提醒（`title LIKE '日程提醒（%'`）只在 target 含 viewing member 时可见；其它通知逐字不变。用户可见文案「保洁」全部改「助教室」（小程序值日页、网页后台、cron 提醒正文、course/schedule 错误提示/原因），代码标识符/函数名/注释不动。③删除通知卡片右上角的「某某已审批」标签，只在底部保留一处，底部样式改成右上角同款绿色胶囊（`--success`/`--success-bg`）。④首页班委行动卡逻辑核查结论为正常（门禁 8/8、0 待办隐藏、权限门控、串号防护、失败保留、接口链路完整），本轮不改。
+- **触发文件**：`miniprogram/pages/notice/index.js`（堆叠参数/公式/层级）、`miniprogram/pages/notice/index.wxml`（去右上角标签、底部加 approved 类）、`miniprogram/pages/notice/index.wxss`（绿色胶囊样式、层级注释）、`miniprogram/pages/duty/index.wxml`（助教室文案）、`cloudfunctions/cron-weekly/index.js`（提醒文案）、`cloudfunctions/media/index.js`（日程提醒隐私约束+参数）、`cloudfunctions/admin-web/lib/mod-duty.js`、`cloudfunctions/admin-web/lib/mod-swap.js`、`cloudfunctions/admin-web/public/app.js`、`cloudfunctions/course/index.js`、`cloudfunctions/schedule/index.js`（助教室文案）、`scripts/check-notice-motion.js`、`scripts/check-leave-approved-display.js`、`scripts/check-upcoming-privacy.js`、`scripts/check-jiaoshi-label.js`（4 门禁）。
+- **确认结果**：三项呈现口径经 AskUserQuestion 拍板：①堆叠选「保留但改成不钉住、多层可见顶层在上」（用户自由文本细化：看不出堆叠、钉住的卡放顶层）；②日程提醒选「两者都做」，但线上核对证明数据有效后用户改口「不删、只修可见性」（避免误删 10 位同学真实提醒）；③文案替换选「全部用户可见文案」。首页行动卡仅核查不改。真机效果由本人设体验版验收，本轮视觉不靠门禁判定。
+---

@@ -2061,7 +2061,7 @@ const routes = {
       if (!parsed.sessions.length) throw new BizError(41002, '未从文件中解析到任何课次，请确认是青果导出的教学安排表');
       // 只保留 COURSE（个人课表不承载保洁值日；保洁由超管在课表页维护）
       const mine = parsed.sessions.filter(s => (s.kind || 'COURSE') === 'COURSE');
-      if (!mine.length) throw new BizError(41002, '文件中没有课程课次（仅保洁行不会导入）');
+      if (!mine.length) throw new BizError(41002, '文件中没有课程课次（仅助教室行不会导入）');
       const preview = mine.slice(0, 200).map(s => ({
         name: s.name, teacher: s.teacher || '', room: s.room || '',
         dayOfWeek: Number(s.dayOfWeek), period: Number(s.period), weeks: s.weeks || ''

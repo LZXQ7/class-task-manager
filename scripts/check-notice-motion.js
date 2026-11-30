@@ -75,7 +75,9 @@ console.log('\n── 需求② 回收站入口：右下角 + 角标');
   const fab = /\.nt-trash\s*\{([^}]*)\}/.exec(ntWxss);
   chk(!!fab && /position:\s*fixed/.test(fab[1]), '回收站是 fixed（贴在视口右下角）');
   const fabZ = num(ntWxss, /\.nt-trash\s*\{[^}]*z-index:\s*(\d+)/);
-  const flyZ = num(ntJs, /z-index:(\d+)'\s*\],\s*\n?\s*\}\)/) || num(ntJs, /'z-index:(\d+)'/);
+  /* 2026-11-30 修正：飞行卡 z-index 写在 'z-index:60;height:' 里，旧正则取不到 ⇒ flyZ=NaN
+     让「回收站 > 飞行卡」判据恒假绿。改为匹配真实格式。 */
+  const flyZ = num(ntJs, /z-index:(\d+);height:/);
   chk(fabZ > (flyZ || 0), '回收站层级（' + fabZ + '）高于飞行卡片（' + flyZ
     + '）→ 卡片是「钻进」垃圾桶，而不是盖在它上面');
   chk(fabZ < 900, '回收站层级低于 tabBar（900），不会挡住底部导航');
@@ -224,10 +226,13 @@ console.log('\n── 需求③ 卡片堆叠（渐进增强：不改列表结构
 
   const ap = (/_applyPile\(scrollTop\) \{[\s\S]*?\n  \},/.exec(ntJs) || [])[0] || '';
   chk(/position:sticky/.test(ap), '堆里的卡片用 sticky 钉住（这才叫「到顶层后停留」）');
-  chk(/top:' \+ \(STACK_TOP_RPX - d \* STACK_STEP_RPX\)/.test(ap),
-    '越深的层钉得越高（逐层往上错开，露得出下面那摞）');
-  chk(/z-index:' \+ \(MAX_STACK - d\)/.test(ap),
-    '越深的层层级越低（最新的那张在最上面）');
+  /* 2026-11-30：旧实现 top = TOP - d*STEP 让旧卡跑到新卡上方且被低 z 盖住 → 只看得到一张。
+     改为 top = TOP + d*STEP：最新卡贴顶、旧卡依次往下错开露出顶边，才看得出「一摞」。 */
+  chk(/top:' \+ \(STACK_TOP_RPX \+ d \* STACK_STEP_RPX\)/.test(ap),
+    '越深的层钉得越低（往下错开露出顶边，最新卡在最上）—— 看得出是一摞而非一张');
+  chk(/z-index:' \+ \(STACK_Z_BASE \+ MAX_STACK - d\)/.test(ap),
+    '堆里层级从 STACK_Z_BASE 起、越深越低（最新那张在最上面，且高于未进堆的卡）');
+  chk(STEP >= 32, '错开步长 ' + STEP + 'rpx >= 32（每层露出足够多，否则几层挤成一张看不见）');
   chk(/scale\(' \+ \(1 - d \* STACK_SCALE\)/.test(ap) && /opacity:' \+ \(1 - d \* STACK_DIM\)/.test(ap),
     '越深的层越小越暗（层级和大小表示浏览进度）');
   chk(/transform-origin:50% 0/.test(ap),
@@ -235,12 +240,19 @@ console.log('\n── 需求③ 卡片堆叠（渐进增强：不改列表结构
   chk(/if \(list\[i\]\.flying\) continue;/.test(ap),
     '正在飞向回收站的卡片不参与堆叠（否则两个 transform 会互相覆盖）');
 
-  chk(TOP - (MAX_STACK - 1) * STEP >= 0,
-    '最深那层也钉在屏幕内（top ' + (TOP - (MAX_STACK - 1) * STEP) + 'rpx >= 0）—— 负的会被切掉');
+  chk(TOP + (MAX_STACK - 1) * STEP <= 260,
+    '最深那层仍钉在屏幕上半部（top ' + (TOP + (MAX_STACK - 1) * STEP) + 'rpx <= 260）—— 太靠下会压住列表正文');
   const wrapZ = num(ntWxss, /\.nt-wrap\s*\{[^}]*z-index:\s*(\d+)/);
-  chk(wrapZ > MAX_STACK,
-    '没进堆的卡片层级（' + wrapZ + '）高于堆里的最大层级（' + MAX_STACK
-    + '）→ 后面的卡是「压上来」而不是从堆底钻过去');
+  const stackZBase = num(ntJs, /const\s+STACK_Z_BASE\s*=\s*(\d+)/);
+  /* 2026-11-30 修正：飞行卡 z-index 写在 'z-index:60;height:' 里，旧正则取不到 ⇒ flyZ=NaN
+     让「回收站 > 飞行卡」判据恒假绿。改为匹配真实格式。 */
+  const flyZ = num(ntJs, /z-index:(\d+);height:/);
+  chk(stackZBase > wrapZ,
+    '堆里卡片层级（起点 ' + stackZBase + '）高于未进堆的卡（' + wrapZ
+    + '）→ 钉住的卡始终在最上层可见，不会被后面滚上来的卡盖住（2026-11-30 用户口径）');
+  chk(stackZBase + MAX_STACK < flyZ,
+    '堆里最高层级（' + (stackZBase + MAX_STACK) + '）低于飞行卡（' + flyZ
+    + '）→ 左滑删除的卡仍飞在堆之上');
 
   /* 量位置的坑：钉住之后 rect.top 是假的 */
   chk(/if \(!this\._passed\) this\._baseTop = rects\[0\]\.top \+ st;/.test(ntJs),

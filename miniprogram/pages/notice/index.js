@@ -45,8 +45,14 @@ const FLY_MS = 520;
  * ------------------------------------------------------------------ */
 const STACK_MIN = 6;        // 少于这条数就不堆（短列表堆起来反而挡视线）
 const MAX_STACK = 3;        // 最多留 3 层，更早的直接划走
-const STACK_TOP_RPX = 40;   // 最上层那张钉在距顶 40rpx（留出状态栏，不压在系统栏上）
-const STACK_STEP_RPX = 16;  // 每深一层往上错开 16rpx（露出这一层，看得出是「一摞」）
+const STACK_TOP_RPX = 24;   // 最新那张钉在距顶 24rpx（留出导航条，不压在系统栏上）
+/* 2026-11-30：旧实现是「越深越往上」（TOP - d*STEP），旧卡跑到新卡上方却被低 z 盖住，
+   三层只差 32rpx → 只看到一张「固定住的卡」。改为「越深越往下」错开 48rpx，
+   最新卡贴顶在最上层、旧卡依次往下露出顶边，才看得出是一摞（用户口径）。 */
+const STACK_STEP_RPX = 48;  // 每深一层往下错开 48rpx（足够露出顶边，看得出是「一摞」）
+/* 堆卡层级从 10 起（> .nt-wrap 基类的 5）：钉住的卡盖在滚上来的卡之上，始终看得见（顶层）。
+   同时 10+3=13 < 飞行卡 60 < 回收站 70，左滑删除与落点层级不受影响。 */
+const STACK_Z_BASE = 10;
 const STACK_SCALE = 0.04;   // 每深一层缩小 4%
 const STACK_DIM = 0.18;     // 每深一层暗 18%
 
@@ -681,8 +687,8 @@ Page({
       if (i >= from && i < passed) {
         const d = passed - 1 - i;                       // 0 = 最上面那层
         patch['list[' + i + '].wrapStyle'] =
-          'position:sticky;top:' + (STACK_TOP_RPX - d * STACK_STEP_RPX) + 'rpx'
-          + ';z-index:' + (MAX_STACK - d)
+          'position:sticky;top:' + (STACK_TOP_RPX + d * STACK_STEP_RPX) + 'rpx'
+          + ';z-index:' + (STACK_Z_BASE + MAX_STACK - d)
           + ';transform:scale(' + (1 - d * STACK_SCALE).toFixed(3) + ')'
           + ';transform-origin:50% 0;opacity:' + (1 - d * STACK_DIM).toFixed(2);
       } else if (was) {

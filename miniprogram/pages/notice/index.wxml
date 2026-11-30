@@ -94,12 +94,9 @@
           <text wx:if="{{!item.acked && !item.isPublisher && !item.resyncKind}}" class="nt-unread-dot"></text>
           <text class="nt-title">{{item.titleText}}</text>
           <view class="nt-head-right">
-            <!-- 请假待审批（2026-11-29）：有审批权的人把「已收到」换成只读的「某某已审批」；
-                 approvedByName 由后端按 canApprove 门控下发，普通成员恒空 → 整行不渲染。 -->
-            <view wx:if="{{item.isLeaveNotice && canApprove && item.approvedByName}}" class="nt-acktag on">
-              {{item.approvedByName}}已审批
-            </view>
-            <view wx:elif="{{item.needAck && !item.isPublisher && !item.isLeaveNotice}}" class="nt-acktag {{item.acked ? 'on' : ''}}">
+            <!-- 2026-11-30：请假「某某已审批」只在卡片底部显示一处（右上角已移除，避免重复）。
+                 右上角保留给普通通知的「已收到/待收到」；请假类 need_ack=0 恒不渲染这里。 -->
+            <view wx:if="{{item.needAck && !item.isPublisher && !item.isLeaveNotice}}" class="nt-acktag {{item.acked ? 'on' : ''}}">
               {{item.acked ? '已收到' : '待收到'}}
             </view>
           </view>
@@ -174,7 +171,7 @@
         <!-- 请假类通知 need_ack=0：不配「确认收到」按钮；底部改为只读「某某已审批」，仅审批人可见。 -->
         <view wx:if="{{(item.isLeaveNotice && canApprove) || item.canSeeAck || (item.needAck && !item.acked && !item.isPublisher && !item.isLeaveNotice && item.canAck !== false)}}" class="nt-foot">
           <view wx:if="{{item.isLeaveNotice && canApprove}}" class="nt-ackinfo">
-            <text class="nt-acknum">{{item.approvedByName ? (item.approvedByName + '已审批') : '待审批'}}</text>
+            <text class="nt-acknum {{item.approvedByName ? 'approved' : ''}}">{{item.approvedByName ? (item.approvedByName + '已审批') : '待审批'}}</text>
           </view>
           <view wx:elif="{{item.canSeeAck && !item.isLeaveNotice}}" class="nt-ackinfo">
             <text class="nt-acknum">已收到 {{item.ackText}}</text>

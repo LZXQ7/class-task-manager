@@ -978,7 +978,7 @@ async function buildCleaningPlan(conn, wk, opt = {}) {
       names: assigned.map(a => a.name),
       isClean: true,
       kept: false,
-      reason: need > 0 ? '保洁按轮转补齐' : '已有保洁，保持不变'
+      reason: need > 0 ? '助教室按轮转补齐' : '已有助教室，保持不变'
     });
   }
 

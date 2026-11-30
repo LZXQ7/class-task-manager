@@ -304,6 +304,18 @@
   font-size: 23rpx;
   color: var(--text-3);
 }
+/* 2026-11-30：请假「某某已审批」统一为右上角同款绿色胶囊（右上角标签已移除，只留这一处）。
+   与 .nt-acktag.on 同一套令牌，深浅色主题自动跟随，不再出现「上绿下灰」两处不同样式。 */
+.nt-acknum.approved {
+  display: inline-block;
+  padding: 0 16rpx;
+  height: 40rpx;
+  line-height: 40rpx;
+  font-size: 22rpx;
+  color: var(--success);
+  background: var(--success-bg);
+  border-radius: 999rpx;
+}
 .nt-acklist {
   display: flex;
   flex-direction: row;
@@ -354,8 +366,8 @@
 /* 卡片的外层：承担「飞向回收站」的**横向**位移，以及「堆叠」时的 sticky / 层级 / 缩放。
    ⚠️ position: relative 不能省 —— 飞行时靠 z-index 把它抬到其它卡片之上，
    而 z-index 对 static 元素无效；display: block 是防它被放进 flex 行里塌成一列。
-   ⚠️ z-index: 5 是给**没进堆**的卡片的：它们要盖住堆里的卡片（堆里是 1~3），
-   这样滚动时才是「后面的卡逐张压上来」，而不是从堆底下钻过去。 */
+   ⚠️ z-index: 5 是给**没进堆**的卡片的（2026-11-30 起）：堆里卡片用 10~13（STACK_Z_BASE），
+   高于这层 ⇒ 钉在顶部的卡始终可见在最上层，不会被滚上来的卡盖住（用户口径「放顶层」）。 */
 .nt-wrap {
   position: relative;
   display: block;

@@ -63,11 +63,14 @@ function buildProbes(S) {
     /app\.canApprove\(\)/.test(page) &&
     /canApprove,\s*demo:\s*isDemo/.test(page);
 
-  // ⑤ 模板：审批人看到「已审批」；普通成员不渲染；确认收到按钮对请假类恒不显示
+  // ⑤ 模板：审批人看到「已审批」（2026-11-30 只在卡片底部一处，右上角已移除避免重复）；
+  //    普通成员不渲染；确认收到按钮对请假类恒不显示
   p.wxmlLabel =
-    /\{\{item\.approvedByName\}\}已审批/.test(wxml) &&
-    /item\.isLeaveNotice && canApprove/.test(wxml) &&
     /item\.approvedByName \? \(item\.approvedByName \+ '已审批'\)/.test(wxml) &&
+    /item\.isLeaveNotice && canApprove/.test(wxml) &&
+    /nt-acknum \{\{item\.approvedByName \? 'approved' : ''\}\}/.test(wxml) &&
+    /* 右上角不得再渲染请假已审批（否则与底部重复）——只留普通通知的已收到/待收到 */
+    !/class="nt-acktag on"[\s\S]{0,40}item\.approvedByName/.test(wxml) &&
     /!item\.isPublisher && !item\.isLeaveNotice && item\.canAck !== false/.test(wxml);
 
   return p;
@@ -114,7 +117,13 @@ const mutants = [
   },
   {
     name: '模板不再显示「已审批」标签', expect: 'wxmlLabel', key: 'wxml',
-    build: () => mutate(SRC.wxml, '{{item.approvedByName}}已审批', '{{item.approvedByName}}已收到')
+    build: () => mutate(SRC.wxml, "item.approvedByName + '已审批'", "item.approvedByName + '已收到'")
+  },
+  {
+    name: '右上角又渲染一份已审批（与底部重复）', expect: 'wxmlLabel', key: 'wxml',
+    build: () => mutate(SRC.wxml,
+      '<view class="nt-head-right">',
+      '<view class="nt-head-right"><view class="nt-acktag on">{{item.approvedByName}}已审批</view>')
   }
 ];
 

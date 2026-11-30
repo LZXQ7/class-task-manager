@@ -538,7 +538,7 @@
         <!-- 保洁不进 AI 计划（避免模型把它当普通课次调动），由程序按同一序号轮转补齐，
              这里单独列出来，否则用户会以为「没有安排值日保洁」 -->
         <view wx:if="{{aiCleaningPlan.length}}" class="ai-clean">
-          <view class="ai-result-head">值日保洁（{{aiCleaningPlan.length}} 个课次，应用后按轮转自动生成）</view>
+          <view class="ai-result-head">值日助教室（{{aiCleaningPlan.length}} 个课次，应用后按轮转自动生成）</view>
           <view wx:for="{{aiCleaningPlan}}" wx:key="sessionId" class="ai-plan-row clean">
             <text class="ai-plan-when">{{item.dayText}} {{item.whenText}}</text>
             <view class="ai-plan-right">
@@ -612,7 +612,7 @@
       <!-- 主教室（2026-10-28）：18:10 保洁打扫的房间。生活委员自己填，
            落库到 class.main_room —— 与后台「班级设置 · 主教室」同一个字段，
            两边改都生效（保洁课次的名称/房间会跟着一起改）。 -->
-      <view class="sl-sec sl-sec-gap">主教室<span class="sl-sec-note">（18:10 保洁的房间，留空显示「打扫主教室」）</span></view>
+      <view class="sl-sec sl-sec-gap">主教室<span class="sl-sec-note">（18:10 助教室的房间，留空显示「打扫主教室」）</span></view>
       <view class="sl-room">
         <input class="sl-room-inp" value="{{cleanRoom}}" maxlength="32"
                placeholder="如 410 / 3号教学楼410" placeholder-class="sl-room-ph"
@@ -656,7 +656,7 @@
           <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="sl-add" bindtap="onCleanAdd">+ 添加打扫日</view>
 
           <view class="sl-clean-tip">
-            已配过保洁课次的天不会重复建；列表里没有的天，保洁在这套规则下不排人。周二是大扫除、人数更多时，直接在这一行调。
+            已配过助教室课次的天不会重复建；列表里没有的天，助教室在这套规则下不排人。周二是大扫除、人数更多时，直接在这一行调。
           </view>
         </view>
       </view>

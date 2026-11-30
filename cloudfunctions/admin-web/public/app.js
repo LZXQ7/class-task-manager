@@ -682,7 +682,7 @@
         stat('班级', s.classCount, '启用中') +
         stat('成员', s.memberCount, '不含测试账号') +
         stat('已绑定', s.boundCount, '已绑微信') +
-        stat('课程课次', s.sessionCount, '不含保洁') +
+        stat('课程课次', s.sessionCount, '不含助教室') +
         stat('值日记录', o.classes.reduce(function (n, c) { return c.isDemo ? n : n + c.dutyCount; }, 0), '累计') +
         '</div>' +
         '<div class="card">' +
@@ -1804,7 +1804,7 @@
           return '<option value="' + s + '"' + (s === f.status ? ' selected' : '') + '>' +
             (s ? DUTY_STATUS_TEXT[s] : '全部状态') + '</option>';
         }).join('');
-        var kindOpts = [['', '全部课次'], ['COURSE', '课程'], ['CLEAN', '保洁']].map(function (p) {
+        var kindOpts = [['', '全部课次'], ['COURSE', '课程'], ['CLEAN', '助教室']].map(function (p) {
           return '<option value="' + p[0] + '"' + (p[0] === f.kind ? ' selected' : '') + '>' + p[1] + '</option>';
         }).join('');
 
@@ -3779,11 +3779,11 @@
         '<div class="dlg"><div class="dlg-hd">配置 ' + esc(c.name) + '</div><div class="dlg-bd">' +
         '<div class="stat-row compact">' +
         stat('课程课次', c.stats.courseSessionCount, '') +
-        stat('保洁课次', c.stats.cleanCount, '') +
+        stat('助教室课次', c.stats.cleanCount, '') +
         stat('值日记录', c.stats.dutyCount, '') +
         '</div>' +
         fld('班级名', '<input type="text" id="c-name" value="' + esc(c.name) + '">') +
-        fld('主教室（保洁值日按此房间，如 410）', '<input type="text" id="c-room" maxlength="32" value="' + esc(c.mainRoom || '') + '" placeholder="如 410 / 3号教学楼410">') +
+        fld('主教室（助教室值日按此房间，如 410）', '<input type="text" id="c-room" maxlength="32" value="' + esc(c.mainRoom || '') + '" placeholder="如 410 / 3号教学楼410">') +
         fld('学期第一周周一', '<input type="date" id="c-term" value="' + esc(c.termStart) + '">') +
         fld('总周数', '<input type="number" id="c-weeks" min="1" max="30" value="' + c.totalWeeks + '">') +
         fld('绑定入口', '<select id="c-bind">' +
@@ -3893,7 +3893,7 @@
         '<div class="card muted-note">' +
         '<strong>另外两处也在后台改、同样无需送审：</strong><br>' +
         '· <strong>谁不参与值日</strong> → 到「成员」页编辑该成员，把「不排值日」设为<strong>是</strong>（写 member.duty_off，一键排班与定时排班都会自动跳过，且不受轮转影响；<strong>只管值日/卫生，课前演讲照常参加</strong>）。<br>' +
-        '· <strong>保洁排第几节</strong> → 到「课程表」页编辑保洁课次（kind=CLEAN）的节次即可，算法按课表顺序排，不是写死的。' +
+        '· <strong>助教室排第几节</strong> → 到「课程表」页编辑助教室课次（kind=CLEAN）的节次即可，算法按课表顺序排，不是写死的。' +
         '</div>';
       $('#r-save', host).onclick = function () {
         var body = {

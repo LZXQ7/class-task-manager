@@ -75,7 +75,7 @@ async function listSwap(q) {
       dutyId: r.duty_id,
       classDate: r.class_date ? String(r.class_date).slice(0, 10) : '',
       week: r.week,
-      courseName: r.course_name || (r.kind === 'CLEAN' ? '保洁' : '—'),
+      courseName: r.course_name || (r.kind === 'CLEAN' ? '助教室' : '—'),
       period: r.period,
       fromMember: r.from_member,
       fromName: r.from_name || '—',

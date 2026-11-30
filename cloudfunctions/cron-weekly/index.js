@@ -411,7 +411,7 @@ async function upcomingValidItems(pool, classId, targetDate) {
       const mid = Number(r.member_id);
       const cur = byMember.get(mid) || { memberId: mid, classId, items: [] };
       const item = r.sessionKind === 'CLEAN'
-        ? '值日（18点前保洁）'
+        ? '值日（18点前助教室）'
         : '值日（第' + Number(r.period) + '节' + (r.courseName ? ' ' + r.courseName : '') + '）';
       if (cur.items.indexOf(item) < 0) cur.items.push(item);
       byMember.set(mid, cur);
