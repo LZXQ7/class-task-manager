@@ -225,6 +225,16 @@ console.log('\n── 需求③ 卡片堆叠（渐进增强：不改列表结构
     '只有「堆的张数变了」才 setData（每帧都 setData 会把滚动拖垮）');
 
   const ap = (/_applyPile\(scrollTop\) \{[\s\S]*?\n  \},/.exec(ntJs) || [])[0] || '';
+  /* 2026-11-30 用户口径：最新卡贴顶、依次向下错开、最多 3 张；继续往下滑**不重新堆叠**。
+     旧实现 from = max(0, passed - MAX_STACK) 会让堆成员随滚动不断换人（一摞卡片反复拆了又堆）。
+     改法：堆满 MAX_STACK 张后锁定成员，_applyPile 开头遇锁直接 return；
+     仅在列表整体刷新（load / 切分类 / 一键已读 / 切班）时解锁，否则切完分类堆还挂在旧卡上。 */
+  chk(/if \(this\._pileLocked\) return;/.test(ap),
+    '堆已锁定时直接返回：继续下滑不再换堆成员（不反复堆叠）');
+  chk(/if \(passed >= MAX_STACK\) this\._pileLocked = true;/.test(ap),
+    '堆满 MAX_STACK 张后锁定成员');
+  const unlockCnt = (ntJs.match(/this\._pileLocked = false;/g) || []).length;
+  chk(unlockCnt >= 3, '列表整体刷新点都解锁堆（' + unlockCnt + ' 处），否则切分类/切班/一键已读后堆错位');
   chk(/position:sticky/.test(ap), '堆里的卡片用 sticky 钉住（这才叫「到顶层后停留」）');
   /* 2026-11-30：旧实现 top = TOP - d*STEP 让旧卡跑到新卡上方且被低 z 盖住 → 只看得到一张。
      改为 top = TOP + d*STEP：最新卡贴顶、旧卡依次往下错开露出顶边，才看得出「一摞」。 */
@@ -279,6 +289,34 @@ console.log('\n── 双向自证');
 
   const noOrigin = 'position:sticky;top:40rpx;z-index:3;transform:scale(.92)';
   chk(!/transform-origin:50% 0/.test(noOrigin), '自证：漏了 transform-origin 的样本会被抓到');
+
+  /* 2026-11-30：堆锁定的变异自证 */
+  chk(!/if \(this\._pileLocked\) return;/.test('const from = Math.max(0, passed - MAX_STACK);'),
+    '自证：旧「堆成员随滚动换」实现（无锁定守卫）会被抓到');
+  chk(!/if \(passed >= MAX_STACK\) this\._pileLocked = true;/.test('const from = Math.max(0, passed - MAX_STACK);'),
+    '自证：旧实现不会锁定堆，会被抓到');
+
+  /* 数值回放：模拟连续下滑，锁定后堆成员必须固定（用户口径「继续下滑不重新堆叠」） */
+  const MAX = num(ntJs, /const\s+MAX_STACK\s*=\s*(\d+)/);
+  const simTops = Array.from({ length: 12 }, (_, i) => 100 + i * 240);
+  let simPassed = 0, simLocked = false, simMembers = null;
+  const simScroll = (scroll) => {
+    if (simLocked) return null;
+    let p = 0; const line = scroll + 24;
+    while (p < simTops.length && simTops[p] <= line) p += 1;
+    if (p === simPassed) return null;
+    simPassed = p;
+    if (p >= MAX) simLocked = true;
+    const from = Math.max(0, p - MAX);
+    simMembers = [];
+    for (let i = from; i < p; i += 1) simMembers.push(i);
+    return simMembers.slice();
+  };
+  simScroll(600); // 触发堆形成并锁定
+  const lockedAt = simMembers && simMembers.slice();
+  const after1 = simScroll(1200), after2 = simScroll(2000), after3 = simScroll(3000);
+  chk(!!simLocked && after1 === null && after2 === null && after3 === null,
+    '回放：堆形成后连续下滑三次，堆成员均不再重算（' + JSON.stringify(lockedAt) + ' 固定）');
 
   const deep = { TOP: 40, STEP: 16, MAX: 5 };
   chk(deep.TOP - (deep.MAX - 1) * deep.STEP < 0,

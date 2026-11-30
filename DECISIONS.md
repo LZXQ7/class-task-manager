@@ -188,3 +188,11 @@
 - **触发文件**：`miniprogram/pages/notice/index.js`（堆叠参数/公式/层级）、`miniprogram/pages/notice/index.wxml`（去右上角标签、底部加 approved 类）、`miniprogram/pages/notice/index.wxss`（绿色胶囊样式、层级注释）、`miniprogram/pages/duty/index.wxml`（助教室文案）、`cloudfunctions/cron-weekly/index.js`（提醒文案）、`cloudfunctions/media/index.js`（日程提醒隐私约束+参数）、`cloudfunctions/admin-web/lib/mod-duty.js`、`cloudfunctions/admin-web/lib/mod-swap.js`、`cloudfunctions/admin-web/public/app.js`、`cloudfunctions/course/index.js`、`cloudfunctions/schedule/index.js`（助教室文案）、`scripts/check-notice-motion.js`、`scripts/check-leave-approved-display.js`、`scripts/check-upcoming-privacy.js`、`scripts/check-jiaoshi-label.js`（4 门禁）。
 - **确认结果**：三项呈现口径经 AskUserQuestion 拍板：①堆叠选「保留但改成不钉住、多层可见顶层在上」（用户自由文本细化：看不出堆叠、钉住的卡放顶层）；②日程提醒选「两者都做」，但线上核对证明数据有效后用户改口「不删、只修可见性」（避免误删 10 位同学真实提醒）；③文案替换选「全部用户可见文案」。首页行动卡仅核查不改。真机效果由本人设体验版验收，本轮视觉不靠门禁判定。
 ---
+
+## 2026-11-30 · 通知堆叠锁定（最多 3 张，继续下滑不重堆）
+
+- **需求原话**：「最新卡片贴顶，卡片依次向下错开，最多显示3个，就可以，继续往下滑不重新堆叠，现在一直向下滑会反复堆叠。」
+- **我理解的口径**：1.0.9.9 的多层堆叠已做到「最新贴顶、旧卡往下错开、最多 3 张」，但堆成员按 `from = max(0, passed - MAX_STACK)` 随 `passed` 滚动持续更新，导致一摞卡片不断拆了又堆（用户说的「反复堆叠」）。修复：堆一旦凑满 MAX_STACK 张就**锁定成员**，后续下滑不再重算；只有**列表整体变更**（load / 切分类 / 一键已读 / 删除 / 切班恢复）才解锁重堆——这些都是显式操作而非滚动，不该受「不重堆」约束。用户没有要求改变层级方向（最新贴顶、向下错开）与张数上限（3 张），这两点保持 1.0.9.9 口径不动。
+- **触发文件**：`miniprogram/pages/notice/index.js`（`_applyPile` 加 `_pileLocked` 守卫与锁定；onFilter / onReadAll / load / _doDelete 四处解锁）、`scripts/check-notice-motion.js`（锁定契约 + 数值回放 + 变异自证）。
+- **确认结果**：用户以明确的界面行为口径直接下达，无方向分歧，不再发 ask。真机效果由本人设体验版确认；门禁只保证「堆满后下滑不再换成员」的逻辑契约，不判定视觉。
+---
