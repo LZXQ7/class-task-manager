@@ -235,7 +235,6 @@ Page({
     const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'all');
     if (key === this.data.activeFilter) return;
     this._passed = 0;
-    this._pileLocked = false; // 切分类 = 新的一摞，允许重新堆叠
     // 把新 key 显式传给 _visible：setData 是异步生效的，若这里调 this._visible()
     // 读到的仍是旧 activeFilter ⇒ 列表停在上一分类（tab 变、内容不变 = 一会有一会无）。
     this.setData({ activeFilter: key, list: withSwipe(this._visible(key)) }, () => this._restackSoon());
@@ -298,7 +297,6 @@ Page({
         const patchOne = (x) => (done[x.id] ? Object.assign({}, x, { acked: true, canAck: false }) : x);
         this._all = (this._all || []).map(patchOne);
         this._passed = 0;
-        this._pileLocked = false; // 列表批量变更 = 重新堆叠
         this.setData({ list: withSwipe(this._visible()) }, () => this._restackSoon());
         this._syncCounts();
         this._readingAll = false;
@@ -377,7 +375,6 @@ Page({
         this._syncCounts();
         // 列表整批换掉 → 堆叠从头算（不重置的话，旧的第几层会挂到新列表上）
         this._passed = 0;
-        this._pileLocked = false; // 整批刷新 / 切班 = 重新堆叠
         this.setData({ loading: false, list: withSwipe(this._visible()) }, () => {
           // 渲染完再量：此时可能已经滚了一段，但首卡还没被钉住（_passed=0）→ 量得到自然位置
           this._measureStack(() => this._applyPile(this._lastScroll || 0));
@@ -478,7 +475,6 @@ Page({
       const next = this.data.list
         .filter((x) => x.id !== id);
       this._passed = -1;
-      this._pileLocked = false; // 删除改了列表成员 → 按新下标重排（这不是「下滑」，不受锁定约束）
       this.setData({
         list: next,
         recycleCount: (Number(this.data.recycleCount) || 0) + 1
@@ -674,10 +670,10 @@ Page({
     const list = this.data.list || [];
     const tops = this._tops;
     if (!tops || tops.length !== list.length) return;
-    /* 2026-11-30 用户口径：最新卡贴顶、依次向下错开、最多 3 张；继续往下滑**不重新堆叠**。
-       堆满 MAX_STACK 后就锁定成员 —— 否则 from = passed - MAX_STACK 会让堆随滚动不断换人
-       （一摞卡片反复拆了又堆）。解锁只在列表整体刷新时做（load / 切分类 / 一键已读 / 切班）。 */
-    if (this._pileLocked) return;
+    /* 2026-11-30 用户口径（二次修正）：最新卡贴顶、依次向下错开、**视觉上最多 3 张**；
+       三张后剩下的也继续入堆（滑动窗口 from = passed - MAX_STACK 随滚动自然前进），
+       不靠刷新触发、不整批重建（沿用下面的增量 patch）。
+       1.0.9.10 的「堆满锁定 + 刷新解锁」是过度纠正，本版撤销。 */
     const st = Number(scrollTop) || 0;
     let passed = 0;
     if (list.length > STACK_MIN) {
@@ -686,8 +682,6 @@ Page({
     }
     if (passed === this._passed) return;
     this._passed = passed;
-    // 堆满 MAX_STACK 张 ⇒ 锁定这一批，后续下滑不再重堆（用户口径）
-    if (passed >= MAX_STACK) this._pileLocked = true;
 
     const patch = {};
     const from = Math.max(0, passed - MAX_STACK);

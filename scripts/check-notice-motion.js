@@ -225,16 +225,17 @@ console.log('\n── 需求③ 卡片堆叠（渐进增强：不改列表结构
     '只有「堆的张数变了」才 setData（每帧都 setData 会把滚动拖垮）');
 
   const ap = (/_applyPile\(scrollTop\) \{[\s\S]*?\n  \},/.exec(ntJs) || [])[0] || '';
-  /* 2026-11-30 用户口径：最新卡贴顶、依次向下错开、最多 3 张；继续往下滑**不重新堆叠**。
-     旧实现 from = max(0, passed - MAX_STACK) 会让堆成员随滚动不断换人（一摞卡片反复拆了又堆）。
-     改法：堆满 MAX_STACK 张后锁定成员，_applyPile 开头遇锁直接 return；
-     仅在列表整体刷新（load / 切分类 / 一键已读 / 切班）时解锁，否则切完分类堆还挂在旧卡上。 */
-  chk(/if \(this\._pileLocked\) return;/.test(ap),
-    '堆已锁定时直接返回：继续下滑不再换堆成员（不反复堆叠）');
-  chk(/if \(passed >= MAX_STACK\) this\._pileLocked = true;/.test(ap),
-    '堆满 MAX_STACK 张后锁定成员');
-  const unlockCnt = (ntJs.match(/this\._pileLocked = false;/g) || []).length;
-  chk(unlockCnt >= 3, '列表整体刷新点都解锁堆（' + unlockCnt + ' 处），否则切分类/切班/一键已读后堆错位');
+  /* 2026-11-30 用户口径（二次修正）：最新卡贴顶、依次向下错开、**视觉上最多 3 张**；
+     三张后剩下的也继续入堆（滑动窗口随滚动前进），但**不用刷新重堆** —— 滚动自然推进，
+     不靠 load / 切分类 / 一键已读这类整批刷新触发，也不整批重建（沿用增量 patch）。
+     1.0.9.10 的「堆满锁定 + 刷新解锁」是过度纠正，本版撤销：恢复 from = passed - MAX_STACK
+     的滑动窗口，去掉 _pileLocked 守卫与所有解锁点。 */
+  chk(!/_pileLocked/.test(ntJs),
+    '无锁定守卫：后续卡片随下滑继续入堆，不靠刷新触发重堆（撤销 1.0.9.10 的锁定）');
+  chk(/const from = Math\.max\(0, passed - MAX_STACK\)/.test(ap),
+    '滑动窗口：堆成员 = 最近 MAX_STACK 张，随滚动前进');
+  chk(/i >= from && i < passed/.test(ap),
+    '只渲染窗口内的层（i < passed 且 i >= from），窗口外不留残余层级');
   chk(/position:sticky/.test(ap), '堆里的卡片用 sticky 钉住（这才叫「到顶层后停留」）');
   /* 2026-11-30：旧实现 top = TOP - d*STEP 让旧卡跑到新卡上方且被低 z 盖住 → 只看得到一张。
      改为 top = TOP + d*STEP：最新卡贴顶、旧卡依次往下错开露出顶边，才看得出「一摞」。 */
@@ -290,33 +291,33 @@ console.log('\n── 双向自证');
   const noOrigin = 'position:sticky;top:40rpx;z-index:3;transform:scale(.92)';
   chk(!/transform-origin:50% 0/.test(noOrigin), '自证：漏了 transform-origin 的样本会被抓到');
 
-  /* 2026-11-30：堆锁定的变异自证 */
-  chk(!/if \(this\._pileLocked\) return;/.test('const from = Math.max(0, passed - MAX_STACK);'),
-    '自证：旧「堆成员随滚动换」实现（无锁定守卫）会被抓到');
-  chk(!/if \(passed >= MAX_STACK\) this\._pileLocked = true;/.test('const from = Math.max(0, passed - MAX_STACK);'),
-    '自证：旧实现不会锁定堆，会被抓到');
+  /* 2026-11-30 二次修正：滑动窗口的变异自证 */
+  chk(!/const from = Math\.max\(0, passed - MAX_STACK\)/.test('if (this._pileLocked) return;'),
+    '自证：旧的「锁定堆」实现（无滑动窗口）会被抓到');
+  chk(!/\bi >= from && i < passed\b/.test('if (this._pileLocked) return;'),
+    '自证：锁定实现不渲染窗口成员，会被抓到');
 
-  /* 数值回放：模拟连续下滑，锁定后堆成员必须固定（用户口径「继续下滑不重新堆叠」） */
+  /* 数值回放：模拟连续下滑，堆成员随滚动前进，且始终最多 MAX_STACK 张（视觉上限 3） */
   const MAX = num(ntJs, /const\s+MAX_STACK\s*=\s*(\d+)/);
   const simTops = Array.from({ length: 12 }, (_, i) => 100 + i * 240);
-  let simPassed = 0, simLocked = false, simMembers = null;
+  let simPassed = 0, simMembers = null;
   const simScroll = (scroll) => {
-    if (simLocked) return null;
     let p = 0; const line = scroll + 24;
     while (p < simTops.length && simTops[p] <= line) p += 1;
     if (p === simPassed) return null;
     simPassed = p;
-    if (p >= MAX) simLocked = true;
     const from = Math.max(0, p - MAX);
     simMembers = [];
     for (let i = from; i < p; i += 1) simMembers.push(i);
     return simMembers.slice();
   };
-  simScroll(600); // 触发堆形成并锁定
-  const lockedAt = simMembers && simMembers.slice();
-  const after1 = simScroll(1200), after2 = simScroll(2000), after3 = simScroll(3000);
-  chk(!!simLocked && after1 === null && after2 === null && after3 === null,
-    '回放：堆形成后连续下滑三次，堆成员均不再重算（' + JSON.stringify(lockedAt) + ' 固定）');
+  const m1 = simScroll(600), m2 = simScroll(1200), m3 = simScroll(2000), m4 = simScroll(3000);
+  const allWindows = [m1, m2, m3, m4].filter((x) => Array.isArray(x));
+  chk(allWindows.length >= 2
+    && allWindows.every((x) => x.length <= MAX)
+    && JSON.stringify(allWindows[0]) !== JSON.stringify(allWindows[allWindows.length - 1]),
+  '回放：连续下滑堆成员持续前进（' + JSON.stringify(allWindows[0]) + ' → '
+    + JSON.stringify(allWindows[allWindows.length - 1]) + '），且每帧最多 ' + MAX + ' 张');
 
   const deep = { TOP: 40, STEP: 16, MAX: 5 };
   chk(deep.TOP - (deep.MAX - 1) * deep.STEP < 0,
