@@ -155,6 +155,34 @@ check('③.9 变异：筛选条重新挂 loading/failed 条件 → 红',
 check('③.10 变异：hasContent 退回筛选后的 data.list → 红',
   !hasContentFromAll(js.replace(/const hasContent = [^;]+;/, 'const hasContent = !!(this.data.list && this.data.list.length);')));
 
+/* ---------- ④ 2026-12-01 三处前端缺陷回归（onReadAll / _doDelete） ---------- */
+/** 按方法名抽生产方法体（含签名），判据锁具体实现结构，别用宽泛词代理（M2）。 */
+function methodBody(name, src) {
+  const m = new RegExp('\\n  ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n  \\},').exec(src);
+  return m ? m[0] : '';
+}
+function judgeAck(src) {
+  const readAll = methodBody('onReadAll', src);
+  const del = methodBody('_doDelete', src);
+  // onReadAll 的 ids 过滤必须同时排除动作通知与 needAck（needAck 的 notice_msg_read 是业务回执），
+  // 且仍逐条走 api.msgRead —— 不能靠删功能假通过。
+  const readAllAckGuard = /\.filter\(x => [^;\n]*!x\.resyncKind\s*&&\s*!x\.needAck[^;\n]*\)/.test(readAll)
+    && /api\.msgRead\(/.test(readAll);
+  // _doDelete 更新 this._all 之后必须立刻同源重算筛选栏/角标未读数。
+  const allIdx = del.indexOf('this._all = ');
+  const syncIdx = del.indexOf('this._syncCounts()');
+  const deleteSyncCounts = allIdx >= 0 && syncIdx > allIdx;
+  return { readAllAckGuard, deleteSyncCounts };
+}
+const ACK = judgeAck(js);
+check('④.1 onReadAll 跳过 needAck（确认回执不被批量静默消费）', ACK.readAllAckGuard);
+check('④.2 _doDelete 更新 _all 后同源重算未读数', ACK.deleteSyncCounts);
+/* 变异自证：任一处改回去必须翻红 */
+const mReadAllAck = judgeAck(js.replace('!x.resyncKind && !x.needAck', '!x.resyncKind'));
+check('④.3 变异：onReadAll 去掉 needAck 守卫 → 红', !mReadAllAck.readAllAckGuard);
+const mDelSync = judgeAck(js.replace(/(this\._all = \(this\._all \|\| \[\]\)\.filter\(\(x\) => x\.id !== id\);[^\n]*\n[ \t]*)this\._syncCounts\(\);[ \t]*\n/, '$1'));
+check('④.4 变异：_doDelete 去掉 _syncCounts → 红', !mDelSync.deleteSyncCounts);
+
 console.log('\n==============================');
 console.log('通知中心门禁 通过=' + pass + ' 失败=' + fail);
 if (fail > 0) { console.log('失败项: ' + failed.join(' / ')); process.exit(1); }

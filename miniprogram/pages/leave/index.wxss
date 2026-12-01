@@ -120,3 +120,27 @@
 /* 门禁⑥：底部操作条（提交按钮） */
 .f-actions { display: flex; gap: 20rpx; align-items: stretch; margin-top: 24rpx; }
 .f-cancel, .f-save { flex: 1; }
+
+/* 2026-12-01 方案3：已发布排班冲突软提示（浅/深色走同一套令牌） */
+.lv-conflict { display: flex; flex-direction: column; margin-top: 12rpx; padding: 16rpx 20rpx; background: var(--warning-bg); border-radius: 16rpx; }
+.lv-conflict-t { font-size: 24rpx; font-weight: 600; color: var(--warning); }
+.lv-conflict-s { margin-top: 6rpx; font-size: 24rpx; line-height: 34rpx; color: var(--text-1); }
+.lv-conflict-n { margin-top: 6rpx; font-size: 22rpx; line-height: 32rpx; color: var(--text-3); }
+.lv-conflict-row { margin-top: 12rpx; }
+
+/* 2026-12-01 方案3：上传后就地缩略预览（本地临时路径，点开放大核对） */
+.lv-shot-wrap { display: inline-flex; flex-direction: column; align-items: center; margin-top: 16rpx; }
+.lv-shot { width: 160rpx; height: 160rpx; border-radius: 12rpx; background: var(--bg-fill); }
+.lv-shot-tip { margin-top: 6rpx; font-size: 20rpx; color: var(--text-3); }
+
+/* 2026-12-01 方案3：站内驳回弹层（快捷芯片 + 可选短句） */
+.lv-rj-body { padding: 8rpx 0 12rpx; }
+.lv-rj-tip { font-size: 24rpx; line-height: 34rpx; color: var(--text-2); }
+.lv-rj-chips { display: flex; flex-wrap: wrap; gap: 16rpx; margin-top: 20rpx; }
+.lv-rj-chip { min-width: 140rpx; height: 64rpx; line-height: 64rpx; padding: 0 24rpx; text-align: center; font-size: 26rpx; color: var(--text-2); background: var(--bg-fill); border-radius: 16rpx; }
+.lv-rj-chip.on { font-weight: 600; color: var(--brand); background: var(--brand-light); }
+.lv-rj-input { height: 80rpx; padding: 0 20rpx; margin-top: 20rpx; font-size: 26rpx; color: var(--text-1); background: var(--bg-fill); border-radius: 16rpx; }
+.lv-rj-ph { color: var(--text-3); }
+.lv-rj-footer { display: flex; gap: 20rpx; padding: 16rpx 24rpx 8rpx; }
+.lv-rj-cancel, .lv-rj-ok { flex: 1; }
+.lv-rj-ok { background: var(--danger-bg); color: var(--danger); box-shadow: none; }

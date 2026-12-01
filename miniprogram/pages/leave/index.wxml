@@ -1,5 +1,7 @@
 <!-- 我的请假 / 请假审批（2026-11-01 请假 v3）
-     普通成员本人提交申请；班长/副班长/超管审批。原生页面滚动（无 scroll-view），无弹层 → 无需 page-meta。 -->
+     普通成员本人提交申请；班长/副班长/超管审批。原生页面滚动（无 scroll-view）。
+     2026-12-01 方案3 新增站内驳回弹层 → 补唯一 page-meta 滚动锁（check-scroll-lock 强制覆盖）。 -->
+<page-meta page-style="{{rejectSheetShow ? 'overflow:hidden' : ''}}"></page-meta>
 <view class="page page-fade {{tClass}}">
 
   <!-- 非 Tab 二级页：左上角必须有返回键（show-back） -->
@@ -32,6 +34,13 @@
           </view>
         </view>
 
+        <!-- 2026-12-01 方案3：区间内已发布值日/演讲冲突，软提示不阻断提交 -->
+        <view wx:if="{{conflictInfo.count > 0}}" class="lv-conflict">
+          <text class="lv-conflict-t">排班冲突提醒</text>
+          <text class="lv-conflict-s">{{conflictInfo.summary}}</text>
+          <text class="lv-conflict-n">仅为提示，不影响提交；如需换班请找审批人协调</text>
+        </view>
+
         <view class="lv-field">
           <text class="lv-label">时段（可多选）</text>
           <view class="lv-periods">
@@ -61,7 +70,12 @@
             <app-icon name="photo-plus" variant="brand" size="{{36}}" />
             <text class="lv-upload-t">{{imageThumb ? '重新上传假条照片' : '上传假条照片'}}</text>
           </view>
-          <view wx:if="{{imageThumb}}" class="lv-uploaded-tip">已上传假条照片，点上方按钮可重传</view>
+          <view wx:if="{{imageThumb}}" class="lv-uploaded-tip">已上传假条照片，点缩略图可放大核对，点上方按钮可重传</view>
+          <!-- 2026-12-01 方案3：本地临时路径就地预览，点开放大核对，避免盲传拍糊/错图 -->
+          <view wx:if="{{imageThumb}}" data-pressable class="lv-shot-wrap" bindtap="onPreviewLocalImage" hover-class="press-dim" hover-stay-time="60">
+            <image class="lv-shot" src="{{imageThumb}}" mode="aspectFill" />
+            <text class="lv-shot-tip">点击查看大图</text>
+          </view>
         </view>
 
         <view class="f-actions">
@@ -116,6 +130,11 @@
           <view data-pressable wx:if="{{item.imgUrl || item.image}}" class="lv-thumb-wrap" data-fid="{{item.image}}" bindtap="onPreviewImage" hover-class="press-dim" hover-stay-time="60">
             <image class="lv-thumb" src="{{item.imgUrl}}" mode="aspectFill" />
           </view>
+          <!-- 2026-12-01 方案3：审批人同步看到申请人命中的已发布冲突，便于协调换班 -->
+          <view wx:if="{{item.conflicts && item.conflicts.count > 0}}" class="lv-conflict lv-conflict-row">
+            <text class="lv-conflict-t">排班冲突 {{item.conflicts.count}} 项</text>
+            <text class="lv-conflict-s">{{item.conflicts.summary}}</text>
+          </view>
           <view class="lv-row-actions">
             <view data-pressable class="btn btn-ghost btn-sm lv-reject {{busyId === item.leaveId ? 'disabled' : ''}}" data-id="{{item.leaveId}}" bindtap="onReject" hover-class="btn-hover" hover-stay-time="60">驳回</view>
             <view data-pressable class="btn btn-sm lv-pass {{busyId === item.leaveId ? 'disabled' : ''}}" data-id="{{item.leaveId}}" bindtap="onApprove" hover-class="btn-hover" hover-stay-time="60">通过</view>
@@ -126,4 +145,40 @@
 
     <view class="lv-foot"></view>
   </view>
+
+  <!-- 2026-12-01 方案3：站内驳回弹层（快捷理由芯片 + 可选短句，不填也能驳回） -->
+  <bottom-sheet
+    show="{{rejectSheetShow}}"
+    title="驳回请假"
+    footer="{{true}}"
+    bind:close="onRejectSheetClose"
+  >
+    <view class="lv-rj-body">
+      <text class="lv-rj-tip">请选择或填写驳回原因（选填，不填也可以直接驳回）</text>
+      <view class="lv-rj-chips">
+        <view
+          wx:for="{{rejectOpts}}"
+          wx:key="*this"
+          data-pressable
+          data-text="{{item}}"
+          class="lv-rj-chip {{rejectQuick === item ? 'on' : ''}}"
+          bindtap="onRejectQuick"
+          hover-class="press-dim"
+          hover-stay-time="60"
+        >{{item}}</view>
+      </view>
+      <input
+        class="lv-rj-input"
+        value="{{rejectReason}}"
+        placeholder="补充说明（最多 30 字，选填）"
+        placeholder-class="lv-rj-ph"
+        maxlength="30"
+        bindinput="onRejectReasonInput"
+      />
+    </view>
+    <view slot="footer" class="lv-rj-footer">
+      <view data-pressable class="btn btn-ghost lv-rj-cancel" bindtap="onRejectSheetClose" hover-class="btn-hover" hover-stay-time="60">取消</view>
+      <view data-pressable class="btn lv-rj-ok" bindtap="onRejectConfirm" hover-class="btn-hover" hover-stay-time="60">确认驳回</view>
+    </view>
+  </bottom-sheet>
 </view>

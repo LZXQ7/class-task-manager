@@ -46,6 +46,8 @@ function reasonDisplay(key, note) {
   return (key === 'OTHER' && n) ? (t + '：' + n) : t;
 }
 const STATUS_CLASS = { PENDING: 'st-pending', APPROVED: 'st-approved', REJECTED: 'st-rejected', CANCELLED: 'st-cancelled' };
+/** 2026-12-01 方案3：驳回快捷理由（站内弹层芯片，点选即填入短句；可清空后手填） */
+const REJECT_QUICK = ['假条模糊', '信息不全', '日期有误'];
 
 /** YYYY-MM-DD */
 function ymd(d) {
@@ -117,6 +119,14 @@ Page({
     imageFileId: '',
     imageThumb: '',
     submitting: false,
+    /** 2026-12-01 方案3：区间已发布排班冲突软提示（不阻断提交） */
+    conflictInfo: { count: 0, dutyCount: 0, speechCount: 0, items: [], summary: '' },
+    /** 2026-12-01 方案3：站内驳回弹层（快捷理由 + 可选短句，不填也能驳回） */
+    rejectSheetShow: false,
+    rejectLeaveId: 0,
+    rejectQuick: '',
+    rejectReason: '',
+    rejectOpts: REJECT_QUICK,
     /* ---- 列表 ---- */
     myList: [],
     pendingList: [],
@@ -136,12 +146,13 @@ Page({
     const segOpts = canApprove
       ? [{ key: 'apply', text: '我的申请' }, { key: 'approve', text: '审批' }]
       : [{ key: 'apply', text: '我的申请' }];
+    this._conflictSeq = 0;
     this.setData({
       canApprove, tab, segOpts,
       startDate: today,
       endDate: today,
       maxDate: ymd(new Date(now.getFullYear() + 1, now.getMonth(), now.getDate()))
-    });
+    }, () => this._loadConflicts());
   },
 
   onUnload() { theme.unmount(this); },
@@ -221,7 +232,35 @@ Page({
   /* ---------------- 申请表单 ---------------- */
   onDateChange(e) {
     const key = e.currentTarget.dataset.kind === 'end' ? 'endDate' : 'startDate';
-    this.setData({ [key]: e.detail.value });
+    this.setData({ [key]: e.detail.value }, () => this._loadConflicts());
+  },
+
+  /**
+   * 2026-12-01 方案3：选/改日期后拉本人「已发布值日/演讲」冲突（软提示）。
+   * 严格只读、失败静默；用序号丢弃在途旧响应，防快速改日期时旧结果盖掉新选择（M3 串号）。
+   */
+  _loadConflicts() {
+    const seq = (this._conflictSeq || 0) + 1;
+    this._conflictSeq = seq;
+    const { startDate, endDate } = this.data;
+    const empty = { count: 0, dutyCount: 0, speechCount: 0, items: [], summary: '' };
+    if (!startDate || !endDate || endDate < startDate) { this.setData({ conflictInfo: empty }); return; }
+    api.leaveScheduleConflicts({ startDate, endDate }, { toast: false, cache: false })
+      .then((r) => {
+        if (seq !== this._conflictSeq) return;
+        this.setData({ conflictInfo: {
+          count: (r && r.count) || 0,
+          dutyCount: (r && r.dutyCount) || 0,
+          speechCount: (r && r.speechCount) || 0,
+          items: (r && r.items) || [],
+          summary: (r && r.summary) || ''
+        } });
+      })
+      .catch((err) => {
+        if (seq !== this._conflictSeq) return;
+        console.error('[leave] 排班冲突预览失败', err);
+        this.setData({ conflictInfo: empty });
+      });
   },
 
   /** 多时段选择：全天与半天互斥；上午/下午/晚上 任意组合（含跳段）。统一过白名单。 */
@@ -314,6 +353,13 @@ Page({
       .catch(() => { wx.hideLoading(); util.toast('图片加载失败'); });
   },
 
+  /** 2026-12-01 方案3：上传后就地放大核对——直接用本地临时路径，不再绕云存储换 URL */
+  onPreviewLocalImage() {
+    const p = this.data.imageThumb;
+    if (!p) return;
+    wx.previewImage({ urls: [p], current: p });
+  },
+
   _resetForm() {
     const today = ymd(new Date());
     this.setData({
@@ -321,8 +367,9 @@ Page({
       leavePeriods: [], periodAllOn: true, periodAmOn: false, periodPmOn: false, periodEveOn: false,
       leavePeriodHint: '全天请假（区间内每天所有时段都算请假）。',
       reasonIndex: 3, reasonText: '其他', reasonIsOther: true, reasonNote: '',
-      imageFileId: '', imageThumb: ''
-    });
+      imageFileId: '', imageThumb: '',
+      conflictInfo: { count: 0, dutyCount: 0, speechCount: 0, items: [], summary: '' }
+    }, () => this._loadConflicts());
   },
 
   onSubmitApply() {
@@ -374,14 +421,40 @@ Page({
   onReject(e) {
     if (util.readonlyBlocked()) return;   // 只读预览（演示班 / 体验版）：不弹确认、不驳回
     const id = Number(e.currentTarget.dataset.id);
-    util.confirmStrict('驳回这条请假申请？驳回后申请人可重新提交。', '驳回请假')
-      .then((act) => { if (act === 'confirm') this._doApprove(id, false); });
+    if (!id || this.data.busyId) return;
+    // 2026-12-01 方案3：站内弹层替代原生 showModal（深色白板割裂、且填不了理由）
+    this.setData({ rejectLeaveId: id, rejectSheetShow: true, rejectQuick: '', rejectReason: '' });
   },
 
-  _doApprove(id, agree) {
+  onRejectSheetClose() {
+    this.setData({ rejectSheetShow: false, rejectLeaveId: 0, rejectQuick: '', rejectReason: '' });
+  },
+
+  onRejectQuick(e) {
+    const text = e.currentTarget.dataset.text || '';
+    const next = this.data.rejectQuick === text ? '' : text;   // 再点一次取消选择
+    this.setData({ rejectQuick: next, rejectReason: next });   // 芯片与手填共用同一理由来源
+  },
+
+  onRejectReasonInput(e) {
+    this.setData({
+      rejectReason: String((e.detail && e.detail.value) || '').slice(0, 30),
+      rejectQuick: ''
+    });
+  },
+
+  onRejectConfirm() {
+    const id = this.data.rejectLeaveId;
+    if (!id || this.data.busyId) return;
+    const reason = String(this.data.rejectReason || '').trim().slice(0, 30);
+    this.setData({ rejectSheetShow: false, rejectLeaveId: 0 });
+    this._doApprove(id, false, reason);
+  },
+
+  _doApprove(id, agree, rejectReason) {
     if (!id || this.data.busyId) return;
     this.setData({ busyId: id });
-    api.leaveApprove({ leaveId: id, agree }, { toast: false })
+    api.leaveApprove({ leaveId: id, agree, rejectReason: rejectReason || '' }, { toast: false })
       .then((r) => {
         // 先即时移除卡片，再拉新对账：请求已成功（含后端返回 already）就不能让旧卡片留在屏幕上；
         // 对账失败时列表会在下次 onShow 重拉，不会误显示成「还没处理」。

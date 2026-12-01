@@ -326,6 +326,91 @@ async function loadSwap(pool, swapId) {
   return rows[0] || null;
 }
 
+/* ============ 2026-12-01 方案3：已发布排班冲突软预警（纯只读） ============
+ * 与 cron-weekly.upcomingValidItems / schedule.listWeek / speechList 同一套已发布门禁：
+ *   schedule_publish / speech_publish 的 status='PUBLISHED' 用 SQL JOIN 直接卡在结果外，
+ *   未发布周的排班行根本不进结果 —— 绝不让人通过请假日期试探未发布草稿。
+ * 只数「当前有效」行：duty PENDING/ONGOING、speech PENDING，且 <> SWAPPED_OUT。
+ * 只做提示：不写 duty/speech、不动轮转游标、不阻断请假提交、不改 leave_request 表结构。
+ * 单一实现同时服务「提单页本人预览」与「审批 Tab 申请人摘要」（M1 同源防漂移）。 */
+const CONFLICT_MAX_ITEMS = 3;
+const CONFLICT_QUERY_LIMIT = 200;
+
+/** 一条排班行 → 人读短文案（提单预览与审批摘要共用，改一处即两处同步） */
+function conflictItemText(kind, r) {
+  const date = String(week.dateStr(r.class_date) || '').slice(5);
+  if (kind === 'speech') {
+    return date + ' 课前演讲（' + (r.slot === 'PM' ? '下午第3节前' : '上午第1节前') + '）';
+  }
+  if (r.session_kind === 'CLEAN') return date + ' 值日（18点前助教室）';
+  return date + ' 值日（第' + (Number(r.period) || 0) + '节' + (r.course_name ? ' ' + r.course_name : '') + '）';
+}
+
+/**
+ * 批量取多人的已发布冲突项：两条 SQL（duty / speech 各一），按 member_id 归组。
+ * 入参 tuples = [{memberId, startDate, endDate}]，用整体 min/max 一次捞回，
+ * 再按各自区间在 JS 里过滤 —— 待批队列最多 200 人，逐人查会打 400 次库。
+ */
+async function queryPublishedConflicts(pool, classId, tuples) {
+  const map = new Map();
+  const valid = (tuples || []).filter(t => t && t.memberId && t.startDate && t.endDate && t.endDate >= t.startDate);
+  if (!valid.length || !classId) return map;
+  const ids = valid.map(t => Number(t.memberId));
+  const minD = valid.reduce((a, t) => (t.startDate < a ? t.startDate : a), valid[0].startDate);
+  const maxD = valid.reduce((a, t) => (t.endDate > a ? t.endDate : a), valid[0].endDate);
+  const push = (memberId, item) => {
+    const mid = Number(memberId);
+    if (!map.has(mid)) map.set(mid, []);
+    if (!map.get(mid).some(x => x.text === item.text)) map.get(mid).push(item);
+  };
+
+  const [dutyRows] = await pool.query(
+    `SELECT d.member_id, d.class_date, s.period, s.kind AS session_kind, co.name AS course_name
+       FROM duty d
+       JOIN schedule_publish p ON p.class_id = d.class_id AND p.week = d.week AND p.status = 'PUBLISHED'
+       LEFT JOIN session s ON s.id = d.session_id
+       LEFT JOIN course co ON co.id = s.course_id
+      WHERE d.class_id = ? AND d.member_id IN (?) AND d.class_date BETWEEN ? AND ?
+        AND d.status IN ('PENDING','ONGOING') AND d.status <> 'SWAPPED_OUT'
+      ORDER BY d.class_date, s.period, d.id
+      LIMIT ?`,
+    [classId, ids, minD, maxD, CONFLICT_QUERY_LIMIT]
+  );
+  dutyRows.forEach(r => push(r.member_id, {
+    date: week.dateStr(r.class_date), kind: 'duty', text: conflictItemText('duty', r)
+  }));
+
+  const [speechRows] = await pool.query(
+    `SELECT sp.member_id, sp.class_date, sp.slot
+       FROM speech sp
+       JOIN speech_publish p ON p.class_id = sp.class_id AND p.week = sp.week AND p.status = 'PUBLISHED'
+      WHERE sp.class_id = ? AND sp.member_id IN (?) AND sp.class_date BETWEEN ? AND ?
+        AND sp.status = 'PENDING' AND sp.status <> 'SWAPPED_OUT'
+      ORDER BY sp.class_date, sp.slot, sp.id
+      LIMIT ?`,
+    [classId, ids, minD, maxD, CONFLICT_QUERY_LIMIT]
+  );
+  speechRows.forEach(r => push(r.member_id, {
+    date: week.dateStr(r.class_date), kind: 'speech', text: conflictItemText('speech', r)
+  }));
+  return map;
+}
+
+/** 按单个 tuple 的区间过滤 + 生成摘要（返回结构固定，前端可直接绑） */
+function conflictSummaryOf(all, tuple) {
+  const items = (all && all.get(Number(tuple.memberId)) ? all.get(Number(tuple.memberId)) : [])
+    .filter(x => x.date >= tuple.startDate && x.date <= tuple.endDate)
+    .sort((a, b) => (a.date < b.date ? -1 : (a.date > b.date ? 1 : 0)));
+  const shown = items.slice(0, CONFLICT_MAX_ITEMS).map(x => x.text);
+  return {
+    count: items.length,
+    dutyCount: items.filter(x => x.kind === 'duty').length,
+    speechCount: items.filter(x => x.kind === 'speech').length,
+    items: items.slice(0, CONFLICT_MAX_ITEMS).map(x => ({ date: x.date, kind: x.kind, text: x.text })),
+    summary: shown.join('；') + (items.length > shown.length ? ' 等 ' + items.length + ' 项' : '')
+  };
+}
+
 const routes = {
   /** 候选：同组 ACTIVE、未请假（放开重复排班：当天已有值日也可被选入其他课次），按 duty_count 升序 */
   swapCandidates: {
@@ -1167,6 +1252,26 @@ const routes = {
   },
 
   /**
+   * 2026-12-01 方案3：本人指定区间内「已发布且当前有效」的值日/课前演讲冲突。
+   * 只读软预警：memberId 强制取当前登录人，不能查别人；未发布周一律不返回。
+   */
+  leaveScheduleConflicts: {
+    auth: { needBind: true },
+    handler: async (payload, ctx) => {
+      const me = guard.requireBind(ctx);
+      const startDate = normDate(payload.startDate);
+      const endDate = normDate(payload.endDate);
+      if (!startDate || !endDate) throw new BizError(41001, '请选择请假日期');
+      if (endDate < startDate) throw new BizError(41001, '结束日期不能早于开始日期');
+      if (spanDays(startDate, endDate) > LEAVE_MAX_DAYS) throw new BizError(41001, '查询区间过长');
+      const tuple = { memberId: me.id, startDate, endDate };
+      const pool = getPool();
+      const map = await queryPublishedConflicts(pool, guard.classIdOf(ctx), [tuple]);
+      return Object.assign({ startDate, endDate }, conflictSummaryOf(map, tuple));
+    }
+  },
+
+  /**
    * 审批成员请假申请：班长/副班长/超管，单级任一通过即生效。
    *   agree=true  → APPROVED + 标记区间内值日 LEAVE + 通知申请人
    *   agree=false → REJECTED + 通知申请人
@@ -1229,10 +1334,15 @@ const routes = {
         const [latest] = await pool.query('SELECT status FROM leave_request WHERE id = ?', [leaveId]);
         return { status: (latest[0] && latest[0].status) || leave.status, already: true };
       }
+      /* 2026-12-01 方案3：可选驳回理由只拼进通知正文 —— 不新增数据库列、零表结构迁移。
+       * 去换行/压缩空白、限 30 字；不填时文案与历史逐字一致，老通知不受影响。 */
+      const rejectReason = String(payload.rejectReason == null ? '' : payload.rejectReason)
+        .replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
+      const rejectTail = rejectReason ? '原因：' + rejectReason : '';
       await notifyMembers(pool, {
         classId, publisherId: me.id,
         title: '请假未通过',
-        content: '你的请假申请（' + spanText + '）未通过审批。',
+        content: '你的请假申请（' + spanText + '）未通过审批。' + rejectTail,
         memberIds: [memberId],
         linkName: 'leave:' + leaveId
       });
@@ -1314,12 +1424,30 @@ const routes = {
           ORDER BY l.id DESC LIMIT 200`,
         args
       );
+      /* 2026-12-01 方案3：待批卡片回带申请人「已发布排班冲突」摘要，方便审批人同步协调换班。
+       * 超管跨班时按 class_id 分组批量查（每班 2 条 SQL，杜绝 N+1）；服务端现算，
+       * 即便申请人预览后又有新发布，审批人看到的仍是最新已发布态。 */
+      const tupleOf = (r) => ({
+        memberId: Number(r.member_id),
+        startDate: week.dateStr(r.start_date),
+        endDate: week.dateStr(r.end_date)
+      });
+      const byClass = {};
+      rows.forEach((r) => {
+        const cid = Number(r.class_id);
+        (byClass[cid] = byClass[cid] || []).push(tupleOf(r));
+      });
+      const conflictMaps = {};
+      for (const cid of Object.keys(byClass)) {
+        conflictMaps[cid] = await queryPublishedConflicts(pool, Number(cid), byClass[cid]);
+      }
       return {
         list: rows.map((r) => {
           const periods = parsePeriods(r.periods);
           return {
             leaveId: Number(r.leaveId),
             memberId: Number(r.memberId),
+            conflicts: conflictSummaryOf(conflictMaps[Number(r.class_id)] || new Map(), tupleOf(r)),
             name: r.name,
             groupTag: r.groupTag,
             studentNo: String(r.student_no || ''),

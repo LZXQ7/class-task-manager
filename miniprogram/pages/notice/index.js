@@ -272,14 +272,16 @@ Page({
   },
 
   /**
-   * 一键已读：只处理当前筛选下的普通未读通知，动作通知一律跳过（claim 不能被批量消费）。
+   * 一键已读：只处理当前筛选下的普通未读通知，动作通知与 needAck 一律跳过
+   * （动作通知的 claim 不能被批量消费；needAck 的 notice_msg_read 是「确认收到」业务回执，
+   *  批量写会让确认按钮当场消失 —— 2026-11-29 真机反馈，onOpen 已同源补齐守卫）。
    * 逐条走既有 api.msgRead —— 后端已鉴权、INSERT IGNORE 幂等、带 classId 切班隔离，
    * 不为「批量」另开后端 action（不新增表/不改云函数，纯前端即可落地）。
    */
   onReadAll() {
     if (this._readingAll) return;
     const ids = this._visible()
-      .filter(x => !x.acked && !x.isPublisher && x.forMe !== false && !x.resyncKind)
+      .filter(x => !x.acked && !x.isPublisher && x.forMe !== false && !x.resyncKind && !x.needAck)
       .map(x => x.id);
     if (!ids.length) { util.toast('当前没有可一键已读的通知'); return; }
     this._readingAll = true;
@@ -467,7 +469,9 @@ Page({
       this._flyId = null;
       if (this._openId === id) this._openId = null;
       notice.removeFromCache(id);       // 同步缓存，返回列表页它不会又冒出来
+      // 2026-12-01：筛选栏未读数与角标同源，删掉未读后必须立刻重算（M1 同源多点漏改）。
       this._all = (this._all || []).filter((x) => x.id !== id);  // 全量视图也要摘掉，筛选切回来才不会复活
+      this._syncCounts();
       // 只摘 data.list 这一条；其余卡保留 wrapStyle（含已堆好的层级），不再整体重建/清空 ——
       // 否则已堆叠的卡会先掉层再回弹，看得见地「闪一下」。
       // _passed 置 -1 强制重排：既按新下标重写层级，又让 _measureStack 不拿
@@ -647,6 +651,8 @@ Page({
     q.exec((res) => {
       const rects = (res && res[0]) || [];
       const st = Number((res && res[1] && res[1].scrollTop) || 0);
+      // 2026-12-01：量到真实滚动位置就回写，after 里的 _applyPile 才不会拿旧值误判越线钉住。
+      this._lastScroll = st;
       if (!rects.length) { this._tops = null; if (after) after(); return; }
       if (!this._passed) this._baseTop = rects[0].top + st;   // 首卡自然位置（此时它没被钉住）
       const gap = this._rpx(16);   // .nt-item 的 margin-top
@@ -710,7 +716,13 @@ Page({
 
   /** 重新量卡片位置并按当前滚动位置重算堆叠（_passed 不变时 _applyPile 会自己空转） */
   _restack() {
-    if (!this._tops) return;
+    // 空分类没有 .nt-wrap，_measureStack 会把 _tops 置 null；此刻直接清状态返回，
+    // 不能靠下一行短路 —— 否则切回非空分类时 _tops 仍是 null，堆叠永久失效（2026-12-01）。
+    if (!(this.data.list && this.data.list.length)) {
+      this._tops = null;
+      this._passed = 0;
+      return;
+    }
     this._measureStack(() => this._applyPile(this._lastScroll || 0));
   },
 

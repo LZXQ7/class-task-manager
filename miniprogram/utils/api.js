@@ -209,6 +209,8 @@ module.exports = {
   leaveMyList: C('adjust', 'leaveMyList'),
   leavePendingList: C('adjust', 'leavePendingList'),
   leaveMyCancel: C('adjust', 'leaveMyCancel'),
+  /* 2026-12-01 方案3：区间内「已发布值日/课前演讲」冲突软预警（只读，不阻断提交） */
+  leaveScheduleConflicts: C('adjust', 'leaveScheduleConflicts'),
 
   /* ---------- 倒数日（2026-11-03）：个人自定义倒数事件 ----------
    * 🔴 这三条**只操作自己的数据**：后端每条 SQL 都带 `member_id = me.id`，

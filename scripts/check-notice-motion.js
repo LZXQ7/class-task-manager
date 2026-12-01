@@ -275,6 +275,76 @@ console.log('\n── 需求③ 卡片堆叠（渐进增强：不改列表结构
 }
 
 /* ================================================================== */
+console.log('\n── 2026-12-01 空分类回归：_tops 重建 + _lastScroll 同步');
+/* ================================================================== */
+{
+  const bodyOf = (name, src) => {
+    const m = new RegExp('\\n  ' + name + '\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n  \\},').exec(src);
+    return m ? m[1] : '';
+  };
+  const rBody = bodyOf('_restack', ntJs);
+  const mBody = bodyOf('_measureStack', ntJs);
+  chk(!/if \(!this\._tops\) return;/.test(rBody),
+    '_restack 不再用 if (!this._tops) return 短路（空分类回来后能重建）');
+  chk(/this\._lastScroll = st;/.test(mBody),
+    '_measureStack 回写 _lastScroll（不拿旧值误判越线钉住）');
+
+  /** 真跑生产 _restack + _measureStack 方法体：wx 查询用桩，不重写逻辑。 */
+  const replay = (src, list, tops, lastScroll, rects, st) => {
+    const rb = bodyOf('_restack', src);
+    const mb = bodyOf('_measureStack', src);
+    const ctx = {
+      data: { list },
+      _tops: tops,
+      _passed: 0,
+      _lastScroll: lastScroll,
+      _baseTop: 0,
+      _rpx: () => 8,
+      _applyPile: function (s) { this._appliedSt = s; }
+    };
+    const savedWx = global.wx;
+    global.wx = {
+      createSelectorQuery: () => {
+        const q = {
+          in() { return q; }, selectAll() { return q; }, selectViewport() { return q; },
+          boundingClientRect() { return q; }, scrollOffset() { return q; },
+          exec(cb) { cb([rects, { scrollTop: st }]); }
+        };
+        return q;
+      }
+    };
+    try {
+      ctx._measureStack = new Function('after', mb).bind(ctx);
+      new Function('', rb).bind(ctx)();
+      return ctx;
+    } finally { global.wx = savedWx; }
+  };
+  const RECTS = [{ top: 100, height: 80 }, { top: 196, height: 80 }];
+  // ① 切到空分类置 _tops=null；再切回非空分类必须重新量出 tops（旧代码首行短路 ⇒ 永久 null）。
+  const empty = replay(ntJs, [], [100, 196], 0, [], 0);
+  const back = replay(ntJs, [{ id: 1 }, { id: 2 }], empty._tops, 0, RECTS, 0);
+  chk(empty._tops === null, '切到空分类后 _tops 清空（不拿旧基准量新列表）');
+  chk(Array.isArray(back._tops) && back._tops.length === 2,
+    '切回非空分类后重建 _tops（不会被 if (!this._tops) return 永久短路）');
+
+  // ② _measureStack 量到真实 scrollTop 后回写 _lastScroll，after 回调按当前位置钉住。
+  const scrolled = replay(ntJs, [{ id: 1 }, { id: 2 }], [100, 196], 999, RECTS, 120);
+  chk(scrolled._lastScroll === 120 && scrolled._appliedSt === 120,
+    '_measureStack 回写真实 _lastScroll，_applyPile 用当前滚动位置');
+
+  /* 变异自证：两处修复任一改回去，回放必须翻红 */
+  const oldRestack = 'if (!this._tops) return;\n    this._measureStack(() => this._applyPile(this._lastScroll || 0));';
+  const mutantRestack = ntJs.replace(/\n  _restack\(\) \{[\s\S]*?\n  \},/, '\n  _restack() {\n    ' + oldRestack + '\n  },');
+  const mutBack = replay(mutantRestack, [{ id: 1 }, { id: 2 }], null, 0, RECTS, 0);
+  chk(!Array.isArray(mutBack._tops),
+    '变异：_restack 恢复短路守卫 → 切回非空分类仍重建失败（抓得到根因）');
+  const mutantScroll = ntJs.replace(/\n      this\._lastScroll = st;\n/, '\n');
+  const mutScrolled = replay(mutantScroll, [{ id: 1 }, { id: 2 }], [100, 196], 999, RECTS, 120);
+  chk(!(mutScrolled._lastScroll === 120 && mutScrolled._appliedSt === 120),
+    '变异：_measureStack 去掉 _lastScroll 回写 → 回放仍用旧值（抓得到根因）');
+}
+
+/* ================================================================== */
 console.log('\n── 双向自证');
 /* ================================================================== */
 {
