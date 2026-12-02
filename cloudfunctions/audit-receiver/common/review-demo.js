@@ -102,7 +102,7 @@ const DENY_SET = new Set(DENY_ACTIONS);
  */
 const DEMO_WRITE_ACTIONS = [
   /* —— adjust：请假 / 换班 / 倒数日（本次穿透的漏洞就在这）—— */
-  'addLeave', 'applyLeave', 'leaveApply', 'leaveImageSet', 'leaveDelete', 'leaveMyCancel',
+  'addLeave', 'applyLeave', 'leaveApply', 'leaveImageSet', 'leaveDelete', 'leaveMyCancel', 'leaveMyDelete', 'leaveHistEdit',
   'leaveApprove',                         // 审批通过/驳回 = 写（正则漏判的典型）
   'applySwap', 'cancel', 'cancelLeave', 'confirm',
   'countdownAdd', 'countdownDelete',

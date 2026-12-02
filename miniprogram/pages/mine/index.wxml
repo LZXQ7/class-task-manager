@@ -85,12 +85,23 @@
        （角标 / 列表缓存的拉取也随之下线，缓存由首页继续写入） -->
 
   <!-- 管理 -->
-  <view wx:if="{{isAdmin || switched}}" class="card mn-card st-item st-3">
-    <!-- 换班确认权在生活委员：成员提交的申请都在这里拍板 -->
-    <view data-pressable wx:if="{{isSuper}}" class="mn-row" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="openApps">
+  <!-- 管理卡（2026-12-02 换班入口闭环）：外层从 isAdmin 放宽到 canSchedule + 非辅导员普通成员，
+       否则生活委员（role 可能仍是 MEMBER）看不到自己该审批的入口；辅导员无管理行时整卡不渲染。
+       档位仍是 st-3，st-1~st-5 连续不变（check-tab-enter）。 -->
+  <view wx:if="{{isAdmin || canSchedule || switched || (profile && !isCounselor)}}" class="card mn-card st-item st-3">
+    <!-- 换班确认权在生活委员（2026-12-02 修 M1 同源漏改）：原先写死 isSuper，
+         非超管生活委员看不到自己该拍板的申请；改为与 onShow 已下发的 canSchedule 同源。 -->
+    <view data-pressable wx:if="{{canSchedule}}" class="mn-row" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="openApps">
       <app-icon name="bell" variant="brand" size="{{40}}" />
       <text class="mn-row-text">换班待确认</text>
       <view wx:if="{{pendingCount}}" class="mn-badge">{{pendingCount}}</view>
+      <app-icon name="arrow-right" variant="gray" size="{{32}}" />
+    </view>
+    <!-- 申请人视角（2026-12-02）：非辅导员普通成员提交后能回来追踪 / 撤销本人的换班申请。
+         与上面的审批入口互斥；复用 openApps() + 现有 appShow 弹层，零新增请求、零新页。 -->
+    <view data-pressable wx:if="{{!isCounselor && !canSchedule}}" class="mn-row" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="openApps">
+      <app-icon name="swap" variant="brand" size="{{40}}" />
+      <text class="mn-row-text">我的换班申请</text>
       <app-icon name="arrow-right" variant="gray" size="{{32}}" />
     </view>
     <!-- 发送更新公告（v0.7.25，仅超管）：全员主页弹窗、每人仅展示一次 -->
@@ -181,9 +192,10 @@
           <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ap-btn primary" data-id="{{item.swapId}}" bindtap="onPendingAgree">同意</view>
         </view>
       </view>
-      <view class="ap-sect">我的申请</view>
     </block>
 
+    <!-- 2026-12-02：标题随「我的申请」是否存在显示，普通成员不再看到无标题的裸列表 -->
+    <view wx:if="{{apps.length}}" class="ap-sect">我的申请</view>
     <block wx:if="{{apps.length}}">
       <view wx:for="{{apps}}" wx:key="swapId" class="ap-item">
         <avatar-tag name="{{item.direction === 'out' ? item.toName || item.fromName : item.fromName}}" size="{{72}}" />
@@ -210,7 +222,7 @@
         </view>
       </view>
     </block>
-    <empty-state wx:elif="{{!pendingSwaps.length}}" icon="empty-box" title="暂无申请记录" desc="需要调整值日时可在值日详情里发起" padding="{{80}}" />
+    <empty-state wx:if="{{!apps.length && !pendingSwaps.length}}" icon="empty-box" title="暂无申请记录" desc="需要调整值日时可在值日详情里发起" padding="{{80}}" />
   </bottom-sheet>
 
   <!-- 关于 P8 -->

@@ -194,6 +194,8 @@ module.exports = {
   leaveCancel: C('adjust', 'cancelLeave'),
   /* 1.0.6 请假 v2：历史记录 + 假条图片（上传只提交已直传的 fileID） */
   leaveHistory: C('adjust', 'leaveHistory'),
+  /** 2026-12-02：班委/超管在历史 tab 编辑某条请假的日期/时段/事由 */
+  leaveHistEdit: C('adjust', 'leaveHistEdit'),
   leaveImageSet: C('adjust', 'leaveImageSet'),
   /* 2026-10-09：删除**已撤销**的请假记录（物理删除、不可恢复；仅超管 + 班委）。
    * ⚠️ 后端 leaveDelete 会连带删掉云存储里的假条文件。 */
@@ -209,6 +211,9 @@ module.exports = {
   leaveMyList: C('adjust', 'leaveMyList'),
   leavePendingList: C('adjust', 'leavePendingList'),
   leaveMyCancel: C('adjust', 'leaveMyCancel'),
+  /* 2026-12-02：本人侧滑删除自己的申请（PENDING/REJECTED/CANCELLED；APPROVED 后端拒）。
+   * ⚠️ 物理删除且连带删假条图，前端须二次确认，与 leaveDelete（班委用）是两条线。 */
+  leaveMyDelete: C('adjust', 'leaveMyDelete'),
   /* 2026-12-01 方案3：区间内「已发布值日/课前演讲」冲突软预警（只读，不阻断提交） */
   leaveScheduleConflicts: C('adjust', 'leaveScheduleConflicts'),
 

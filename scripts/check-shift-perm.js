@@ -73,7 +73,9 @@ function audit(s) {
   if (!has(s.mod, "if (patch.shiftPerm !== undefined)") || !has(s.mod, "typeof patch.shiftPerm !== 'boolean'")) out.push('后台未校验 shiftPerm 布尔');
   if (!has(s.mod, 'delete patch.shiftPerm;')) out.push('无 members.grant 未剥离 shiftPerm');
   if (!has(s.mod, "put('shift_perm', patch.shiftPerm ? 1 : 0)")) out.push('后台 UPDATE 未写 shift_perm');
-  if (!/INSERT INTO member[^;]*shift_perm\) VALUES \(\?, \?, \?, \?, \?, \?, \?, \?, \?, \?\)/.test(s.mod)) out.push('后台 INSERT 未带 shift_perm');
+  // 2026-12-02：INSERT 新增 approve_perm 列（占位符 10 → 11）。判据同步锁定两列，
+  // 避免老正则写死 10 个 ? 造成「列已加、门禁却假红」——假红会掩盖真正的漏写。
+  if (!/INSERT INTO member[^;]*shift_perm, approve_perm\) VALUES \(\?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?\)/.test(s.mod)) out.push('后台 INSERT 未带 shift_perm / approve_perm');
 
   if (!has(s.app, 'id="f-perm-shift"')) out.push('成员编辑缺「可临时调课」勾选框');
   if (!has(s.app, '+临时调课')) out.push('成员列表缺 +临时调课 标签');

@@ -201,7 +201,7 @@ function loadConfig() {
   // F.1 后端去掉 grant 校验 → 无权限时三项会被写库
   await mut('后端去掉 members.grant 校验',
     MEMBER_SRC.replace(
-      "if (!permsMod.has(session && session.perms, 'members.grant')) {\n    delete patch.dutyOff;\n    delete patch.feePerms;\n    delete patch.speechPerm;\n    delete patch.shiftPerm;\n  }",
+      "if (!permsMod.has(session && session.perms, 'members.grant')) {\n    delete patch.dutyOff;\n    delete patch.feePerms;\n    delete patch.speechPerm;\n    delete patch.shiftPerm;\n    delete patch.approvePerm;\n  }",
       ''
     ),
     async (src) => {

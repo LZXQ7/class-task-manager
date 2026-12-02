@@ -286,7 +286,9 @@ proveStructural(
 
 proveStructural(
   "入口去掉 pastDays.length 条件（会渲染空入口）",
-  (t) => t.replace('wx:if="{{pastDays.length}}"', 'wx:if="{{true}}"'),
+  /* 2026-12-02 修锚点：实际源码自 2026-11-17 起是 `pastDays.length && viewMode === 'duty'`，
+     旧锚点 `wx:if="{{pastDays.length}}"` 从未命中 → 变异静默失效（拿好样本当坏样本）。 */
+  (t) => t.replace('wx:if="{{pastDays.length && viewMode === \'duty\'}}"', 'wx:if="{{true}}"'),
   (t) => {
     const tags = tagsWith(t, /bindtap\s*=\s*"onEndedOpen"/);
     const tag = tags[0] || '';

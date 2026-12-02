@@ -718,6 +718,11 @@ const routes = {
        * viewing member 才可见。放在 WHERE 链末尾，不动分支①②的参数顺序。 */
       AND (n.title NOT LIKE '日程提醒（%' OR EXISTS (
             SELECT 1 FROM notice_msg_target t2 WHERE t2.notice_id = n.id AND t2.member_id = ?))
+      /* 2026-12-02：请假待审批 = 请审批人处理的定向请求，申请人（发布者）自己不该看到 ——
+       * 他不是审批人，看到会误以为要自己审（用户用示例成员13微信实测复现）。
+       * 只排除「我发的」这一支；审批人作为 target 仍照常可见。
+       * 与日程提醒隐私约束同位置同写法；参数追加在其后、bind_time 之前。 */
+      AND (n.title <> '请假待审批' OR n.publisher_id <> ?)
       -- 只看「绑定之后」发布的通知：bind_time 是绑定时刻（存量成员上线时统一置基线），
       -- 发布早于绑定的（含历史测试通知）一律不显示（2026-09-25 用户定）。
       -- 体验模式（isDemo，与登录 demo 同源）例外：演示身份要看到演示班**全部**通知（含历史），
@@ -730,6 +735,7 @@ const routes = {
    counselorOnly, me.id, isSuper ? 1 : 0, me.id, myClassId, myClassId, me.id, meIsCommittee ? 1 : 0,
    me.id,  // 删除可见性约束 d.member_id
    me.id,  // 2026-11-30 日程提醒隐私约束 t2.member_id（须紧邻上一条，在 bind_time 之前）
+   me.id,  // 2026-12-02 请假待审批：发布者（申请人）自己不可见
    ...(isDemo ? [] : [me.id]),
    ...demoIds, ...demoIds]
 );

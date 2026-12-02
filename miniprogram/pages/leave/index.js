@@ -10,6 +10,8 @@ const util = require('../../utils/util');
 const request = require('../../utils/request');
 const theme = require('../../utils/theme');
 
+/** 左滑删除区总露出宽度（px），与通知页 BTN_WIDTH 同口径 */
+const LV_BTN_WIDTH = 88;
 /** 时段固定顺序（上午→下午→晚上）：文案顺序与点选先后无关 */
 const PERIOD_ORDER = ['am', 'pm', 'eve'];
 /** 时段定义（与后端 PERIOD_DEFS 同口径） */
@@ -396,6 +398,85 @@ Page({
       .catch((err) => {
         this.setData({ submitting: false });
         util.toast((err && err.errMsg) || '提交失败，请重试');
+      });
+  },
+
+  /* ---------------- 我的申请：左滑删除（2026-12-02，与通知页同款手势） ----------------
+   * 卡片本体 translateX 露出后方删除区；APPROVED 不参与（后端也拒删）。
+   * 删除是物理删除且连带删假条图 ⇒ 必须二次确认（util.confirmStrict）。 */
+  onSwipeStart(e) {
+    const t = e.touches[0];
+    const id = Number(e.currentTarget.dataset.id);
+    const index = Number(e.currentTarget.dataset.index);
+    const item = this.data.myList[index];
+    if (!item || item.status === 'APPROVED') return;
+    // 先收起其它已展开的卡片
+    if (this._openId && this._openId !== id) {
+      const i = (this.data.myList || []).findIndex(x => x.leaveId === this._openId);
+      if (i >= 0) this.setData({ ['myList[' + i + '].offset']: 0, ['myList[' + i + '].swiping']: false });
+      this._openId = null;
+    }
+    this._swipe = {
+      id, index,
+      startX: t.clientX,
+      startY: t.clientY,
+      startOffset: (item && item.offset) || 0
+    };
+    this.setData({ ['myList[' + index + '].swiping']: true });
+  },
+
+  onSwipeMove(e) {
+    if (!this._swipe) return;
+    const t = e.touches[0];
+    const dx = t.clientX - this._swipe.startX;
+    const dy = t.clientY - this._swipe.startY;
+    // 纵向为主时交给页面滚动；只有横向才移动卡片
+    if (Math.abs(dx) < Math.abs(dy)) return;
+    let offset = this._swipe.startOffset + dx;
+    if (offset > 0) offset = 0;
+    if (offset < -LV_BTN_WIDTH) offset = -LV_BTN_WIDTH;
+    this.setData({ ['myList[' + this._swipe.index + '].offset']: offset });
+  },
+
+  onSwipeEnd() {
+    if (!this._swipe) return;
+    const s = this._swipe;
+    this._swipe = null;
+    const item = this.data.myList[s.index];
+    const offset = (item && item.offset) || 0;
+    let target = 0;
+    if (offset <= -LV_BTN_WIDTH / 2) {
+      target = -LV_BTN_WIDTH;
+      this._openId = s.id;
+    } else {
+      target = 0;
+      if (this._openId === s.id) this._openId = null;
+    }
+    this.setData({
+      ['myList[' + s.index + '].swiping']: false,
+      ['myList[' + s.index + '].offset']: target
+    });
+  },
+
+  onSwipeDelete(e) {
+    if (util.readonlyBlocked()) return;   // 只读预览（演示班/体验版）：不弹确认、不删除
+    const id = Number(e.currentTarget.dataset.id);
+    if (!id || this._deleting) return;
+    util.confirmStrict('删除这条请假申请？假条照片会一并删除，不可恢复。', '删除申请')
+      .then((act) => {
+        if (act !== 'confirm' || this._deleting) return;
+        this._deleting = true;
+        api.leaveMyDelete({ leaveId: id }, { toast: false })
+          .then(() => {
+            this._deleting = false;
+            this._openId = null;
+            util.toast('已删除');
+            this._loadMy();
+          })
+          .catch((err) => {
+            this._deleting = false;
+            util.toast((err && err.errMsg) || '删除失败，请重试');
+          });
       });
   },
 

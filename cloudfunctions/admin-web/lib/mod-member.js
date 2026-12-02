@@ -44,6 +44,8 @@ function maskMember(r) {
     speechPerm: Number(r.speech_perm) === 1,
     // 后台单独授予的临时调课权（2026-11-28）：auth.login 会实时下发到小程序
     shiftPerm: Number(r.shift_perm) === 1,
+    // 后台单独授予的请假审批权（2026-12-02）：auth.login 下 canApprove，小程序实时生效
+    approvePerm: Number(r.approve_perm) === 1,
     bound: !!r.openid,
     lastDutyAt: typeof r.last_duty_at === 'string' ? r.last_duty_at.slice(0, 10) : r.last_duty_at
   };
@@ -191,6 +193,10 @@ function validate(patch) {
   if (patch.shiftPerm !== undefined) {
     if (typeof patch.shiftPerm !== 'boolean') throw new BizError(40001, '权限格式不合法');
   }
+  /* 请假审批权（2026-12-02）：布尔开关，防止前端传 "1"/"true" 之类写脏库 */
+  if (patch.approvePerm !== undefined) {
+    if (typeof patch.approvePerm !== 'boolean') throw new BizError(40001, '权限格式不合法');
+  }
   return patch;
 }
 
@@ -217,6 +223,7 @@ async function updateMember(id, patch, session, req) {
     delete patch.feePerms;
     delete patch.speechPerm;
     delete patch.shiftPerm;
+    delete patch.approvePerm;
   }
 
   const sets = [];
@@ -234,6 +241,7 @@ async function updateMember(id, patch, session, req) {
   if (patch.feePerms !== undefined) put('fee_perms', stringifyFeePerms(patch.feePerms));
   if (patch.speechPerm !== undefined) put('speech_perm', patch.speechPerm ? 1 : 0);
   if (patch.shiftPerm !== undefined) put('shift_perm', patch.shiftPerm ? 1 : 0);
+  if (patch.approvePerm !== undefined) put('approve_perm', patch.approvePerm ? 1 : 0);
 
   // is_super 一律走单独的 grant 接口，不在通用 patch 里顺手改 ——
   // 超级管理员是整个后台的权限根，不能当普通字段随手保存。
@@ -321,7 +329,7 @@ async function addMember(data, session, req) {
   if (dup.length) throw new BizError(40001, '学号已存在');
 
   const [r] = await pool.query(
-    'INSERT INTO member (class_id, name, student_no, group_tag, role, position, status, fee_perms, speech_perm, shift_perm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO member (class_id, name, student_no, group_tag, role, position, status, fee_perms, speech_perm, shift_perm, approve_perm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
       classId,
       data.name,
@@ -332,7 +340,8 @@ async function addMember(data, session, req) {
       data.status || 'ACTIVE',
       stringifyFeePerms(data.feePerms),
       data.speechPerm ? 1 : 0,
-      data.shiftPerm ? 1 : 0
+      data.shiftPerm ? 1 : 0,
+      data.approvePerm ? 1 : 0
     ]
   );
   await logAction(session, {

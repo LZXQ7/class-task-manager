@@ -1038,7 +1038,8 @@ const routes = {
       const classId = await guard.resolveClassId(pool, ctx, payload);
       const [rows] = await pool.query(
         `SELECT l.id AS leaveId, l.member_id AS memberId, l.start_date, l.end_date,
-                l.start_time, l.end_time, l.periods, l.leave_image, l.status, l.created_at, l.cancelled_at,
+                l.start_time, l.end_time, l.periods, l.reason, l.reason_note,
+                l.leave_image, l.status, l.created_at, l.cancelled_at,
                 m.name, m.group_tag, m.student_no
            FROM leave_request l
            JOIN member m ON m.id = l.member_id
@@ -1096,6 +1097,9 @@ const routes = {
           startTime: normTime(r.start_time),
           endTime: normTime(r.end_time),
           periods: parsePeriods(r.periods),
+          // 2026-12-02 需求①：历史记录可编辑，回填事由给编辑弹层（白名单外按 OTHER + 老数据空串兜底）
+          reason: LEAVE_REASONS.includes(r.reason) ? r.reason : 'OTHER',
+          reasonNote: String(r.reason_note || ''),
           state,
           hasImage: !!r.leave_image,
           image: r.leave_image || '',
@@ -1105,6 +1109,91 @@ const routes = {
         };
       });
       return { list, today };
+    }
+  },
+
+  /**
+   * 2026-12-02 需求①：有请假登记权的人（班委 / 超管）在「成员 → 请假登记 → 历史」tab
+   * 点某条记录，改日期 / 时段 / 事由（公假 / 病假 / 事假 / 其他）。
+   *   · 权限 = requireLeaveRegister（与 addLeave / cancelLeave 同口径；辅导员只读，无编辑权）
+   *   · 班级隔离：记录必须属于当前 classId（辅导员按班查看也改不了别的班）
+   *   · **不改 status** —— 撤销状态不能靠编辑绕过；只改 APPROVED 记录（CANCELLED 不给编辑）
+   *   · 日期区间变化 → 先恢复旧区间里被本条覆盖的 LEAVE，再按新区间重标（避免只增不减留脏标记）
+   *   · 时段只改 start/end_time 兼容列（duty 标记只看日期，不受时段影响）
+   *   · 事由白名单外 OTHER；OTHER 必须带手填说明（与 addLeave 双拦同口径）
+   */
+  leaveHistEdit: {
+    auth: { needBind: true },
+    handler: async (payload, ctx) => {
+      const me = guard.requireLeaveRegister(ctx);
+      const classId = guard.classIdOf(ctx);
+      const pool = getPool();
+      const leaveId = Number(payload.leaveId);
+      if (!leaveId) throw new BizError(41001, '缺少请假记录 id');
+
+      // 班级隔离 + 只改生效记录（已撤销的不给编辑，避免绕过撤销语义）
+      const [lr] = await pool.query(
+        'SELECT * FROM leave_request WHERE id = ? AND class_id = ? AND status = ?',
+        [leaveId, classId, 'APPROVED']
+      );
+      const leave = lr[0];
+      if (!leave) throw new BizError(41004, '请假记录不存在或已撤销');
+
+      const oldStart = week.dateStr(leave.start_date);
+      const oldEnd = week.dateStr(leave.end_date);
+      const startDate = normDate(payload.startDate) || oldStart;
+      const endDate = normDate(payload.endDate) || oldEnd;
+      if (endDate < startDate) throw new BizError(41001, '结束日期不能早于开始日期');
+      if (spanDays(startDate, endDate) > LEAVE_MAX_DAYS) throw new BizError(41001, '单次请假最多 ' + LEAVE_MAX_DAYS + ' 天');
+
+      // 目标成员必须仍是本班在读学生（历史里的老成员可能已调班/停用）
+      const [ms] = await pool.query(
+        "SELECT id FROM member WHERE id = ? AND class_id = ? AND status <> 'DISABLED' AND group_tag <> 'X' AND " + notTest(''),
+        [leave.member_id, classId]
+      );
+      if (!ms.length) throw new BizError(41003, '该成员已不在本班，不能编辑其请假');
+
+      // 时段（periods 权威，空=全天；未提供时沿用旧值）
+      const periods = payload.periods === undefined
+        ? parsePeriods(leave.periods)
+        : normPeriods(payload.periods);
+      const tp = periodsToTime(periods);
+      const reason = LEAVE_REASONS.includes(payload.reason) ? payload.reason : 'OTHER';
+      const reasonNote = reason === 'OTHER' ? String(payload.reasonNote || '').trim().slice(0, 30) : '';
+      if (reason === 'OTHER' && !reasonNote) throw new BizError(41001, '选「其他」请填写事由说明');
+
+      await pool.query(
+        'UPDATE leave_request SET start_date = ?, end_date = ?, start_time = ?, end_time = ?, periods = ?, reason = ?, reason_note = ? WHERE id = ?',
+        [startDate, endDate, tp.start, tp.end, periods.join(','), reason, reasonNote || null, leaveId]
+      );
+
+      // 日期区间变了：恢复旧区间里被本条覆盖的 LEAVE（若仍被另一条生效假覆盖则不动），再按新区间重标
+      let restored = 0, affected = 0;
+      if (oldStart !== startDate || oldEnd !== endDate) {
+        const from = [oldStart, startDate].sort()[0];
+        const to = [oldEnd, endDate].sort()[1];
+        const [duties] = await pool.query(
+          "SELECT id, class_date FROM duty WHERE class_id = ? AND member_id = ? AND status = 'LEAVE' AND class_date BETWEEN ? AND ?",
+          [classId, leave.member_id, from, to]
+        );
+        for (const d of duties) {
+          const date = week.dateStr(d.class_date);
+          const [other] = await pool.query(
+            "SELECT id FROM leave_request WHERE class_id = ? AND member_id = ? AND status = 'APPROVED' AND id <> ? AND start_date <= ? AND end_date >= ? LIMIT 1",
+            [classId, leave.member_id, leaveId, date, date]
+          );
+          if (!other.length) {
+            await pool.query("UPDATE duty SET status = 'PENDING' WHERE id = ? AND status = 'LEAVE'", [d.id]);
+            await pool.query('INSERT INTO duty_log (duty_id, operator_id, action, from_member) VALUES (?,?,?,?)',
+              [d.id, me.id, 'LEAVE_EDIT_RESTORE', leave.member_id]);
+            restored++;
+          }
+        }
+        affected = await markDutiesLeave(pool, classId, leave.member_id, startDate, endDate, me.id);
+      }
+      console.log(JSON.stringify({ fn: 'adjust', action: 'leaveHistEdit', by: me.id, leaveId,
+        from: oldStart + '~' + oldEnd, to: startDate + '~' + endDate, periods: periods.join(','), reason, restored, affected }));
+      return { leaveId, restored, affected, dateChanged: oldStart !== startDate || oldEnd !== endDate };
     }
   },
 
@@ -1187,6 +1276,44 @@ const routes = {
     }
   },
 
+  /**
+   * 本人删除自己的请假申请（2026-12-02 需求：我的申请侧滑删除）。
+   * 与 leaveDelete（班委清理已撤销记录）是两条线，权限与状态口径都不同，不复用：
+   *   · 权限 = needBind + WHERE member_id = me.id（普通成员只能删自己的，跨人/跨班一律查无）
+   *   · 状态 = PENDING / REJECTED / CANCELLED 可删；APPROVED 拒
+   *     （通过后已把值日标 LEAVE，删记录会断掉「为何没值日」的证据链）
+   *   · 物理删除 + 连带删假条图 ⇒ 前端必须二次确认（同通知删除口径）
+   */
+  leaveMyDelete: {
+    auth: { needBind: true },
+    handler: async (payload, ctx) => {
+      const me = guard.requireBind(ctx);
+      const classId = guard.classIdOf(ctx);
+      const leaveId = Number(payload.leaveId);
+      if (!leaveId) throw new BizError(41001, '参数错误');
+      const pool = getPool();
+      const [lr] = await pool.query(
+        'SELECT id, member_id, status, leave_image FROM leave_request WHERE id = ? AND class_id = ? AND member_id = ?',
+        [leaveId, classId, me.id]
+      );
+      if (!lr.length) throw new BizError(41004, '请假记录不存在');
+      const row = lr[0];
+      if (row.status === 'APPROVED') throw new BizError(41001, '已通过的申请不能删除');
+      await pool.query(
+        'DELETE FROM leave_request WHERE id = ? AND class_id = ? AND member_id = ?',
+        [leaveId, classId, me.id]
+      );
+      const fileId = row.leave_image || '';
+      if (fileId) {
+        try { await cloud.deleteFile({ fileList: [fileId] }); } catch (e) { /* 删不掉不影响记录已删 */ }
+      }
+      console.log(JSON.stringify({
+        fn: 'adjust', action: 'leaveMyDelete', by: me.id, leaveId, status: row.status
+      }));
+      return { leaveId };
+    }
+  },
+
   /* ================= 2026-11-02 需求②：成员自申请 + 审批 =================
    * 与班委代登记（addLeave，即时生效）两条线共用一张 leave_request 表，用 source 区分：
    *   · source='register'  → 班委/超管代登记，即时 APPROVED（见 addLeave）
@@ -1232,9 +1359,13 @@ const routes = {
         [classId, me.id, startDate, endDate, tp.start, tp.end, periods.join(','), reason, reasonNote || null, fileId, me.id]
       );
       const leaveId = Number(ins.insertId);
-      // 审批人 = 本班班长兼团支书 / 副班长（在职、非教职工、有 openid）+ 超管（不限班）
+      // 审批人 = 本班班长兼团支书 / 副班长（在职、非教职工、有 openid）
+      //        + 后台单独授予审批权者（approve_perm=1，2026-12-02）
+      //        + 超管（不限班）。⚠️ 单独授权位必须与 guard.hasApprovePerm 同口径，
+      //        否则后台勾了权的人能在小程序审批、却收不到待审批通知。
       const [approvers] = await pool.query(
-        "SELECT id FROM member WHERE ((group_tag <> 'X' AND status = 'ACTIVE' AND position IN ('班长兼团支书','副班长')) OR (role = 'ADMIN' AND is_super = 1)) " +
+        "SELECT id FROM member WHERE ((group_tag <> 'X' AND status = 'ACTIVE' AND " +
+        "(position IN ('班长兼团支书','副班长') OR approve_perm = 1)) OR (role = 'ADMIN' AND is_super = 1)) " +
         "AND openid IS NOT NULL AND student_no NOT LIKE '0000000000%' AND (class_id = ? OR (role = 'ADMIN' AND is_super = 1))",
         [classId]
       );

@@ -76,21 +76,27 @@
           但同样要能翻看过去的日子，否则「历史」会对他消失。 -->
   <!-- v2.1（2026-11-17）：容器再放宽一档到 canSpeech —— 学习委员只排演讲、没有值日权，
        若容器仍只认 canSchedule，他会连「课前演讲」那排按钮都看不到（整排被 wx:if 吃掉）。 -->
-  <view wx:if="{{canSchedule || canSpeech || pastDays.length}}" class="dt-admin st-item st-3">
+  <!-- 2026-12-02 用户要求②：本排原「撤回发布」入口已收进「我的 → 更多 → 值日排班 / 演讲排班」，
+       值日页两个视图都不再重复放。腾出的格位放「只看我的」（本人聚焦开关，展示层，两视图共用同一份 data.onlyMine）。
+       ⚠️ 容器条件放宽到 !isCounselor：普通成员没有排班权，但最需要「只看我的」；若仍只认 canSchedule/canSpeech，
+          他们连这个开关都看不到（原来独立一行时是 !isCounselor 可见）。辅导员不值日不演讲，整行不渲染。 -->
+  <view wx:if="{{!isCounselor}}" class="dt-admin st-item st-3">
     <!-- 值日视图按钮 -->
     <block wx:if="{{viewMode === 'duty'}}">
       <view data-pressable wx:if="{{canSchedule}}" class="dt-admin-btn danger" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onClear">清空</view>
       <view data-pressable wx:if="{{canSchedule}}" class="dt-admin-btn ghost" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onAiOpen">{{busy ? '处理中' : '一键生成'}}</view>
-      <view data-pressable wx:if="{{canSchedule && status === 'PUBLISHED'}}" class="dt-admin-btn ghost" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onUnpublish">撤回发布</view>
       <view data-pressable wx:if="{{canSchedule && status !== 'PUBLISHED'}}" class="dt-admin-btn primary" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onPublish">发布给全班</view>
+      <!-- 只看我的：原「撤回发布」格位；非辅导员都可见（含普通成员） -->
+      <view data-pressable class="dt-admin-btn dt-mine-btn {{onlyMine ? 'on' : ''}}" bindtap="onOnlyMine" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{onlyMine ? '只看我的 ✓' : '只看我的'}}</view>
     </block>
     <!-- 课前演讲视图按钮（v2：随视图切换） -->
     <block wx:else>
       <view data-pressable wx:if="{{canSpeech}}" class="dt-admin-btn danger" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onSpClear">清空</view>
       <!-- v4（2026-11-20）：一键生成 / 智能排班 合并为单个「一键生成」入口，打开与值日同构的弹层，里面再选按序号轮转 / 智能排班 / 排班方式 -->
       <view data-pressable wx:if="{{canSpeech}}" class="dt-admin-btn ghost" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onSpGenOpen">一键生成</view>
-      <view data-pressable wx:if="{{canSpeech && speechStatus === 'PUBLISHED'}}" class="dt-admin-btn ghost" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onSpUnpublish">撤回发布</view>
       <view data-pressable wx:if="{{canSpeech && speechStatus !== 'PUBLISHED'}}" class="dt-admin-btn primary" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onSpPublish">发布给全班</view>
+      <!-- 只看我的：演讲视图同款（两视图共用 data.onlyMine） -->
+      <view data-pressable class="dt-admin-btn dt-mine-btn {{onlyMine ? 'on' : ''}}" bindtap="onOnlyMine" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{onlyMine ? '只看我的 ✓' : '只看我的'}}</view>
     </block>
     <!-- 「历史」按钮并入本排最右（2026-11-17 用户要求）；只在有已结束日子时出现（check-duty-ended 断言此 wx:if） -->
     <view data-pressable
@@ -162,17 +168,28 @@
       />
     </view>
 
+    <!-- 本人聚焦空态（2026-12-02）：本周有排班但没有「我」时才出现，不复用「本周没有排班」误导文案 -->
+    <empty-state
+      wx:if="{{onlyMine && !dutyMineCount}}"
+      icon="empty-box"
+      title="本周没有你的值日"
+      desc="关掉「只看我的」可查看全班安排"
+      padding="{{160}}"
+    />
+
     <!-- 按日（唯一视图） -->
     <block>
       <!-- 渲染源是 activeDays（本周 = 今天及以后；历史周 = 全部）。
            早于今天的日子不在这里，收进上面的「已结束」弹层（2026-10-04 需求）。 -->
-      <view wx:for="{{activeDays}}" wx:key="date" class="dt-daycard card">
+      <view hidden="{{onlyMine && !item.mineCount}}" wx:for="{{activeDays}}" wx:key="date" class="dt-daycard card">
         <view class="dt-dayhead" style="{{item.ghFlip}}">
           <text class="dt-daytitle">{{item.weekdayText}} {{item.dateText}}</text>
           <text class="dt-daysub">{{item.totalText}}</text>
         </view>
-        <!-- 1.0.4.4 #27：同一节课的若干人合并成一行（双/多名牌 + 汇总 pill）；点整行打开本课次成员弹层 -->
+        <!-- 1.0.4.4 #27：同一节课的若干人合并成一行（双/多名牌 + 汇总 pill）；点整行打开本课次成员弹层
+             2026-12-02 本人聚焦：只在按日主列表就地筛，历史弹层仍看整周原样 -->
         <view data-pressable
+          hidden="{{onlyMine && !g.isMine}}"
           wx:for="{{item.mergedDuties}}"
           wx:for-item="g"
           wx:key="id"
@@ -205,7 +222,8 @@
           <status-pill status="{{g.status}}" />
           <text wx:if="{{canSchedule}}" class="dt-row-edit">调整›</text>
         </view>
-        <view class="dt-dayfoot">本日 {{item.duties.length}} 次值日</view>
+        <view wx:if="{{!onlyMine}}" class="dt-dayfoot">本日 {{item.duties.length}} 次值日</view>
+        <view wx:else class="dt-dayfoot">{{item.mineFootText}}</view>
         <!-- 加值日生（v0.7.16 需求③，仅超管）：弹出本日课次 → 选人 → 挂到该课次 -->
         <!-- ⚠️ 2026-10-14 用户要求隐藏该入口：改由 data.showAddDutyBtn（当前 false）控制。
              功能代码（onAddOpen / bottom-sheet / scheduleAddManual）仍完整保留，恢复只需把开关改回 true。 -->
@@ -246,7 +264,12 @@
         <view class="sp-empty-title">本周暂无演讲安排</view>
         <view wx:if="{{canSpeech}}" class="sp-empty-sub">点「一键生成」按课表排一周</view>
       </view>
-      <view wx:for="{{speechDays}}" wx:key="date" class="sp-day card">
+      <!-- 本人聚焦空态（2026-12-02）：全班有安排但本周没有「我」时给明确提示 -->
+      <view wx:if="{{onlyMine && !speechMineCount}}" class="sp-empty">
+        <view class="sp-empty-title">本周没有你的演讲</view>
+        <view class="sp-empty-sub">关掉「只看我的」可查看全班安排</view>
+      </view>
+      <view hidden="{{onlyMine && !item.mineCount}}" wx:for="{{speechDays}}" wx:key="date" class="sp-day card">
         <view class="sp-day-head">
           <text class="sp-date">{{item.date}}</text>
           <text class="sp-wd">{{item.weekdayText}}</text>
@@ -257,10 +280,12 @@
         <view class="sp-slot {{item.amGroups.length > 1 ? 'split' : ''}}">
           <view class="sp-slot-tag am">上午</view>
           <view wx:if="{{item.amGroups.length}}" class="sp-lines">
-            <view wx:for="{{item.amGroups}}" wx:for-item="grp" wx:key="scope" class="sp-line">
+            <view hidden="{{onlyMine && !grp.mineCount}}" wx:for="{{item.amGroups}}" wx:for-item="grp" wx:key="scope" class="sp-line">
               <text class="sp-line-tag {{grp.scope === 'ALL' ? 'all' : ''}}">{{grp.label}}</text>
               <view class="sp-persons">
-                <view wx:for="{{grp.people}}" wx:for-item="p" wx:key="id" class="sp-person" data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-id="{{p.id}}" data-name="{{p.name}}" bindtap="onSpSwapTap">
+                <view hidden="{{onlyMine && !p.isMine}}" wx:for="{{grp.people}}" wx:for-item="p" wx:key="id" class="sp-person" data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-id="{{p.id}}" data-name="{{p.name}}" bindtap="onSpSwapTap">
+                  <!-- 本人高亮环（2026-12-02）：独立子节点，保持 .sp-person 原类名与 press 属性不变 -->
+                  <view wx:if="{{p.isMine}}" class="sp-mine-ring"></view>
                   <view class="sp-name {{p.wide ? 'wide' : ''}}">
                     <text wx:for="{{p.chars}}" wx:for-item="c" wx:key="k" class="sp-char">{{c.c}}</text>
                   </view>
@@ -277,10 +302,12 @@
         <view class="sp-slot {{item.pmGroups.length > 1 ? 'split' : ''}}">
           <view class="sp-slot-tag pm">下午</view>
           <view wx:if="{{item.pmGroups.length}}" class="sp-lines">
-            <view wx:for="{{item.pmGroups}}" wx:for-item="grp" wx:key="scope" class="sp-line">
+            <view hidden="{{onlyMine && !grp.mineCount}}" wx:for="{{item.pmGroups}}" wx:for-item="grp" wx:key="scope" class="sp-line">
               <text class="sp-line-tag {{grp.scope === 'ALL' ? 'all' : ''}}">{{grp.label}}</text>
               <view class="sp-persons">
-                <view wx:for="{{grp.people}}" wx:for-item="p" wx:key="id" class="sp-person" data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-id="{{p.id}}" data-name="{{p.name}}" bindtap="onSpSwapTap">
+                <view hidden="{{onlyMine && !p.isMine}}" wx:for="{{grp.people}}" wx:for-item="p" wx:key="id" class="sp-person" data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-id="{{p.id}}" data-name="{{p.name}}" bindtap="onSpSwapTap">
+                  <!-- 本人高亮环（2026-12-02）：独立子节点，保持 .sp-person 原类名与 press 属性不变 -->
+                  <view wx:if="{{p.isMine}}" class="sp-mine-ring"></view>
                   <view class="sp-name {{p.wide ? 'wide' : ''}}">
                     <text wx:for="{{p.chars}}" wx:for-item="c" wx:key="k" class="sp-char">{{c.c}}</text>
                   </view>

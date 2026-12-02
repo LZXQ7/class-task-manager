@@ -4,14 +4,14 @@
      page-meta 的 page-style 是官方/社区验证的锁页面滚动方案（Vant Weapp 的 popup 同款）。
      ⚠️ 新增任何 bottom-sheet / duty-sheet 时，必须把它的 show 标志加进下面这个表达式，
         否则门禁 scripts/check-scroll-lock.js 会直接报错。 -->
-<page-meta page-style="{{(mDetailShow || addShow || importShow || posShow || leaveShow || leaveViewShow) ? 'overflow:hidden' : ''}}"></page-meta>
+<page-meta page-style="{{(mDetailShow || addShow || importShow || posShow || leaveShow || leaveViewShow || leaveEditShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
 <view class="page rb page-fade {{tClass}}">
 
   <!-- 自定义导航（navigationStyle=custom，无系统 nav-bar）：含返回按钮。
        ⚠️ sheet-open：弹层打开时隐藏返回键 —— 它会被弹层左上角透出来（遮罩 0.45 黑
           盖不暗亮色图标，面板又是半透明玻璃，物理上遮不住）。表达式与上面 page-meta 一致。 -->
-  <nav-bar title="{{navTitle}}" show-back="{{true}}" custom-back="{{true}}" sheet-open="{{mDetailShow || addShow || importShow || posShow || leaveShow || leaveViewShow}}" bind:back="onBack" />
+  <nav-bar title="{{navTitle}}" show-back="{{true}}" custom-back="{{true}}" sheet-open="{{mDetailShow || addShow || importShow || posShow || leaveShow || leaveViewShow || leaveEditShow}}" bind:back="onBack" />
 
   <!-- 顶部概览（1.0.5 玻璃头部卡）：名册概览 + 今日在位 两组，收进一张玻璃卡。
        1.0.6 需求④：**壳常驻**，不再整卡挂在 wx:if 上 —— 以前 memberStats/leaveStat
@@ -673,11 +673,65 @@
               hover-start-time="0"
               hover-stay-time="60"
             >删除</view>
+            <!-- 2026-12-02 需求①：有请假登记权的人可编辑历史记录（日期 / 时段 / 事由）。
+                 只给未撤销记录（后端也只改 APPROVED），与「假条 / 删除」入口并存，不用 wx:elif 互斥。 -->
+            <view data-pressable
+              wx:if="{{canLeave && item.state !== 'CANCELLED'}}"
+              class="lv-btn ghost lv-edit"
+              data-id="{{item.leaveId}}"
+              catchtap="onHistEditTap"
+              hover-class="press-dim"
+              hover-start-time="0"
+              hover-stay-time="60"
+            >编辑</view>
           </view>
         </view>
 
         <view wx:if="{{!leaveHistCount}}" class="lv-empty">{{histAny ? '没有符合筛选条件的记录' : '还没有请假记录'}}</view>
         <view wx:else class="lv-hint">假条图片在请假结束后保留 7 天，之后自动清除（撤销的同样 7 天）。</view>
+      </view>
+    </view>
+  </bottom-sheet>
+
+  <!-- ============ 历史请假编辑（2026-12-02 需求①） ============
+       有 canLeave 权（班委/超管）在「历史」tab 点未撤销记录进入。只改日期 / 时段 / 事由，
+       status 不可改（撤销不能靠编辑绕过）。字段用 ed* 前缀，与今日登记表单完全隔离。 -->
+  <bottom-sheet show="{{leaveEditShow}}" title="编辑请假 · {{edName}}" tall="{{true}}" bind:close="onHistEditClose">
+    <view class="lv">
+      <view class="lv-sec-t">请假日期</view>
+      <view class="lv-dates">
+        <picker mode="date" value="{{edStart}}" end="{{edMaxDate}}" data-kind="start" bindchange="onEdDate">
+          <view class="lv-date">{{edStart}}<app-icon name="calendar" variant="gray" size="{{28}}" /></view>
+        </picker>
+        <text class="lv-tilde">至</text>
+        <picker mode="date" value="{{edEnd}}" end="{{edMaxDate}}" data-kind="end" bindchange="onEdDate">
+          <view class="lv-date">{{edEnd}}<app-icon name="calendar" variant="gray" size="{{28}}" /></view>
+        </picker>
+      </view>
+
+      <view class="lv-sec-t">请假时段（可多选）</view>
+      <view class="lv-periods">
+        <view data-pressable class="lv-pchip {{edAllOn ? 'on' : ''}}" data-k="all" bindtap="onEdPeriodTap" hover-class="press-dim" hover-stay-time="60">全天</view>
+        <view data-pressable class="lv-pchip {{edAmOn ? 'on' : ''}}" data-k="am" bindtap="onEdPeriodTap" hover-class="press-dim" hover-stay-time="60">上午</view>
+        <view data-pressable class="lv-pchip {{edPmOn ? 'on' : ''}}" data-k="pm" bindtap="onEdPeriodTap" hover-class="press-dim" hover-stay-time="60">下午</view>
+        <view data-pressable class="lv-pchip {{edEveOn ? 'on' : ''}}" data-k="eve" bindtap="onEdPeriodTap" hover-class="press-dim" hover-stay-time="60">晚上</view>
+      </view>
+      <view class="lv-hint">{{edPeriodHint}}</view>
+      <view class="lv-hint">改日期后，区间内值日的「已请假」标记会自动重算。</view>
+
+      <view class="lv-sec-t">请假事由</view>
+      <picker mode="selector" range="{{leaveReasonOpts}}" range-key="text" value="{{edReasonIndex}}" bindchange="onEdReasonChange">
+        <view class="lv-date lv-reason-pick">
+          <text>{{edReasonText}}</text>
+          <app-icon name="chevron-down" variant="gray" size="{{26}}" />
+        </view>
+      </picker>
+      <input wx:if="{{edReasonIsOther}}" class="lv-reason-input" value="{{edReasonNote}}"
+        placeholder="请填写具体事由（必填，最多 30 字）" placeholder-class="f-ph" maxlength="30" bindinput="onEdReasonNoteInput" />
+
+      <view class="f-actions">
+        <view data-pressable class="btn btn-ghost f-cancel" bindtap="onHistEditClose" hover-class="btn-hover" hover-stay-time="60">取消</view>
+        <view data-pressable class="btn f-save {{edBusy ? 'disabled' : ''}}" bindtap="onEdSave" hover-class="btn-hover" hover-stay-time="60">{{edBusy ? '保存中…' : '保存'}}</view>
       </view>
     </view>
   </bottom-sheet>

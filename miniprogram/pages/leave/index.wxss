@@ -87,6 +87,31 @@
 .lv-sec-t { margin: 28rpx 4rpx 12rpx; font-size: 28rpx; font-weight: 600; color: var(--text-1); }
 
 /* 申请 / 待批 行 */
+/* 左滑删除（2026-12-02）：与通知页 nt-wrap/nt-del-zone 同构。
+   删除区永远在卡片后方，静止时透明（玻璃卡会透出底色），只有 offset<0 才显形。 */
+.lv-swipe-wrap { position: relative; }
+.lv-del-zone {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: 72px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-radius: 12px;
+  opacity: 0;
+  transition: opacity .16s ease;
+}
+.lv-del-zone.on { opacity: 1; }
+/* hover 暗化必须带两个类，压得住 .lv-del-zone.on */
+.lv-del-zone.lv-del-hover { opacity: .8; }
+.lv-del-text { margin-top: 4rpx; font-size: 20rpx; }
+
 .lv-row { padding: 24rpx; margin-bottom: 16rpx; }
 .lv-row-head { display: flex; align-items: center; justify-content: space-between; }
 .lv-row-name { font-size: 30rpx; font-weight: 600; color: var(--text-1); }

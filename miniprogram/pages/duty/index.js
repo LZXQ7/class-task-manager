@@ -99,6 +99,34 @@ function speechSlotGroups(list) {
 }
 
 /**
+ * 演讲「本人聚焦」派生（2026-12-02 方案一）：在 speechList 数据落地后单独标记 isMine，
+ * 不塞进 speechNameCells / speechSlotGroups 的入参（那两个纯函数有门禁真跑，签名必须保持）。
+ * ------------------------------------------------------------
+ * memberId 是 schedule.speechList 原样下发的成员数字 id；本人 id 取 app.globalData.profile.id。
+ * id 缺失 / 未绑定一律不高亮，不拿 0 当「所有人」误判。
+ * mineCount 挂在 group / day 上供「只看我的」做展示层空态判定，底层 days / am / pm 一个都不删。
+ */
+function markSpeechMine(days, meId) {
+  const me = Number(meId) || 0;
+  (Array.isArray(days) ? days : []).forEach((d) => {
+    let mine = 0;
+    [d.amGroups, d.pmGroups].forEach((groups) => {
+      (Array.isArray(groups) ? groups : []).forEach((g) => {
+        let gm = 0;
+        (Array.isArray(g.people) ? g.people : []).forEach((p) => {
+          const isMine = me > 0 && Number(p && p.memberId) === me;
+          p.isMine = isMine;
+          if (isMine) gm += 1;
+        });
+        g.mineCount = gm;
+        mine += gm;
+      });
+    });
+    d.mineCount = mine;
+  });
+}
+
+/**
  * 排班方式入口摘要（v4）：把 10 格网格压成一句人话，wxml 不做计算。
  * 全是默认 2 人 → 「默认每场 2 人」；有个别 1 人格子 → 列出来（最多 2 个，超出用「等」）。
  */
@@ -299,6 +327,11 @@ Page({
 
     /* ===== 课前演讲（v2 2026-11-17，并入本页分段控件）===== */
     viewMode: 'duty',          // duty | speech（日期切换器共用，不随此重建）
+    /* 本人聚焦（2026-12-02 方案一）：值日 / 演讲两视图共用一个轻量筛选，纯展示层，
+       不持久化（切号/杀进程后自动回到全量，避免看到上一个身份的「只看我的」）。 */
+    onlyMine: false,
+    dutyMineCount: 0,          // 本周本人值电厂次（_paint 现算，空态用）
+    speechMineCount: 0,        // 本周本人演讲场次（loadSpeech 现算，空态用）
     /* 视图切换动画：首屏留空（不播，避免与 st-5 入场叠加成 16px 双动）；
        点分段切换时与 viewMode 同一次 setData 置 'vp-anim'，新节点带 class 才播一次淡入上浮。 */
     viewAnim: '',
@@ -428,8 +461,18 @@ Page({
         if (!changed) return;
         applyAuth();
         this.load(true);
+        /* 本人聚焦：身份变了，演讲的 isMine 是基于旧 profile.id 派生的，
+           不重拉就会高亮/筛选到上一个身份（演示切号场景）。
+           ⚠️ 刻意收进独立方法：check-duty-week-speech-reload 的 onShow 变异自证
+              按「viewMode === 'speech' … loadSpeech() 同行」判，内联第二处会掩盖变异。 */
+        this._reloadSpeechForMine();
       }).catch(() => {});
     }
+  },
+
+  /** 身份重校后只补演讲那一份数据（值日已由 onShow 的 load(true) 覆盖）。 */
+  _reloadSpeechForMine() {
+    if (this.data.viewMode === 'speech') this.loadSpeech();
   },
 
   /** 顶部「模拟中」横幅的「恢复本人」（v1.0.5） */
@@ -683,9 +726,14 @@ Page({
     const today = util.fmtDate(new Date());
     const pastDays = isCurrentWeek ? days.filter(d => String(d.date) < today) : [];
     const activeDays = isCurrentWeek ? days.filter(d => String(d.date) >= today) : days;
+    /* 本人聚焦（2026-12-02）：只统计「按日主列表 + 历史弹层」共用的整周 days，
+       不随 activeDays 折叠变化；筛后无本人记录时用它给清晰空态。 */
+    const dutyMineCount = days.reduce((n, d) => n + (d.mineCount || 0), 0);
     this._hasData = true;
     this.setData({
       loading: false,
+      /* 本人聚焦（2026-12-02）：本人值日总场次，给「只看我的」空态用 */
+      dutyMineCount,
       failed: false,
       status: (r && r.status) || 'DRAFT',
       unpublished: !!(r && r.unpublished),
@@ -754,9 +802,14 @@ Page({
        *    即 第4节课 → 打扫410 → 第5节（用户 2026-10-25 纠正：「打扫410不是每天最后」，
        *    其节次本就是第4节）。曾在此按 isClean 把保洁置底，反而压到第5节之后，已移除。
        *    merged 按 duties（后端序）首次出现顺序 push，天然有序，无需再排。 */
+      /* 本人聚焦（2026-12-02）：mineCount 是「这个人今天有几场值日」的展示元数据，
+         由后端下发的 isMine 汇总而来；不是过滤后的副本，历史弹层仍读原始 duties。 */
+      const mineCount = duties.filter(x => x.isMine).length;
       return Object.assign({}, d, {
         duties,
         mergedDuties: merged,
+        mineCount,
+        mineFootText: '本日我值日 ' + mineCount + ' 次',
         ghFlip: '', // 日期头 crossfade 初值（v0.7.19 需求②）
         weekdayText: util.weekdayCn(util.weekdayOfNum(d.date)),
         dateText: util.md(d.date),
@@ -781,6 +834,13 @@ Page({
   },
 
   /* ==================== 课前演讲（v2：并入本页分段控件） ==================== */
+  /** 「只看我的」胶囊（2026-12-02 方案一）：两视图共用，纯展示开关，零接口请求。
+      只翻一个布尔值——各视图的 isMine / mineCount 已在 load / loadSpeech 里算好，
+      筛选由 wxml 的 hidden 就地完成（wx:if 不能与 wx:for 同标签），底层 days / speechDays 一个都不动。 */
+  onOnlyMine() {
+    this.setData({ onlyMine: !this.data.onlyMine });
+  },
+
   /** 值日 / 课前演讲 视图切换（日期切换器共用，不重建） */
   onViewMode(e) {
     const mode = (e.currentTarget.dataset.mode === 'speech') ? 'speech' : 'duty';
@@ -805,6 +865,11 @@ Page({
           amGroups: speechSlotGroups(d.am),
           pmGroups: speechSlotGroups(d.pm)
         }));
+        /* 本人聚焦（2026-12-02 方案一）：memberId ↔ 当前身份现算 isMine。
+           身份变化由 onShow 的 _reloadSpeechForMine() 触发本方法重跑，这里永远用最新 profile。 */
+        const meId = Number((getApp().globalData.profile || {}).id) || 0;
+        markSpeechMine(days, meId);
+        const speechMineCount = days.reduce((n, d) => n + (d.mineCount || 0), 0);
         /* 演讲进度（1.0.8.84）：每组行尾标「已演讲/未演讲」。同一场所有人状态相同，
            按 day × slot 算一次后写到该组上。时段固定 08:00-08:10 / 14:30-14:40，
            过了结束时刻即已讲完。🔴 时钟优先取服务端 speechList.clock（东八区墙钟），
@@ -836,6 +901,7 @@ Page({
           speechStatus: (r && r.status) || 'DRAFT',
           speechUnpublished: !!(r && r.unpublished),
           speechDays: days,
+          speechMineCount,
           speechSetting: (r && r.setting) || this.data.speechSetting,
           spSlotRules: slotRules,
           spGridRows: gridRows,

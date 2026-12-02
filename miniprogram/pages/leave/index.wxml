@@ -94,17 +94,44 @@
         padding="{{100}}"
       />
       <block wx:else>
-        <view wx:for="{{myList}}" wx:key="leaveId" class="lv-row card">
-          <view class="lv-row-head">
-            <text class="lv-row-name">{{item.name}}</text>
-            <view class="lv-status {{item.statusClass}}">{{item.statusText}}</view>
+        <!-- 2026-12-02：我的申请支持左滑删除（与通知页同款手势）。
+             删除区在卡片后方，靠 offset 控制显形（玻璃卡静止时会透出底色）。
+             APPROVED 不挂删除区：通过后值日已标 LEAVE，后端也拒删。 -->
+        <view wx:for="{{myList}}" wx:key="leaveId" class="lv-swipe-wrap">
+          <view
+            wx:if="{{item.status !== 'APPROVED'}}"
+            data-pressable
+            class="lv-del-zone {{item.offset ? 'on' : ''}}"
+            data-id="{{item.leaveId}}"
+            data-index="{{index}}"
+            bindtap="onSwipeDelete"
+            hover-class="lv-del-hover"
+            hover-stay-time="60"
+          >
+            <app-icon name="trash" variant="red" size="{{34}}" />
+            <text class="lv-del-text">删除</text>
           </view>
-          <view class="lv-row-sub">{{item.startDate}}<text wx:if="{{item.endDate !== item.startDate}}"> ~ {{item.endDate}}</text> · {{item.periodsText}} · {{item.reasonText}}</view>
-          <view data-pressable wx:if="{{item.imgUrl || item.image}}" class="lv-thumb-wrap" data-fid="{{item.image}}" bindtap="onPreviewImage" hover-class="press-dim" hover-stay-time="60">
-            <image class="lv-thumb" src="{{item.imgUrl}}" mode="aspectFill" />
-          </view>
-          <view wx:if="{{item.status === 'PENDING'}}" class="lv-row-actions">
-            <view data-pressable class="lv-link {{busyId === item.leaveId ? 'disabled' : ''}}" data-id="{{item.leaveId}}" bindtap="onWithdraw" hover-class="press-dim" hover-stay-time="60">撤回</view>
+          <view
+            class="lv-row card"
+            style="transform: translateX({{item.offset || 0}}px); transition: {{item.swiping ? 'none' : 'transform .2s ease'}};"
+            data-id="{{item.leaveId}}"
+            data-index="{{index}}"
+            bindtouchstart="onSwipeStart"
+            bindtouchmove="onSwipeMove"
+            bindtouchend="onSwipeEnd"
+            bindtouchcancel="onSwipeEnd"
+          >
+            <view class="lv-row-head">
+              <text class="lv-row-name">{{item.name}}</text>
+              <view class="lv-status {{item.statusClass}}">{{item.statusText}}</view>
+            </view>
+            <view class="lv-row-sub">{{item.startDate}}<text wx:if="{{item.endDate !== item.startDate}}"> ~ {{item.endDate}}</text> · {{item.periodsText}} · {{item.reasonText}}</view>
+            <view data-pressable wx:if="{{item.imgUrl || item.image}}" class="lv-thumb-wrap" data-fid="{{item.image}}" bindtap="onPreviewImage" hover-class="press-dim" hover-stay-time="60">
+              <image class="lv-thumb" src="{{item.imgUrl}}" mode="aspectFill" />
+            </view>
+            <view wx:if="{{item.status === 'PENDING'}}" class="lv-row-actions">
+              <view data-pressable class="lv-link {{busyId === item.leaveId ? 'disabled' : ''}}" data-id="{{item.leaveId}}" bindtap="onWithdraw" hover-class="press-dim" hover-stay-time="60">撤回</view>
+            </view>
           </view>
         </view>
       </block>

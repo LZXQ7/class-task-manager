@@ -35,9 +35,11 @@ function probes(M) {
     titlePrefix: /日程提醒（%/.test(msgList),
     // 约束：非日程提醒放行；日程提醒须 target 含我
     guard: /n\.title NOT LIKE '日程提醒（%'\s*OR\s*EXISTS\s*\([\s\S]{0,160}notice_msg_target[\s\S]{0,120}t2\.member_id\s*=\s*\?/.test(msgList),
-    // 参数：delete 约束的 me.id 之后紧跟新增的 me.id（在 bind_time 的 ...isDemo 之前）
+    // 参数：delete 约束 → 日程提醒约束 → 请假待审批发布者约束（2026-12-02 新增）
+    //       三个 me.id 依序排列，最后才是 bind_time 的 ...isDemo。
+    //       ⚠️ 中途插入新约束时必须同步放宽这段，否则门禁假红掩盖真实错位。
     paramOrder: (() => {
-      const tail = /me\.id,\s*\/\/.*?删除可见性约束[\s\S]{0,120}?me\.id,\s*\/\/.*?日程提醒隐私约束[\s\S]{0,80}?\.\.\.\(isDemo/.exec(M);
+      const tail = /me\.id,\s*\/\/.*?删除可见性约束[\s\S]{0,120}?me\.id,\s*\/\/.*?日程提醒隐私约束[\s\S]{0,160}?me\.id,\s*\/\/.*?请假待审批[\s\S]{0,80}?\.\.\.\(isDemo/.exec(M);
       return !!tail;
     })()
   };

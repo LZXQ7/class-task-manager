@@ -65,7 +65,7 @@ const wxmlCode = strip(wxml);
 /* ------------------------------------------------------------------ */
 console.log('── ① 后端 action：存在 + 五条硬约束');
 
-const fn = /leaveDelete:\s*\{([\s\S]*?)\n  \}\n\};/.exec(adjust);
+const fn = /\n  leaveDelete:\s*\{([\s\S]*?)\n  \},/.exec(adjust);
 chk(!!fn, '能定位 leaveDelete action');
 if (fn) {
   const b = fn[1];
@@ -201,7 +201,7 @@ function judge(o) {
   let n = 0;
   const push = (x) => { if (!x) n += 1; };
 
-  const f = /leaveDelete:\s*\{([\s\S]*?)\n  \}\n\};/.exec(vAdjust);
+  const f = /\n  leaveDelete:\s*\{([\s\S]*?)\n  \},/.exec(vAdjust);
   push(!!f);
   if (f) {
     const b = strip(f[1]);

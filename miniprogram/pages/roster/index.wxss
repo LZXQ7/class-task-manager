@@ -1164,6 +1164,18 @@
   border-radius: 999rpx;
 }
 
+/* 历史请假编辑弹层的底部操作条（2026-12-02 需求①）：与全站 .f-actions 同款
+   （display:flex / 两按钮等宽），漏 display:flex 会在真机上竖着堆成全宽块。 */
+.f-actions { display: flex; gap: 20rpx; align-items: stretch; margin-top: 24rpx; }
+.f-cancel, .f-save { flex: 1; }
+
+/* 历史行「编辑」（2026-12-02 需求①）：有请假登记权的人改日期/时段/事由。
+ * 复用 .lv-btn.ghost 的品牌胶囊，只补左边距与防压缩（与 .lv-del 同一行时的间距）。 */
+.lv-edit {
+  flex-shrink: 0;
+  margin-left: 12rpx;
+}
+
 /* 历史行里的假条缩略图（有临时链接才渲染 image，否则显示文字兜底） */
 .lv-thumb {
   flex-shrink: 0;

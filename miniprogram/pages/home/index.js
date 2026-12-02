@@ -32,13 +32,17 @@ function bigPeriodText(period) {
  * Hero 卡 = 纯提醒：只告诉你「今天你值日」以及在哪一节、和谁一起，
  * 不再提供打卡 / 确认完成（本工具只做值日提醒，不做打卡验收）。
  */
+/* ⚠️ 2026-12-02：颜色一律走主题令牌，不能写死浅色值 ——
+ * wxml 用 `style="color:{{hero.titleColor}}"` 内联覆盖类样式，写死 #1D2129
+ * 会让深色模式（此刻 --text-1=#F2F3F5）仍渲染成深灰字，压在暗底上完全看不清。
+ * 令牌随 .t-light/.t-dark 自动切换；ONGOING 是蓝底白字，保持写死白色。 */
 const HERO = {
-  PENDING: { cls: 'plain', title: '今天你值日', titleColor: '#1D2129', subColor: '#4E5969', status: '待值日' },
+  PENDING: { cls: 'plain', title: '今天你值日', titleColor: 'var(--text-1, #1D2129)', subColor: 'var(--text-2, #4E5969)', status: '待值日' },
   ONGOING: { cls: 'blue', title: '今天你值日', titleColor: '#FFFFFF', subColor: 'rgba(255,255,255,0.8)', status: '进行中' },
-  DONE: { cls: 'plain', title: '今天你值日', titleColor: '#1D2129', subColor: '#4E5969', status: '已完成' },
-  LEAVE: { cls: 'leave', title: '今天你请假了', titleColor: '#D46B08', subColor: '#D46B08', status: '已请假' },
-  SWAPPED_OUT: { cls: 'plain', title: '今天已换出', titleColor: '#1D2129', subColor: '#4E5969', status: '已换出' },
-  EXPIRED: { cls: 'plain', title: '今天你值日', titleColor: '#1D2129', subColor: '#4E5969', status: '已结束' }
+  DONE: { cls: 'plain', title: '今天你值日', titleColor: 'var(--text-1, #1D2129)', subColor: 'var(--text-2, #4E5969)', status: '已完成' },
+  LEAVE: { cls: 'leave', title: '今天你请假了', titleColor: 'var(--warning, #D46B08)', subColor: 'var(--warning, #D46B08)', status: '已请假' },
+  SWAPPED_OUT: { cls: 'plain', title: '今天已换出', titleColor: 'var(--text-1, #1D2129)', subColor: 'var(--text-2, #4E5969)', status: '已换出' },
+  EXPIRED: { cls: 'plain', title: '今天你值日', titleColor: 'var(--text-1, #1D2129)', subColor: 'var(--text-2, #4E5969)', status: '已结束' }
 };
 
 /** 数据新鲜度窗口：切换回首页时，只要在这个窗口内拉过数据，就直接复用、不再发起请求 */

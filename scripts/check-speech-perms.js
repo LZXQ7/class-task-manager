@@ -104,13 +104,14 @@ function audit(s) {
   }
   /* v4（2026-11-20）：一键生成/智能排班合并为 onSpGenOpen；轮转/智能排班两个动作
      收进弹层内部（弹层只有可排者能打开），顶部只校验 4 个按钮按 canSpeech 显隐。 */
-  ['onSpClear', 'onSpGenOpen', 'onSpUnpublish', 'onSpPublish'].forEach((h) => {
+  /* 2026-12-02：「撤回发布」收进「我的 → 更多」，值日页按钮行不再有 onSpUnpublish / onUnpublish */
+  ['onSpClear', 'onSpGenOpen', 'onSpPublish'].forEach((h) => {
     const tag = new RegExp('<view[^>]*bindtap="' + h + '"[^>]*>').exec(s.dutyW);
     if (!tag) { out.push('值日页缺演讲按钮 ' + h); return; }
     if (!/wx:if="\{\{[^"]*canSpeech[^"]*\}\}"/.test(tag[0])) out.push('演讲按钮 ' + h + ' 未按 canSpeech 显隐');
   });
   /* 值日按钮必须仍然是 canSchedule —— 防止改漏把值日权也换成 canSpeech */
-  ['onClear', 'onAiOpen', 'onUnpublish', 'onPublish'].forEach((h) => {
+  ['onClear', 'onAiOpen', 'onPublish'].forEach((h) => {
     const tag = new RegExp('<view[^>]*bindtap="' + h + '"[^>]*>').exec(s.dutyW);
     if (!tag) { out.push('值日页缺值日按钮 ' + h); return; }
     if (!/wx:if="\{\{[^"]*canSchedule[^"]*\}\}"/.test(tag[0])) out.push('值日按钮 ' + h + ' 未按 canSchedule 显隐');

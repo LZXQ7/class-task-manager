@@ -390,6 +390,29 @@ Page({
     leaveHistGroups: [],
     /** 筛选后的总条数（标题上的数字走它，不走 leaveHistory.length） */
     leaveHistCount: 0,
+    /**
+     * 2026-12-02 需求①：历史记录编辑弹层（有 canLeave 权，点历史行进入）。
+     * 字段刻意带 _ed 前缀，与今日登记表单的 leave* 完全隔离，避免两套表单串值。
+     * only APPROVED 记录可编辑（后端也只改 APPROVED）；status 不可改（撤销不能靠编辑绕过）。
+     */
+    leaveEditShow: false,
+    edLeaveId: 0,
+    edName: '',
+    edMemberId: 0,
+    edStart: '',
+    edEnd: '',
+    edMaxDate: '',
+    edPeriods: [],
+    edAllOn: true,
+    edAmOn: false,
+    edPmOn: false,
+    edEveOn: false,
+    edPeriodHint: '',
+    edReasonIndex: 0,
+    edReasonText: '公假',
+    edReasonIsOther: false,
+    edReasonNote: '',
+    edBusy: false,
     /** 当前是否处于「已筛选」状态（清空按钮显隐 + 空态文案） */
     histAny: false,
     /** 生效的区间（快捷时段算出来的也要回显在 picker 上，否则胶囊和日期框对不上） */
@@ -626,6 +649,113 @@ Page({
         util.toast((err && err.errMsg) || '删除失败，请重试');
         // 失败也要重拉：后端可能已经删成功但响应丢了 ⇒ 让列表回到真实状态
         this._loadLeaveHistory(false);
+      });
+  },
+
+  /* ---------- 2026-12-02 需求①：历史请假记录编辑（班委 / 超管） ---------- */
+
+  /** 统一设编辑弹层的时段：白名单过滤 + 派生布尔位/提示（与 _setLeavePeriods 同构，独立字段） */
+  _setEdPeriods(arr) {
+    const norm = [];
+    (arr || []).forEach((k) => {
+      if (['am', 'pm', 'eve'].indexOf(k) >= 0 && norm.indexOf(k) < 0) norm.push(k);
+    });
+    this.setData({
+      edPeriods: norm,
+      edAllOn: norm.length === 0,
+      edAmOn: norm.indexOf('am') >= 0,
+      edPmOn: norm.indexOf('pm') >= 0,
+      edEveOn: norm.indexOf('eve') >= 0,
+      edPeriodHint: norm.length ? (periodRangeText(norm) + '（区间内每天按这些时段算）') : '全天'
+    });
+  },
+
+  /** 历史行「编辑」入口：只给 canLeave 且未撤销的记录（后端也只改 APPROVED） */
+  onHistEditTap(e) {
+    if (!this.data.canLeave) { util.toast('你没有编辑请假的权限'); return; }
+    const id = Number(e.currentTarget.dataset.id);
+    const row = (this.data.leaveHistory || []).find((x) => Number(x.leaveId) === id);
+    if (!row) return;
+    if (row.state === 'CANCELLED') { util.toast('已撤销的记录不能编辑'); return; }
+    const periods = Array.isArray(row.periods) ? row.periods : [];
+    let idx = REASON_OPTS.findIndex((o) => o.key === row.reason);
+    if (idx < 0) idx = REASON_OPTS.length - 1;
+    this._setEdPeriods(periods);
+    this.setData({
+      leaveEditShow: true,
+      edLeaveId: id,
+      edName: row.name || '',
+      edMemberId: Number(row.memberId) || 0,
+      edStart: row.startDate || '',
+      edEnd: row.endDate || '',
+      edMaxDate: this.data.leaveMaxDate || '',
+      edReasonIndex: idx,
+      edReasonText: REASON_OPTS[idx].text,
+      edReasonIsOther: REASON_OPTS[idx].key === 'OTHER',
+      edReasonNote: REASON_OPTS[idx].key === 'OTHER' ? (row.reasonNote || '') : '',
+      edBusy: false
+    });
+  },
+
+  onHistEditClose() { this.setData({ leaveEditShow: false }); },
+
+  onEdDate(e) {
+    const kind = e.currentTarget.dataset.kind;
+    this.setData(kind === 'start' ? { edStart: e.detail.value } : { edEnd: e.detail.value });
+  },
+
+  onEdPeriodTap(e) {
+    const k = e.currentTarget.dataset.k;
+    if (k === 'all') { this._setEdPeriods([]); return; }
+    if (['am', 'pm', 'eve'].indexOf(k) < 0) return;
+    const next = this.data.edPeriods.indexOf(k) >= 0
+      ? this.data.edPeriods.filter((x) => x !== k)
+      : this.data.edPeriods.concat([k]);
+    this._setEdPeriods(next);
+  },
+
+  onEdReasonChange(e) {
+    const idx = Number(e.detail.value);
+    const opt = REASON_OPTS[idx];
+    if (!opt) return;
+    const isOther = opt.key === 'OTHER';
+    this.setData({
+      edReasonIndex: idx,
+      edReasonText: opt.text,
+      edReasonIsOther: isOther,
+      edReasonNote: isOther ? this.data.edReasonNote : ''
+    });
+  },
+
+  onEdReasonNoteInput(e) {
+    this.setData({ edReasonNote: String((e.detail && e.detail.value) || '').slice(0, 30) });
+  },
+
+  /** 保存编辑：前端校验 → api.leaveHistEdit → 关弹层 + 重拉历史（重算分组/筛选） */
+  onEdSave() {
+    if (this.data.edBusy) return;
+    const d = this.data;
+    if (!d.edStart || !d.edEnd) { util.toast('请选择日期'); return; }
+    if (d.edEnd < d.edStart) { util.toast('结束日期不能早于开始日期'); return; }
+    const reason = REASON_OPTS[d.edReasonIndex] ? REASON_OPTS[d.edReasonIndex].key : 'OTHER';
+    if (reason === 'OTHER' && !String(d.edReasonNote || '').trim()) { util.toast('选「其他」请填写事由说明'); return; }
+    this.setData({ edBusy: true });
+    api.leaveHistEdit({
+      leaveId: d.edLeaveId,
+      startDate: d.edStart,
+      endDate: d.edEnd,
+      periods: d.edPeriods,
+      reason,
+      reasonNote: reason === 'OTHER' ? d.edReasonNote : ''
+    }, { loading: '保存中' })
+      .then(() => {
+        this.setData({ edBusy: false, leaveEditShow: false });
+        util.toast('已保存');
+        this._loadLeaveHistory(false);
+      })
+      .catch((err) => {
+        this.setData({ edBusy: false });
+        util.toast((err && err.errMsg) || '保存失败，请重试');
       });
   },
 

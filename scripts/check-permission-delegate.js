@@ -149,9 +149,10 @@ else bad('越界分组被静默丢弃（用户会以为导入成功）');
  * ④ 前端入口按能力位显隐（不是 isSuper）
  * ============================================================ */
 console.log('\n── ④ 前端入口按能力位显隐');
-/* 2026-11-17：容器放宽到 `canSchedule || canSpeech || pastDays.length` ——
-   学习委员没有值日权，只看 canSchedule 会把「课前演讲」整排按钮吃掉。 */
-has(DUTY_W, /wx:if="\{\{canSchedule(?: \|\| canSpeech)?(?: \|\| pastDays\.length)?\}\}" class="dt-admin /, '值日页排班操作区按 canSchedule / canSpeech 显示');
+/* 2026-12-02 用户要求②：按钮行里的「撤回发布」已收进「我的 → 更多」，腾出的格位放「只看我的」。
+   普通成员没有排班权却最需要这个开关 ⇒ 容器条件进一步放宽到 !isCounselor（辅导员不值日不演讲，整行不渲染）。
+   每个排班动作按钮仍各自带能力位，下面的逐按钮校验继续守着越权。 */
+has(DUTY_W, /wx:if="\{\{!isCounselor\}\}" class="dt-admin /, '值日页排班操作区对全体非辅导员可见（普通成员可见「只看我的」）');
 has(DUTY_W, /btn-text="\{\{canSchedule \? '去发布' : ''\}\}"/, '未发布提示的「去发布」按 canSchedule');
 /**
  * ⚠️ 口径更新（2026-10-14）：原先硬数 `wx:if="{{canSchedule}}"` 出现 **6** 次。
@@ -188,8 +189,10 @@ eq(count(DUTY_W, /wx:if="\{\{canSpeech\}\}" class="dt-admin-btn/g), 2,
  * ④c（2026-11-17）：值日与演讲分开校验 —— 值日必须 canSchedule，演讲必须 canSpeech；
  *     两边串了就是越权（给学习委员值日权 / 或学习委员反而排不了演讲）。
  */
+/* 2026-12-02：「撤回发布」已从值日页移除（收进「我的 → 更多」），故 onUnpublish / onSpUnpublish
+   不再在本页按钮行出现，逐按钮校验相应去掉这两项；js 处理函数保留供「更多」页调用。 */
 [['onClear', 'canSchedule'], ['onAiOpen', 'canSchedule'],
- ['onUnpublish', 'canSchedule'], ['onPublish', 'canSchedule']].forEach(([h, perm]) => {
+ ['onPublish', 'canSchedule']].forEach(([h, perm]) => {
   const tag = new RegExp('<view[^>]*bindtap="' + h + '"[^>]*>').exec(DUTY_W);
   const pass = !!tag && new RegExp('wx:if="\\{\\{[^"]*' + perm + '[^"]*\\}\\}"').test(tag[0]);
   if (pass) ok('值日动作按钮 ' + h + ' 自身受 ' + perm + ' 保护');
@@ -199,7 +202,7 @@ eq(count(DUTY_W, /wx:if="\{\{canSpeech\}\}" class="dt-admin-btn/g), 2,
    onSpGenerate/onSpAiOpen 收进「一键生成」弹层内部（已在弹层里，不再单独按 canSpeech），
    顶部只留单个 onSpGenOpen 入口受 canSpeech 保护。 */
 [['onSpClear', 'canSpeech'], ['onSpGenOpen', 'canSpeech'],
- ['onSpUnpublish', 'canSpeech'], ['onSpPublish', 'canSpeech']].forEach(([h, perm]) => {
+ ['onSpPublish', 'canSpeech']].forEach(([h, perm]) => {
   const tag = new RegExp('<view[^>]*bindtap="' + h + '"[^>]*>').exec(DUTY_W);
   const pass = !!tag && new RegExp('wx:if="\\{\\{[^"]*' + perm + '[^"]*\\}\\}"').test(tag[0]);
   if (pass) ok('演讲动作按钮 ' + h + ' 自身受 ' + perm + ' 保护（学习委员可排、值日不动）');

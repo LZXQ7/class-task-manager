@@ -352,8 +352,13 @@ function requireLeaveView(ctx) {
  * 生活委员（role=ADMIN）有登记权但**没有审批权**；普通成员自申请的请假
  * 只由班长 / 副班长 / 超管拍板。班级隔离由各 handler 的 classIdOf/resolveClassId 保证。
  */
+/** 后台单独授予的请假审批权（member.approve_perm=1，2026-12-02） */
+function hasApprovePerm(member) {
+  return !!member && Number(member.approve_perm) === 1;
+}
+
 function isLeaveApprover(member) {
-  return !!member && (isSuper(member) || isMonitor(member) || isViceMonitor(member));
+  return !!member && (isSuper(member) || isMonitor(member) || isViceMonitor(member) || hasApprovePerm(member));
 }
 
 /**
@@ -410,4 +415,4 @@ async function resolveClassId(pool, ctx, payload) {
   return own;
 }
 
-module.exports = { getContext, requireBind, requireAdmin, isAdmin, isSuper, requireSuper, classIdOf, isCounselor, staffClassIds, resolveClassId, isDemoMember, demoClassIds, ADMIN_ROLES, isDutyAdmin, isMonitor, isViceMonitor, requireTimetablePublish, requireScheduleAuth, requireRosterEdit, requirePositionGrant, isGrantedPosition, POSITION_DUTY_ADMIN, POSITION_MONITOR, POSITION_VICE_MONITOR, isCommittee, requireCommittee, hasShiftPerm, canShift, requireShiftAuth, requireLeaveRegister, requireLeaveView, isLeaveApprover, POSITION_STUDY, isStudyAdmin, hasSpeechPerm, canSpeech, requireSpeechAuth };
+module.exports = { getContext, requireBind, requireAdmin, isAdmin, isSuper, requireSuper, classIdOf, isCounselor, staffClassIds, resolveClassId, isDemoMember, demoClassIds, ADMIN_ROLES, isDutyAdmin, isMonitor, isViceMonitor, requireTimetablePublish, requireScheduleAuth, requireRosterEdit, requirePositionGrant, isGrantedPosition, POSITION_DUTY_ADMIN, POSITION_MONITOR, POSITION_VICE_MONITOR, isCommittee, requireCommittee, hasShiftPerm, canShift, requireShiftAuth, requireLeaveRegister, requireLeaveView, hasApprovePerm, isLeaveApprover, POSITION_STUDY, isStudyAdmin, hasSpeechPerm, canSpeech, requireSpeechAuth };

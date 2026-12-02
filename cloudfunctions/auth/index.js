@@ -276,12 +276,17 @@ const routes = {
           canGrantPosition: !!guard.isSuper(m),
           canLeave: !!(guard.isSuper(m) || guard.isCommittee(m)),
           /*
-           * canApprove   请假审批（2026-11-02 需求②）：超管 / 本班班长兼团支书 / 本班副班长。
+           * canApprove   请假审批（2026-11-02 需求②）：超管 / 本班班长兼团支书 / 本班副班长，
+           *               外加「后台单独授予」（member.approve_perm=1，2026-12-02）。
            *               与请假登记 canLeave 的区别：班委（含生活委员 role=ADMIN）有登记权，
-           *               但**审批权只给班长 / 副班长 / 超管**——生活委员不能批请假。
-           *               入口可见性依据；真正拦截在 adjust.leaveApprove 的 guard.isLeaveApprover。
+           *               但**审批权默认只给班长 / 副班长 / 超管**——生活委员不能批请假；
+           *               若要给其他人，走后台成员编辑「单独授予权限（可审批请假）」勾选。
+           *               入口可见性依据；真正拦截在 adjust.leaveApprove 的 guard.isLeaveApprover
+           *               （已并入 hasApprovePerm，两端同口径）。
+           *               ⚠️ 前端只读本字段、不从职位字面量推导 ⇒ 后台改完权限，
+           *               对方重新进入小程序即生效，无需发版/审核。
            */
-          canApprove: !!(guard.isSuper(m) || guard.isMonitor(m) || guard.isViceMonitor(m)),
+          canApprove: !!(guard.isSuper(m) || guard.isMonitor(m) || guard.isViceMonitor(m) || guard.hasApprovePerm(m)),
           /*
            * feeRights（2026-11-08）：班费 4 个能力位由后端统一下发，前端 util.feeRights
            * **优先直接采用**，不再自己比对 position 字面量。

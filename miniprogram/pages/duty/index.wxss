@@ -858,6 +858,13 @@
   box-shadow: inset 0 1rpx 0 var(--tab-ind-edge, rgba(255, 255, 255, .6));
 }
 
+/* 本人聚焦（2026-12-02 方案一）：两视图共用的「只看我的」胶囊。
+   高亮态全部走主题令牌，深浅色各自解析；不挂 st-item，不参与入场档位。 */
+/* 只看我的（2026-12-02 用户要求②）：从独立一行收进 .dt-admin 按钮行（原「撤回发布」格位）。
+   复用 .dt-admin-btn 的玻璃底/亮边/模糊，只在这里改文字色与开启态；非辅导员都可见。 */
+.dt-mine-btn { font-size: 24rpx; }
+.dt-mine-btn.on { color: var(--brand); font-weight: 600; border-color: var(--brand); }
+
 /* 值日 ↔ 课前演讲 切换：淡入 + 轻微上浮（仅切换时播，首屏不播）。
    .vp-anim 由 onViewMode 与 viewMode 同一次 setData 下发，wx:if 换新节点即播一次。
    ⚠️ 只动 transform / opacity（合成层）；位移 16rpx 与 st-item 入场同量级、但不叠加首屏。 */
@@ -897,6 +904,15 @@
    于是 2 字 / 3 字名胶囊总宽一致；.sp-no absolute right:16rpx ⇒ 每颗胶囊的学号都在同一位置。
    ⚠️ position:relative 是 .sp-no 绝对定位的基准，不能删。 */
 .sp-person { position: relative; display: flex; align-items: center; padding: 8rpx 58rpx 8rpx 16rpx; border-radius: 999rpx; background: var(--fill-soft); }
+/* 本人高亮环（2026-12-02）：独立子节点，.sp-person 原类名与 press 属性一律不动。
+   内描边走品牌令牌，深浅色自动换色；透明底只盖边缘，不遮姓名/学号。 */
+.sp-mine-ring {
+  position: absolute;
+  left: 0; right: 0; top: 0; bottom: 0;
+  border-radius: 999rpx;
+  box-shadow: inset 0 0 0 2rpx var(--brand);
+  pointer-events: none;
+}
 /* 姓名分散对齐（1.0.8.58）：定宽 = 26rpx × 3 字，逐字当 flex item，
    space-between 把 2 字名的两个字推到两端，与 3 字名左右都齐。
    ⚠️ 改字号必须同步改这个宽度（约等于 字号 × 3） */

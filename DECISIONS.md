@@ -214,10 +214,27 @@
 - **确认结果**：方案范围与三处呈现口径已由用户 2026-12-01 卡片拍板（方案3），无新增产品方向分歧，本轮按规则派单执行机械落地；**不部署云函数、不上传开发版/体验版、不送审、不改线上数据**——部署与真机验收由本人在回执中另行拍板。真机效果由本人设体验版确认，门禁只保证逻辑契约与草稿隔离，不判定视觉。
 ---
 
+## 2026-12-02 · 值日/演讲本人聚焦 + 我的页换班申请入口闭环
+
+- **需求原话**：用户拍板「方案一和方案二。方案一不要一键群发文案。」——方案一 = 值日与课前演讲的「本人聚焦」（仅本人高亮 + 只看我的，明确裁掉「复制排班 / 一键群发文案」且本期不实装方案 3）；方案二 = 我的页换班申请入口闭环（修复生活委员看不到「换班待确认」、普通成员提交后无追踪/撤销入口的断链）。本轮为纯前端改动，不部署云函数、不上传开发版/体验版、不改线上数据。
+- **我理解的口径**：跨领域对标后取最优解——①「只看我的」借鉴 Todoist/Things 的「Assigned to me」与日历类 App「只看我的日程」：一个视图级轻量开关就地重筛当前列表，不另开页面、不保存为持久模式（避免切号后残留）；演讲本人高亮借鉴值日页既有 `.dt-row.mine` 的 `brand-light` 令牌底色，只在姓名胶囊加一层内描边环，深浅色共用令牌，不动 `speechNameCells` / `speechSlotGroups` 既有门禁锚点（isMine 在加载后单独派生，不塞进分组函数的入参）。②换班入口借鉴钉钉/企微审批中心「待我审批 / 我发起的」双视角收敛：复用现有 st-3 卡片与现有 appShow 弹层，按 canSchedule 互斥展示「换班待确认」或「我的换班申请」，不新增页面/请求/云函数。二三阶推演：①筛选一律走展示层 `wx:if`，底层 `days`/`activeDays`/`speechDays` 不动，「已结束」弹层与切周/切班/切视图继续用原数据，避免陈旧视图；②isMine 在 `loadSpeech()` 里按 `memberId === profile.id` 现算，身份重校变更时补一次 `loadSpeech()`，防止模拟切号后还高亮旧身份；③外层卡片同时放宽到 `canSchedule` 与普通成员（非辅导员），但辅导员无管理行时整卡不渲染，避免空卡；④弹层内「我的申请」标题与空态改按 `apps` 判定，普通成员不再看到无标题的裸列表；⑤不加 page-meta 新标志、不动 st-1~st-5 连续档位、不新增剪贴板/群发按钮，长期维护成本近零；⑥新增两条专项门禁并跑全量对比红基线，零新增红。
+- **触发文件**：`miniprogram/pages/duty/index.js`、`miniprogram/pages/duty/index.wxml`、`miniprogram/pages/duty/index.wxss`、`miniprogram/pages/mine/index.wxml`。
+- **确认结果**：用户已以「方案一和方案二。方案一不要一键群发文案。」明确拍板范围与裁剪项，无新增产品方向分歧；本轮按规则派单机械落地，不再发 ask；真机效果由本人设体验版验收，门禁只保证逻辑契约与结构不判定视觉。
+
+---
+
 ## 2026-12-01 · 1.0.9.12 两条已验证修复线合并发车
 
 - **需求原话**：用户已在飞书 card 128 拍板选项 0：「等请假优化做完一起并入，更新请假后台服务并备份上传开发版」——授权范围为合入 main、升版 1.0.9.12、全量门禁、本地备份与双仓同步、部署 `cloudfunctions/adjust`、无头上传开发版；**不含线上提审与正式发版**。
 - **我理解的口径**：这是**已验证修复线的单人一次交付**，不是新需求、不改任何呈现规则——①前置硬闸：必须先确认 312-1 产出的 `autoloop/feat-20261201-0849` 已提交、工作区干净且自身全量门禁零新增红，未过则停止，不合并半成品；②两条线按**发布列车式单一基线**合流：通知页三处纯逻辑修复（`autoloop/bug-20261201-0841`）与请假预览/冲突预警（`autoloop/feat-20261201-0849`）一起进同一开发版，用户只需设一次体验版即可覆盖全部验收点；保留各自源分支，任一回归可单线摘除。跨领域对标：消费级 App 走「切发布分支→只挑已验证修复→冻结→全量回归→单一包交付」；效率工具与协作产品（Linear/Notion）走「主干合并 + 远程开关」，但微信小程序无远程配置能力、开关会留永久代码分支，长期维护成本更高；包管理器以「版本号即契约」，只在全量绿后 bump。对个人主体微信小程序，最优解 = **发布列车 + 语义化版本契约**，零新表、零新云函数（仅更新既有 `adjust`）、零远程开关。二三阶推演：① 两线改动文件不重叠（通知 js/门禁 vs 请假页面/api/adjust/门禁），但仍以合并后全量门禁为准，不凭局部绿；② 前端开发版与后端 `adjust` 必须同批生效，否则请假新功能缺后端接口，故部署前先回下载线上包比对、防覆盖热修，部署后核验 DB_* 与 VPC 保留；③ 一次上传覆盖两条线，任一回归会阻塞整批，源分支保留使单线回退可行；④ 版本号需同时对齐 `APP_VERSION`、CHANGELOG、更新说明、tag 与上传备注，错位会让「关于」页与后台备注对不上（M6）；⑤ 双仓同步必须先脱敏再推公开仓，新增门禁脚本不含 PII；⑥ 门禁数量随新脚本上升，须与 `.workbuddy/closeout-red-baseline.txt` 对比确认零新增红。
 - **触发文件**：`miniprogram/utils/config.js`（APP_VERSION）、`CHANGELOG.md`、`outputs/v1.0.9.12-更新说明.md`、`HANDOFF.md`、`DECISIONS.md`（本条）；合流源码 `miniprogram/pages/notice/index.js`、`miniprogram/pages/leave/index.{js,wxml,wxss,json}`、`miniprogram/utils/api.js`、`cloudfunctions/adjust/index.js`；门禁 `scripts/check-notice-center.js`、`scripts/check-notice-motion.js`、`scripts/check-leave-jiatiao-image.js`、`scripts/check-leave-conflict-preview.js`。
 - **确认结果**：card 128 已拍板，定过的事不再问，本轮不再发 ask；312-1 的呈现口径由当日上方条目覆盖，bug 线为纯逻辑修复（无导航 API、无 wxml/wxss 改动）无需新增呈现记录。部署、上传、双仓同步按该授权执行；线上提审/发版、改线上数据均不在授权内，不做。
+---
+
+## 2026-12-02 · 历史请假可编辑 + 值日页「只看我的」收进按钮行
+
+- **需求原话**：「1、有请假权限的人，在历史页面点击对应的人可以设置时间、日期、假条类型（公假、病假等）等。2、值日页『只看我的』按钮单独一行很奇怪。撤回发布在我的-更多-值日排班／演讲排班中有了，所以在值日页的两个页面中不需要撤回发布，将『只看我的』放在现在撤回发布中。完成后和上一次的三项修复一起上传。」
+- **我理解的口径**：①**历史请假编辑**：落点经 AskUserQuestion 拍板 = 成员页「请假登记」弹层的「历史」tab（班委代登记场景），不是请假页；权限 = canLeave（班委/超管，辅导员只读，与登记/撤销同口径）。点未撤销记录进编辑弹层，改日期区间 / 时段（多选）/ 事由（公假/病假/事假/其他）；**status 不可改**（撤销不能靠编辑绕过），CANCELLED 记录不可编辑。后端新增 `adjust.leaveHistEdit`：班级隔离 + 只改 APPROVED + 事由白名单（OTHER 必填说明）+ 日期变化时先恢复旧区间被本条覆盖的 LEAVE（排除仍被另一条生效假覆盖者）再按新区间重标，避免脏标记。编辑字段用 `ed*` 前缀与今日登记表单完全隔离；日期/时段/事由控件复用今日表单同款结构。②**按钮合并**：「只看我的」原在未合流分支 `dfef0c1` 上（用户体验版来自该分支，当前 main 没有），经拍板「整支并入主线再改」——以补丁方式把该分支 7 文件（本人聚焦 + 我的页换班入口 + 2 门禁）应用进工作区，不动 git 历史；再把值日页两个视图的「撤回发布」按钮删除（入口已在「我的 → 更多 → 值日排班/演讲排班」），腾出的格位放「只看我的」。关键约束：普通成员没有 canSchedule/canSpeech 却最需要这个开关，故按钮行容器条件从 `canSchedule||canSpeech||pastDays.length` 放宽为 `!isCounselor`（辅导员整行不渲染），每个排班动作按钮仍各自带能力位防越权。跨领域对标：Todoist「Assigned to me」就地筛选、钉钉/企微审批中心「待我审批/我发起的」双视角收敛；对个人主体小程序最优解 = 零新表/零新云函数，编辑落在既有 adjust 一函数、按钮合并纯前端。二三阶推演：①日期变化重算值日必须「先恢复再重标」，否则旧区间留 LEAVE 脏标记；②恢复时要排除仍被另一条生效假覆盖的日期，否则撤一条会抹掉另一条的效力；③编辑改 status 会被用来绕过撤销语义，后端只 UPDATE 日期/时段/事由；④2026-12-01 起历史假条图片 7 天归档，编辑不改 image 列；⑤按钮行放宽容器后若不给每个按钮挂能力位，普通成员会看到可点的清空/发布——逐按钮校验继续守住；⑥两处 wxml/wxss 改动触发 check-decisions 覆盖门禁，须写本条口径；⑦新 action 必须进 17 份 review-demo 写名单，否则演示班写会穿透。
+- **触发文件**：`cloudfunctions/adjust/index.js`（leaveHistEdit action + leaveHistory 下发 reason/reason_note）、`cloudfunctions/*/common/review-demo.js` 17 副本（写名单）、`miniprogram/utils/api.js`（leaveHistEdit 注册）、`miniprogram/pages/roster/index.js`（ed* 字段 + 编辑方法群）、`miniprogram/pages/roster/index.wxml`（历史行编辑入口 + 编辑 bottom-sheet + 滚动锁）、`miniprogram/pages/roster/index.wxss`（.lv-edit + .f-actions）、`miniprogram/pages/duty/index.wxml`（删两处撤回发布 + 只看我的进按钮行 + 容器放宽）、`miniprogram/pages/duty/index.wxss`（.dt-mine-btn 替换 .dt-mine-pill）、`scripts/check-leave-hist-edit.js`（新建）、`scripts/check-duty-mine-focus.js`、`scripts/check-permission-delegate.js`、`scripts/check-speech-perms.js`、`scripts/check-duty-ended.js`（判据同步）、`DECISIONS.md`（本条）。
+- **确认结果**：两项方向经 AskUserQuestion 拍板——历史页面 = 成员页请假登记「历史」tab；只看我的 = 整支并入主线再改。用户已明确「和上一次三项修复一起上传」，即本轮含前端上传（bump 版本 + 无头上传开发版）；后端 adjust 新 action 需部署方能生效。真机效果由本人设体验版验收，门禁只保证逻辑契约与权限隔离，不判定视觉。
 ---
