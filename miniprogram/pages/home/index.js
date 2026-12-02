@@ -205,6 +205,8 @@ Page({
     /** 弹层内请假类型筛选（2026-12-02）：ALL | PUBLIC | SICK | PERSONAL | OTHER */
     leaveHomeType: 'ALL',
     leaveHomeTypeFilters: LEAVE_TYPE_FILTERS,
+    /** v1.0.9.20：用户拖小横条锁定的弹层高度（px，0=自适应）—— 从本地缓存读回 */
+    leaveHomeSheetH: 0,
     leaveHomeCanCancel: false,
     leaveHomeBusy: false,
     /** fileID → 临时链接（1.0.6 需求③：行尾缩略图用；与 roster 页同一套批量换链，不逐个请求） */
@@ -220,6 +222,13 @@ Page({
     theme.mount(this);
     this.setData({ statusBarHeight: app.globalData.statusBarHeight || 20 });
     this.setData({ demo: !!(app.globalData && app.globalData.demo) });
+    // v1.0.9.20：读回用户拖定的「本班请假」弹层高度（坏值 / 非数字一律当 0 = 自适应）
+    try {
+      const savedH = Number(wx.getStorageSync('leaveHomeSheetH'));
+      if (savedH > 0) this.setData({ leaveHomeSheetH: savedH });
+    } catch (err) {
+      console.error('读取请假弹层高度失败', err);
+    }
     this._renderDate();
   },
 
@@ -680,6 +689,18 @@ Page({
     const key = String(e.currentTarget.dataset.key || 'ALL');
     if (!LEAVE_TYPE_FILTERS.some((x) => x.key === key) || key === this.data.leaveHomeType) return;
     this.setData({ leaveHomeType: key }, () => this._applyLeaveHomeType());
+  },
+
+  /** 小横条拖高落定：本页记住并落本地，关掉重开沿用；锁定后筛选不再改面板高度 */
+  onLeaveHomeResize(e) {
+    const h = Number(e && e.detail && e.detail.height);
+    if (!(h > 0)) return;
+    this.setData({ leaveHomeSheetH: h });
+    try {
+      wx.setStorageSync('leaveHomeSheetH', h);
+    } catch (err) {
+      console.error('保存请假弹层高度失败', err);
+    }
   },
 
   /**

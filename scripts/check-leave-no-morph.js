@@ -78,7 +78,9 @@ function probes(files, gatesExist) {
     // ⑦ 请假弹层就是默认贴底抽屉（无 variant=float），绑定不变。
     //    2026-12-02：新增 id + resizeAnim 做筛选高度过渡；判据跟着现行 tag 走，
     //    但仍旧禁止 variant=float / origin-rect / face slot（下方 no* 判据另守）。
-    sheetDrawer: /<bottom-sheet id="leaveHomeSheet" show="\{\{leaveHomeShow\}\}" title="\{\{leaveHomeViewTitle\}\}" resizeAnim="\{\{true\}\}" bind:close="onLeaveHomeClose">/.test(hw)
+    //    2026-12-02 v1.0.9.20：tag 新增 resizeHandle / initialHeight / bind:resize，
+    //    判据只钉「贴底抽屉 + id + resizeAnim + close」这一不变量，不再逐字抄整行。
+    sheetDrawer: /<bottom-sheet id="leaveHomeSheet" show="\{\{leaveHomeShow\}\}"[^>]*resizeAnim="\{\{true\}\}"[^>]*bind:close="onLeaveHomeClose">/.test(hw)
       && !/variant="float"/.test(hw),
     // ⑧ 打开 / 关闭都是一步 setData，不再量矩形
     simpleOpen: /_openLeaveSheet\(patch\)\s*\{[\s\S]{0,220}?leaveHomeShow:\s*true/.test(hj)
@@ -121,7 +123,7 @@ Object.keys(P).forEach((k) => { P[k] ? ok(LABEL[k]) : fail(LABEL[k]); });
 
 /* ---------------- ② 变异自证（改坏一处，对应判据必须翻红） ---------------- */
 console.log('\n── ② 变异自证（内存改坏，不改磁盘）');
-const SHEET_LINE = '  <bottom-sheet id="leaveHomeSheet" show="{{leaveHomeShow}}" title="{{leaveHomeViewTitle}}" resizeAnim="{{true}}" bind:close="onLeaveHomeClose">';
+const SHEET_LINE = '  <bottom-sheet id="leaveHomeSheet" show="{{leaveHomeShow}}" title="{{leaveHomeViewTitle}}" resizeAnim="{{true}}" resizeHandle="{{true}}" initialHeight="{{leaveHomeSheetH}}" bind:resize="onLeaveHomeResize" bind:close="onLeaveHomeClose">';
 const MUTATIONS = [
   { name: '把 origin-rect 接回请假弹层', file: 'hw', probe: 'noOriginProp',
     from: SHEET_LINE, to: SHEET_LINE.replace(' bind:close', ' origin-rect="{{leaveHomeOriginRect}}" bind:close') },

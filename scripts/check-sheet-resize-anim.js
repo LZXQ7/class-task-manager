@@ -93,7 +93,7 @@ console.log('── ① 属性与常量：resizeAnim 默认关（别把全站弹
 chk(/resizeAnim:\s*\{\s*type:\s*Boolean,\s*value:\s*false\s*\}/.test(js),
   'resizeAnim 是 Boolean 属性且**默认 false**（默认关 ⇒ 其他弹层零影响）');
 chk(/OPEN_SETTLE_MS\s*=\s*260/.test(js), '开场静默期 OPEN_SETTLE_MS = 260ms（> 入场 transform 的 240ms）');
-chk(/RESIZE_ANIM_MS\s*=\s*220/.test(js), '高度过渡时长 220ms');
+chk(/RESIZE_ANIM_MS\s*=\s*260/.test(js), '高度过渡时长 260ms（v1.0.9.20 起给回弹留回落时间）');
 chk(/RESIZE_MIN_DIFF\s*=\s*8/.test(js), '最小区差 RESIZE_MIN_DIFF = 8px');
 chk(/TRANSITION_ARM_MS\s*=\s*16/.test(js),
   '⚠️ 挂过渡类 → 改值之间的等待 TRANSITION_ARM_MS = 16ms（同一批 setData 会被合并 ⇒ 无动画）');
@@ -118,6 +118,10 @@ chk(/transform/.test(aBody),
   '⚠️ .animating 里**必须带 transform**（transition 简写会整条覆盖，不带 ⇒ 位移过渡被抹掉）');
 chk(!/transition:\s*all/.test(aBody),
   '⚠️ .animating 不写 transition: all（会把 opacity 等一起过渡，出现拖影）');
+// v1.0.9.20：轻微触底回弹（y1>1 的 overshoot 曲线）——判据钉数值，不靠「看着像」。
+chk(/min-height 260ms cubic-bezier\(\.22, 1\.1, \.36, 1\)/.test(aBody)
+  && /max-height 260ms cubic-bezier\(\.22, 1\.1, \.36, 1\)/.test(aBody),
+  '⚠️ 高度过渡用轻微过冲曲线 cubic-bezier(.22,1.1,.36,1)（触底回弹，y1>1）');
 // min/max 的时长与曲线必须一致，否则夹紧区不是一个整体在动（先撞一头再被另一头拽回）
 const minT = /min-height\s+(\d+ms)([^,;]*)/.exec(aBody);
 const maxT = /max-height\s+(\d+ms)([^,;]*)/.exec(aBody);
@@ -789,25 +793,29 @@ console.log('── ⑥ wxss / 调用点自证');
   // ⚠️ wxss 里 transition 列表是**单行**（check-wxss 不接受跨行以 `,` 结尾），
   //    所以这里按单行片段替换；替换后必须先确认 `badWxss !== wxss` ——
   //    否则 replace 静默不生效，自证就变成「假通过」（判据恒真 ⇒ 看着绿其实没验）。
-  const badWxss = wxss.replace(', max-height 220ms cubic-bezier(.22, .61, .36, 1);', ';');
+  const badWxss = wxss.replace(', max-height 260ms cubic-bezier(.22, 1.1, .36, 1);', ';');
   chk(badWxss !== wxss && !/max-height/.test(seg(badWxss)),
     '自证：拿掉 .animating 的 max-height 过渡后「成对」判据能判死');
   // 把 height 塞回去（第一版的错法）⇒ 必须被判死
-  const badH = wxss.replace('min-height 220ms', 'height 220ms');
+  const badH = wxss.replace('min-height 260ms', 'height 260ms');
   chk(/(^|[^-])height:\s*\d/.test(seg(badH)) || !/min-height/.test(seg(badH)),
     '自证：把 min-height 换成 height（第一版的错法）后判据能判死');
   // 拿掉 transform ⇒ 必须判死（transition 简写会整条覆盖）
   // ⚠️ 锚点必须**唯一**：2026-11-14 bottom-sheet 新增了 variant='float' 的悬浮卡片规则，
   //    它也含 `transition: transform .24s cubic-bezier(...)` ⇒ 用只匹配 .animating 的整串。
-  const badT = wxss.replace('transition: transform .24s cubic-bezier(.22, .61, .36, 1), min-height 220ms', 'transition: min-height 220ms');
+  const badT = wxss.replace('transition: transform .24s cubic-bezier(.22, .61, .36, 1), min-height 260ms', 'transition: min-height 260ms');
   chk(badT !== wxss && !/transform/.test(seg(badT)),
     '自证：拿掉 .animating 里的 transform 后判据能判死');
   // min/max 时长不一致 ⇒ 必须判死
-  const badD = wxss.replace('max-height 220ms cubic-bezier(.22, .61, .36, 1)', 'max-height 400ms ease');
+  const badD = wxss.replace('max-height 260ms cubic-bezier(.22, 1.1, .36, 1)', 'max-height 400ms ease');
   const dSeg = seg(badD);
   const dMin = /min-height\s+(\d+ms)([^,;]*)/.exec(dSeg);
   const dMax = /max-height\s+(\d+ms)([^,;]*)/.exec(dSeg);
   chk(!dMin || !dMax || dMin[1] !== dMax[1], '自证：min/max 时长不一致后判据能判死');
+  // 回弹曲线退回无过冲（y1 ≤ 1）⇒ 「触底回弹」判据必须翻红
+  const flat = wxss.split('cubic-bezier(.22, 1.1, .36, 1)').join('cubic-bezier(.22, .61, .36, 1)');
+  chk(flat !== wxss && !/min-height 260ms cubic-bezier\(\.22, 1\.1, \.36, 1\)/.test(seg(flat)),
+    '自证：把回弹曲线改回无过冲后「触底回弹」判据能判死');
   // 拿掉调用点的 resizeAnim ⇒ 数量判据必须翻红
   const badRoster = roster.replace(/ resizeAnim="\{\{true\}\}"/g, '');
   const cnt = (badRoster.match(/<bottom-sheet[^>]*>/g) || []).filter((s) => /resizeAnim/.test(s)).length;

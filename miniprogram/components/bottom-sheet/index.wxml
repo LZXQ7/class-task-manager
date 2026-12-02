@@ -21,7 +21,16 @@
       bindtouchend="onHeadEnd"
       bindtouchcancel="onHeadEnd"
     >
-      <view wx:if="{{showGrab}}" class="sheet-grab"></view>
+      <!-- v1.0.9.20：可拖高弹层的小横条单独接手势并 catch 住，
+           不冒泡到外层 .sheet-drag（否则一拖既改高度又触发关闭/半开）。
+           普通弹层仍走下面那条 wx:elif，一行不多、零影响。 -->
+      <view wx:if="{{showGrab && resizeHandle}}" class="sheet-grab sheet-grab-resize"
+        catchtouchstart="onGrabStart"
+        catchtouchmove="onGrabMove"
+        catchtouchend="onGrabEnd"
+        catchtouchcancel="onGrabEnd"
+      ></view>
+      <view wx:elif="{{showGrab}}" class="sheet-grab"></view>
       <view class="sheet-head">
         <text wx:if="{{title}}" class="sheet-title">{{title}}</text>
         <view wx:else class="sheet-title" />

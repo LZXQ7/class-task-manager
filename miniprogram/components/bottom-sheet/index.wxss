@@ -117,6 +117,9 @@
   align-items: center;
   justify-content: center;
 }
+/* v1.0.9.20：可拖高弹层的小横条 —— 命中区 28rpx → 44rpx（约 22px，
+   横向仍是整条），视觉短横仍由下面的 ::after 画。高度变化已同步 index.js 的 bodyMaxH。 */
+.sheet-grab-resize { height: 44rpx; }
 /* 拖动指示条（grabber）：短横胶囊 */
 .sheet-grab::after {
   content: '';
@@ -140,8 +143,11 @@
       两条各管各的属性、互不覆盖，谁也不抢谁。
    ⚠️ min-height 与 max-height 的时长/曲线**必须写成一样的**：两端同值同曲线，
       夹紧区才是一个整体在动；不一致会出现「先撞上某一头再被另一头拽回去」的抽搐。 */
+/* v1.0.9.20：夹紧值落位带**一点触底回弹** —— y1=1.1 的 overshoot 曲线
+   （Bounce / spring 低阻尼观感），260ms 给回落留出时间；曲线与时长 min/max 必须逐字一致。
+   ⚠️ 曲线只是「轻微过冲」：过大时面板会明显戳穿目标高度再被拽回，反而像抽搐。 */
 .sheet-panel.animating {
-  transition: transform .24s cubic-bezier(.22, .61, .36, 1), min-height 220ms cubic-bezier(.22, .61, .36, 1), max-height 220ms cubic-bezier(.22, .61, .36, 1);
+  transition: transform .24s cubic-bezier(.22, .61, .36, 1), min-height 260ms cubic-bezier(.22, 1.1, .36, 1), max-height 260ms cubic-bezier(.22, 1.1, .36, 1);
 }
 .sheet-head {
   position: relative;
