@@ -254,3 +254,11 @@
 - **触发文件**：`miniprogram/components/duty-sheet/index.js`（canCopy 改 app.canLeave + 注释同步）、`miniprogram/components/duty-sheet/index.wxml`（按钮注释同步）、`scripts/check-duty-copy-detail.js`（判据与变异自证同步）、`DECISIONS.md`（本条）。
 - **确认结果**：用户以单句明确修正口径，无产品方向分歧，按规则直接落地。真机效果由本人设体验版验收；门禁只保证逻辑契约，不判定视觉。
 ---
+
+## 2026-12-02 · 本班请假类型标签与筛选 / 审批待办卡疑问排查
+
+- **需求原话**：「这里面要显示请假类型，公假、病假、事假等，可以做分类；辅导员账号首页点击班级请假也是一样的。」以及「首页的待办卡，有类似请假审批权限的都在主页显示待办卡，我给后台管理页面增加了可给其他成员开通请假审批权限，开通后发现有人请假后，首页并没有待办卡。是不是bug」。
+- **我理解的口径**：①**类型数据源**：后端 `adjust.leaveBoard` 早已在行映射里下发 `reason`（白名单 PUBLIC/SICK/PERSONAL/OTHER，与 `LEAVE_REASONS` 逐字同口径），但不下发 `reason_note` —— 所以 OTHER 胶囊只显示「其他」，不伪造备注。②**分类方案**：按用户拍板走「类型标签 + 筛选」——每行姓名右侧显示类型胶囊（公假/病假/事假/其他，不同语义色），弹层顶部加「全部/公假/病假/事假/其他」筛选；**保留原 A/B 组二级分组与假条入口**，筛选只作用于 `leaveHomeListA/B` 两份展示列表，`leaveHomeRaw` 仍是日期口径全列，课堂情况的应到/实到计算完全不受影响。③**老数据兜底**：空串或白名单外的值一律归 OTHER，避免「筛全部能看见、筛其他反而消失」的漏项。④**双入口同源**：班委「本班请假」与辅导员点班级两条入口都走同一套 `decorateLeaveType` + `leaveHomeRaw`；每次打开弹层重置筛选为 ALL，避免上次选择残留。⑤**待办卡排查结论（不是 bug，不改代码）**：`diagnosing-bugs` 纪律先建可变红回路 `scripts/check-leave-approval-action-card.js`，静态锁住 approve_perm → guard.isLeaveApprover → auth.canApprove → 首页门控 → api.leavePendingList → actLeaveShow，并直接执行源码门控行回放症状（旧缓存 → 无卡；新身份 + 1 待审批 → 有卡），7/7 变异全抓；生产库只读核验：`approve_perm=1` 有 1 人、`PENDING` 请假 **0 条**（63 条代登记 APPROVED / 27 条申请 APPROVED / 1 条驳回 / 1 条撤销），线上 `auth` 包回下载确认含 `guard.hasApprovePerm(m)`。结论：单独授权后对方**重新进入小程序**刷新身份，且存在「成员自申请、状态仍 PENDING」的请假时，待办卡必然出现；当前无卡是队列为空的正确表现。用户拍板保持「0 待办隐藏」设计不变。⑥二三阶推演：其一，筛选若直接改 `leaveHomeRaw` 会污染课堂情况名单 ⇒ 只改展示列表；其二，OTHER 备注后端不下发，强行显示会留空胶囊 ⇒ 只显示类型名；其三，授权后不重进小程序时 profile 缓存旧值，前端不会请求队列 ⇒ 在答复中明确重进条件，不改 onShow 刷新策略。
+- **触发文件**：`miniprogram/pages/home/index.js`（类型常量/纯函数、data 筛选位、行映射、筛选方法、双入口重置、辅导员同源）、`miniprogram/pages/home/index.wxml`（筛选胶囊行、两处类型标签、空态文案）、`miniprogram/pages/home/index.wxss`（`.lv-filters/.lv-filter.on/.lv-reason-*`）、`scripts/check-leave-type-filter.js`（新建，9/9 变异自证）、`scripts/check-leave-approval-action-card.js`（新建排查回路，7/7 变异自证）、`DECISIONS.md`（本条）。
+- **确认结果**：AskUserQuestion 拍板两项——请假类型走「类型标签+筛选」；待办卡保持 0 待办隐藏，本轮只解释授权后的生效条件、不改待办卡逻辑。纯前端改动，云函数与数据库均无需部署；真机效果由本人设体验版验收。
+---

@@ -419,12 +419,21 @@
 .lv { padding: 8rpx 32rpx 40rpx; }
 /* 体验版常驻提示条（2026-11-12）：演示态请假名单弹层 */
 .lv-pin { margin-bottom: 16rpx; padding: 14rpx 20rpx; font-size: 24rpx; line-height: 34rpx; color: #fff; background: #ff9500; border-radius: 12rpx; }
+/* 请假类型筛选（2026-12-02）：胶囊横排可换行，选中态走品牌令牌 */
+.lv-filters { display: flex; flex-wrap: wrap; gap: 12rpx; margin: 4rpx 0 12rpx; }
+.lv-filter { padding: 10rpx 22rpx; font-size: 24rpx; line-height: 32rpx; color: var(--text-2); background: var(--bg-fill); border-radius: 999rpx; }
+.lv-filter.on { color: var(--brand); background: var(--brand-light); font-weight: 600; }
 .lv-grp { margin-top: 16rpx; }
 .lv-grp-t { display: block; margin-bottom: 8rpx; font-size: 26rpx; font-weight: 600; color: var(--text-1); }
 .lv-row { display: flex; align-items: center; padding: 16rpx 0; border-top: 2rpx solid var(--bg-fill); }
 .lv-row:first-of-type { border-top: none; }
 .lv-info { flex: 1; min-width: 0; margin-left: 16rpx; display: flex; flex-direction: column; }
 .lv-name { font-size: 28rpx; color: var(--text-1); }
+/* 类型胶囊：与姓名同一行；公假/病假/事假用不同语义色，其他/老记录走中性色 */
+.lv-reason { display: inline-block; margin-left: 12rpx; padding: 2rpx 10rpx; font-size: 20rpx; line-height: 30rpx; vertical-align: middle; color: var(--text-2); background: var(--bg-fill); border-radius: 8rpx; }
+.lv-reason-PUBLIC { color: var(--success); background: var(--success-bg); }
+.lv-reason-SICK { color: var(--warning); background: var(--warning-bg); }
+.lv-reason-PERSONAL { color: var(--brand); background: var(--brand-light); }
 /* 「已过时段」角标（2026-10-09 需求①）：卡片大数字已改成**实时口径**，
  * 但弹层名单仍是日期口径（含已过时段）—— 不标出来的话，用户会看到
  * 「卡片说 0 人请假、名单里却有人」，以为两个数字打架。

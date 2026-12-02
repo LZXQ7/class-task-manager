@@ -384,12 +384,16 @@
   <bottom-sheet show="{{leaveHomeShow}}" title="{{leaveHomeViewTitle}}" bind:close="onLeaveHomeClose">
     <view class="lv">
       <view wx:if="{{demo}}" class="lv-pin">体验版常驻 · 展示演示班全部请假（含过期/未来）</view>
+      <!-- 请假类型筛选（2026-12-02）：只筛展示列表，A/B 分组与假条入口不变 -->
+      <view class="lv-filters">
+        <view wx:for="{{leaveHomeTypeFilters}}" wx:key="key" data-key="{{item.key}}" bindtap="onLeaveHomeTypeFilter" class="lv-filter {{leaveHomeType === item.key ? 'on' : ''}}" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{item.text}}</view>
+      </view>
       <view wx:if="{{leaveHomeListA.length}}" class="lv-grp">
         <text class="lv-grp-t">A 组 · {{leaveHomeListA.length}} 人</text>
         <view wx:for="{{leaveHomeListA}}" wx:key="leaveId" class="lv-row">
           <avatar-tag name="{{item.name}}" text="{{item.seq}}" no-fallback="{{true}}" size="{{56}}" />
           <view class="lv-info">
-            <text class="lv-name">{{item.name}}<text wx:if="{{item.over}}" class="lv-over">已过时段</text></text>
+            <text class="lv-name">{{item.name}}<text wx:if="{{item.reasonText}}" class="lv-reason {{item.reasonClass}}">{{item.reasonText}}</text><text wx:if="{{item.over}}" class="lv-over">已过时段</text></text>
             <text class="lv-sub">{{item.startDate}} ~ {{item.endDate}}{{item.startTime ? ' ' + item.startTime + '-' + item.endTime : ''}}</text>
           </view>
           <!-- 1.0.6 需求③：行尾从「假条」二字改成**缩略图** ——
@@ -420,7 +424,7 @@
         <view wx:for="{{leaveHomeListB}}" wx:key="leaveId" class="lv-row">
           <avatar-tag name="{{item.name}}" text="{{item.seq}}" no-fallback="{{true}}" size="{{56}}" />
           <view class="lv-info">
-            <text class="lv-name">{{item.name}}<text wx:if="{{item.over}}" class="lv-over">已过时段</text></text>
+            <text class="lv-name">{{item.name}}<text wx:if="{{item.reasonText}}" class="lv-reason {{item.reasonClass}}">{{item.reasonText}}</text><text wx:if="{{item.over}}" class="lv-over">已过时段</text></text>
             <text class="lv-sub">{{item.startDate}} ~ {{item.endDate}}{{item.startTime ? ' ' + item.startTime + '-' + item.endTime : ''}}</text>
           </view>
           <!-- 1.0.6 需求③：行尾从「假条」二字改成**缩略图** ——
@@ -447,7 +451,7 @@
         </view>
       </view>
       <view wx:if="{{leaveHomeLoading}}" class="lv-empty">加载中…</view>
-      <view wx:elif="{{!leaveHomeListA.length && !leaveHomeListB.length}}" class="lv-empty">今天没有人请假</view>
+      <view wx:elif="{{!leaveHomeListA.length && !leaveHomeListB.length}}" class="lv-empty">{{leaveHomeType === 'ALL' ? '今天没有人请假' : '今天没有该类型请假'}}</view>
       <!-- 撤销的补偿入口：roster 不在 tabBar 里，从首页摸过去要 4 跳，
            没有指路牌等于把撤销藏起来了。仅班委/超管可见（辅导员只读，不改数据）。 -->
       <view data-pressable wx:if="{{leaveHomeCanCancel}}" class="lv-goto" bindtap="onLeaveHomeGotoRoster" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">

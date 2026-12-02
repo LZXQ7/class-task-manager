@@ -16,6 +16,34 @@ const theme = require('../../utils/theme');
 const FEED_PLAY_MAX = 5;
 
 /**
+ * 请假类型（2026-12-02）：与后端 adjust.LEAVE_REASONS 逐字同口径。
+ * 后端 leaveBoard 已下发 reason / reasonNote；老记录空串或白名单外的值一律归 OTHER，
+ * 避免「筛全部能看见、筛其他反而消失」的漏项。
+ */
+const LEAVE_TYPE_FILTERS = [
+  { key: 'ALL', text: '全部' },
+  { key: 'PUBLIC', text: '公假' },
+  { key: 'SICK', text: '病假' },
+  { key: 'PERSONAL', text: '事假' },
+  { key: 'OTHER', text: '其他' }
+];
+const LEAVE_TYPE_TEXT = { PUBLIC: '公假', SICK: '病假', PERSONAL: '事假', OTHER: '其他' };
+function leaveTypeKey(reason) {
+  const k = String(reason || '');
+  return Object.prototype.hasOwnProperty.call(LEAVE_TYPE_TEXT, k) ? k : 'OTHER';
+}
+function decorateLeaveType(x) {
+  const key = leaveTypeKey(x && x.reason);
+  const note = key === 'OTHER' && x && x.reasonNote ? String(x.reasonNote).slice(0, 6) : '';
+  return Object.assign({}, x, {
+    reasonKey: key,
+    // 整串类名在 JS 算好：WXML 里写 `lv-reason-{{key}}` 会被静态门禁解析成未定义的 `lv-reason-`
+    reasonClass: 'lv-reason-' + key,
+    reasonText: LEAVE_TYPE_TEXT[key] + (note ? '·' + note : '')
+  });
+}
+
+/**
  * 课堂情况模板的「大节」描述（2026-11-18 用户需求）。
  * 全校一天 5 大节：上午 2 + 下午 2 + 晚上 1。session.period 就是 1~5 的大节序号：
  *   1→上午第一大节 2→上午第二大节 3→下午第一大节 4→下午第二大节 5→晚上第一大节
@@ -174,6 +202,9 @@ Page({
     leaveHomeViewTitle: '',
     leaveHomeListA: [],
     leaveHomeListB: [],
+    /** 弹层内请假类型筛选（2026-12-02）：ALL | PUBLIC | SICK | PERSONAL | OTHER */
+    leaveHomeType: 'ALL',
+    leaveHomeTypeFilters: LEAVE_TYPE_FILTERS,
     leaveHomeCanCancel: false,
     leaveHomeBusy: false,
     /** fileID → 临时链接（1.0.6 需求③：行尾缩略图用；与 roster 页同一套批量换链，不逐个请求） */
@@ -589,7 +620,9 @@ Page({
       const now2 = util.clockNow();
       return Object.assign({}, x, { over: now2 > String(x.endTime) });   // 越过结束时刻才算已过
     };
-    const rows = list.map(markOver);
+    // 类型标签随行带上（纯函数、不改原对象）；leaveHomeRaw 仍是日期口径全列，
+    // 课堂情况弹层继续用它算应到/实到，筛选只作用于下面两份展示列表。
+    const rows = list.map(markOver).map(decorateLeaveType);
     const a = rows.filter(x => x.groupTag === 'A');
     const b = rows.filter(x => x.groupTag === 'B');
     const stat = (r && r.stat) || {};
@@ -624,6 +657,23 @@ Page({
       this._refreshLeaveImageUrls();
       this._scheduleLeaveWindowTimer();
     });
+  },
+
+  /** 类型筛选：只改展示列表，leaveHomeRaw / leaveHomeNowList 保持全列不动 */
+  _applyLeaveHomeType() {
+    const key = this.data.leaveHomeType || 'ALL';
+    const rows = this.data.leaveHomeRaw || [];
+    const hit = key === 'ALL' ? rows : rows.filter((x) => x.reasonKey === key);
+    this.setData({
+      leaveHomeListA: hit.filter((x) => x.groupTag === 'A'),
+      leaveHomeListB: hit.filter((x) => x.groupTag === 'B')
+    }, () => this._refreshLeaveImageUrls());
+  },
+
+  onLeaveHomeTypeFilter(e) {
+    const key = String(e.currentTarget.dataset.key || 'ALL');
+    if (!LEAVE_TYPE_FILTERS.some((x) => x.key === key) || key === this.data.leaveHomeType) return;
+    this.setData({ leaveHomeType: key }, () => this._applyLeaveHomeType());
   },
 
   /**
@@ -711,7 +761,8 @@ Page({
     this._openLeaveSheet({
       leaveHomeViewTitle: (this.data.leaveHomeClassName || '本班') + '请假',
       leaveHomeCanCancel: true,
-      leaveHomeLoading: true
+      leaveHomeLoading: true,
+      leaveHomeType: 'ALL'
     });
     api.leaveBoard({}, { toast: false })
       .then((r) => {
@@ -737,7 +788,8 @@ Page({
       leaveHomeCanCancel: false,
       leaveHomeListA: [],
       leaveHomeListB: [],
-      leaveHomeLoading: true
+      leaveHomeLoading: true,
+      leaveHomeType: 'ALL'
     });
     api.leaveBoard({ classId: cid }, { toast: false })
       .then((r) => {
@@ -747,9 +799,12 @@ Page({
           return;
         }
         const list = (r.list) || [];
+        // 与班委入口同款类型标签 + 原始列表，筛选在辅导员视角同样可用（只读，不改数据）
+        const rows = list.map(decorateLeaveType);
         this.setData({
-          leaveHomeListA: list.filter(x => x.groupTag === 'A'),
-          leaveHomeListB: list.filter(x => x.groupTag === 'B'),
+          leaveHomeRaw: rows,
+          leaveHomeListA: rows.filter(x => x.groupTag === 'A'),
+          leaveHomeListB: rows.filter(x => x.groupTag === 'B'),
           leaveHomeLoading: false
         }, () => this._refreshLeaveImageUrls());
       })
