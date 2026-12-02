@@ -67,12 +67,18 @@ const NAV_JS = 'miniprogram/components/nav-bar/index.js';
 const ROSTER_JS = 'miniprogram/pages/roster/index.js';
 const ROSTER_WXML = 'miniprogram/pages/roster/index.wxml';
 const ROSTER_WXSS = 'miniprogram/pages/roster/index.wxss';
+// 2026-11-02：请假时段选择从 roster 迁到 pages/leave（多时段 chips）；
+// ②段判据读 leave 页，③段角标仍读 roster 页。
+const LEAVE_JS = 'miniprogram/pages/leave/index.js';
+const LEAVE_WXML = 'miniprogram/pages/leave/index.wxml';
 
 const navWxml = read(NAV_WXML);
 const navJs = read(NAV_JS);
 const js = read(ROSTER_JS);
 const wxml = read(ROSTER_WXML);
 const wxss = read(ROSTER_WXSS);
+const leaveJs = read(LEAVE_JS);
+const leaveWxml = read(LEAVE_WXML);
 
 /* ------------------------------------------------------------------ */
 console.log('── ① 弹层左上角箭头：物理上遮不住，只能不渲染');
@@ -155,146 +161,94 @@ pageFiles.forEach((f) => {
 
 /* ------------------------------------------------------------------ */
 console.log('');
-console.log('── ② 请假时段 = 全天 / 上午 / 下午 / 晚上 四选一');
+console.log('── ② 请假时段 = 全天 / 上午 / 下午 / 晚上 可多选（2026-11-02 多时段制）');
+/* ⚠️ 2026-11-02 起时段从「四选一 segmented（leaveSlot + LEAVE_SLOTS + slotOf/slotLabel）」
+ * 改为「多时段 period chips（am/pm/eve 任意组合 + all 清空）」；periods 数组是权威字段，
+ * start_time/end_time 仅由其派生回填（供旧读取路径兼容），不再参与实时判定。
+ * 旧判据钉的是已消失的 segmented ⇒ 全部假红。以下按新实现钉真实不变量。 */
 
-chk(/const LEAVE_SLOTS = \[/.test(js),
-  'LEAVE_SLOTS 是时段档位的**唯一真源**（页面只存 key，钟点写死在这里）');
-const slotBlock = /const LEAVE_SLOTS = \[([\s\S]*?)\n\];/.exec(js);
-chk(!!slotBlock, '能定位 LEAVE_SLOTS 数组');
-if (slotBlock) {
-  const b = slotBlock[1];
-  chk(/key:\s*'all'/.test(b) && /key:\s*'am'/.test(b) && /key:\s*'pm'/.test(b) && /key:\s*'eve'/.test(b),
-    "四档齐全：'all' / 'am' / 'pm' / 'eve'（2026-10-12 补「晚上」）");
-  chk(/key:\s*'am'[\s\S]*start:\s*'08:00'[\s\S]*end:\s*'12:00'/.test(b),
-    "⚠️ 上午 = 08:00–12:00（用户 2026-10-09 定的作息）");
-  chk(/key:\s*'pm'[\s\S]*start:\s*'13:00'[\s\S]*end:\s*'18:00'/.test(b),
-    "⚠️ 下午 = 13:00–18:00");
-  chk(/key:\s*'eve'[\s\S]*start:\s*'18:00'[\s\S]*end:\s*'21:00'/.test(b),
-    "⚠️⚠️ 晚上 = 18:00–21:00（2026-10-12 用户定）；钟点写错整档就废了");
-  // ⚠️ 档序断言：必须 all → am → pm → eve。`wx:elif` 分支与 slotLabel 的回退遍历都依赖这个顺序。
-  const order = (b.match(/key:\s*'(\w+)'/g) || []).map((s) => s.replace(/[^']*'(\w+)'.*/, '$1'));
-  chk(order.join(',') === 'all,am,pm,eve',
-    '档序必须是 all,am,pm,eve（wxml 的 wx:elif 与 slotLabel 的遍历都按序匹配）');
-
-  /*
-   * 运行时真跑 slotLabel —— 加「晚上」这一档的**核心价值**就在这里：
-   * 历史请假记录里存的是 `18:00–21:00`，要能反推显示成「晚上」而不是原文钟点。
-   * 静态断言（档位齐全 / 钟点写对）覆盖不到这段运行时行为，必须真跑一次。
-   * 做法：从源码原样抠出 LEAVE_SLOTS 与 slotLabel，用 new Function 组装执行
-   *      （不在门禁里抄第二份实现，否则改了真源门禁还在绿 = 假闸）。
-   */
-  const lblFn = /function slotLabel\(startTime, endTime\) \{[\s\S]*?\n\}/.exec(js);
-  chk(!!lblFn, '能定位 slotLabel 函数（历史时段 → 短标签）');
-  if (lblFn) {
-    try {
-      const f = new Function('const LEAVE_SLOTS = [' + b + '\n];\n' + lblFn[0] + '\nreturn slotLabel;')();
-      chk(f('18:00', '21:00') === '晚上', '真跑：18:00–21:00 → 「晚上」（新档的核心）');
-      chk(f('08:00', '12:00') === '上午', '真跑：08:00–12:00 → 「上午」（没被新档挤掉）');
-      chk(f('13:00', '18:00') === '下午', '真跑：13:00–18:00 → 「下午」（没被新档挤掉）');
-      chk(f('', '') === '', '真跑：整天假（两列空）不显示时段');
-      chk(f('08:30', '11:30') === '08:30–11:30', '真跑：旧数据任意钟点未命中档位 → 显示原文（不谎报成某一档）');
-    } catch (e) {
-      bad('slotLabel 真跑抛错（档位数组或函数体形态变了）：' + e.message);
-    }
-  }
-}
-
-/* ⚠️ 加到第四档后 `<segmented>` 的 width 必须显式给足：组件默认 320rpx 等分，
- *    三档 107rpx/格 → 四档只剩 80rpx/格，「全天」两字在选中态（30rpx 字号）左右只剩 ~10rpx。 */
-const segSlot = /<segmented[^>]*items="\{\{leaveSlotOpts\}\}"[\s\S]*?\/>/.exec(wxml);
-chk(!!segSlot, '能定位请假时段的 <segmented>');
-if (segSlot) {
-  chk(/width="\{\{440\}\}"/.test(segSlot[0]),
-    '⚠️⚠️ 请假时段 segmented 显式 width=440（四档 × 110rpx ≈ 原三档密度；漏了会挤到「全天」两字放不下）');
-}
-/* `pm` 必须显式 wx:elif：否则晚上档会被 wx:else 接住、显示成下午的文案 */
-chk(/wx:elif="\{\{leaveSlot === 'pm'\}\}"/.test(wxml),
-  "⚠️⚠️ 下午是显式 wx:elif（新增「晚上」后 wx:else 归晚上；不显式写 pm 会被 else 吃掉）");
-chk(/wx:elif="\{\{leaveSlot === 'eve'\}\}"/.test(wxml) || /晚上 = 每天 18:00–21:00/.test(wxml),
-  '晚上档的提示文案存在（wx:else 兜底即可，但文案必须写对钟点）');
-
-/* 旧的三件套必须**彻底消失**（不是留着当死代码） */
-const dead = ['leaveHalf', 'leaveStartTime', 'leaveEndTime', 'onLeaveTimeOpen', 'onLeaveAllDay'];
-// 注释里可以提（说明历史），但不能出现在**代码**里：剥掉注释后再查
 const stripCode = (src) => src
   .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
   .replace(/(^|[^:])\/\/[^\n]*/g, (m, p1) => p1 + ' '.repeat(m.length - p1.length));
 const jsCode = stripCode(js);
 const wxmlCode = stripCode(wxml);
-dead.forEach((d) => {
-  chk(jsCode.indexOf(d) < 0 && wxmlCode.indexOf(d) < 0,
-    '⚠️ 旧字段/旧 handler `' + d + '` 已彻底删除（不是留着当死代码）');
+// ②段时段在 leave 页；③段角标仍在 roster 页 —— 两套变量别混。
+const leaveCode = stripCode(leaveJs);
+const leaveWxmlCode = stripCode(leaveWxml);
+
+/* ① 时段档位唯一真源：PERIOD_ORDER + PERIOD_DEFS_FRONT（钟点写死，页面只存 key） */
+chk(/const PERIOD_ORDER = \['am', 'pm', 'eve'\]/.test(leaveJs),
+  'PERIOD_ORDER 固定顺序 = am/pm/eve（文案顺序与点选先后无关）');
+const defBlock = /const PERIOD_DEFS_FRONT = \{([\s\S]*?)\n\};/.exec(leaveJs);
+chk(!!defBlock, '能定位 PERIOD_DEFS_FRONT（钟点唯一真源）');
+if (defBlock) {
+  const b = defBlock[1];
+  chk(/am:\s*\{\s*label:\s*'上午',\s*start:\s*'08:00',\s*end:\s*'12:00'/.test(b),
+    "⚠️ 上午 = 08:00–12:00（用户定的作息）");
+  chk(/pm:\s*\{\s*label:\s*'下午',\s*start:\s*'13:00',\s*end:\s*'18:00'/.test(b),
+    "⚠️ 下午 = 13:00–18:00");
+  chk(/eve:\s*\{\s*label:\s*'晚上',\s*start:\s*'18:00',\s*end:\s*'21:00'/.test(b),
+    "⚠️ 晚上 = 18:00–21:00；钟点写错整档就废了");
+}
+
+/* ② UI：四个 lv-chip（all/am/pm/eve）+ onPeriodTap，不是 segmented 四选一 */
+['all', 'am', 'pm', 'eve'].forEach((k) => {
+  chk(new RegExp('data-k="' + k + '"[^>]*bindtap="onPeriodTap"').test(leaveWxmlCode),
+    '时段 chip `' + k + '` 挂 onPeriodTap（多时段可组合）');
 });
-chk(/<picker mode="time"/.test(wxmlCode) === false,
-  '⚠️ 两个 time picker 已移除（三选一后没有手动选时分的入口）');
+chk(!/<segmented\b[\s\S]*?leaveSlot/.test(leaveWxmlCode),
+  '旧的四选一 segmented(leaveSlot) 已移除（多时段制不再单选）');
 
-/* handler：必须读 e.detail.key + 必须过白名单 */
-const slotFn = /onLeaveSlot\(e\)\s*\{([\s\S]*?)\n  \},/.exec(js);
-chk(!!slotFn, '能定位 onLeaveSlot');
-if (slotFn) {
-  const b = slotFn[1];
-  chk(/e\.detail\s*\?\s*e\.detail\.key/.test(b),
-    '⚠️ 读 e.detail.key（segmented 只 emit key；读 dataset ⇒ 永远 undefined ⇒ 点了没反应）');
-  chk(!/currentTarget/.test(b),
-    '⚠️⚠️ 不读 currentTarget.dataset（segmented 不把 key 放 dataset，这里读了恒为空）');
-  chk(/LEAVE_SLOTS[\s\S]*indexOf\(k\)\s*<\s*0\s*\)\s*return/.test(b),
-    '⚠️⚠️ 选中值**先过白名单**再 setData（否则任意 key 写进 leaveSlot ⇒ slotOf 静默回落成整天假）');
-  chk(/this\.setData\(\{ leaveSlot: k \}/.test(b),
-    'setData 的是白名单校验**之后**的 k');
-  chk(/_resizeLeaveSheet\(\)/.test(b),
-    '改档位后补一次 resizeScroll（弹层内容高度变了）');
+/* ③ handler：白名单 + all 清空 + 单一入口 _setLeavePeriods 归一（去重、固定顺序、算好提示文案） */
+const tapFn = /onPeriodTap\(e\)\s*\{([\s\S]*?)\n  \},/.exec(leaveJs);
+chk(!!tapFn, '能定位 onPeriodTap');
+if (tapFn) {
+  const b = tapFn[1];
+  chk(/e\.currentTarget\.dataset\.k/.test(b),
+    '读 e.currentTarget.dataset.k（chip 是 tap 视图，key 放 data-k）');
+  chk(/k === 'all'[\s\S]{0,80}_setLeavePeriods\(\[\]\)/.test(b),
+    '「全天」= 清空选择（[] ⇒ 后端判整天假）');
+  chk(/\['am', 'pm', 'eve'\]\.indexOf\(k\) < 0\) return/.test(b),
+    '⚠️ 非法 key 先过白名单再改（防止拼出非法 periods 到后端）');
+  chk(/_setLeavePeriods\(/.test(b), '点选统一走 _setLeavePeriods（改档位只有单一入口）');
+}
+const setFn = /_setLeavePeriods\(arr\)\s*\{([\s\S]*?)\n  \},/.exec(leaveJs);
+chk(!!setFn, '能定位 _setLeavePeriods');
+if (setFn) {
+  const b = setFn[1];
+  chk(/norm\.indexOf\(k\) < 0/.test(b), '⚠️ periods 去重（同一档不能出现两次）');
+  chk(/leavePeriodHint:\s*hint/.test(b),
+    '提示文案走 periodRangeText（固定顺序 + 相邻合并，与点选先后无关）');
+  chk(/periodAllOn|periodAmOn|periodPmOn|periodEveOn/.test(b),
+    '四个 chip 的选中态由 periods 反推（单一数据源，不另存布尔）');
 }
 
-/* UI：用全站同一套 <segmented>，且 items 契约是 [{key, text}] */
-chk(/<segmented\b[\s\S]*?value="\{\{leaveSlot\}\}"/.test(wxml),
-  'UI 用 <segmented value="{{leaveSlot}}">（与全站同一套控件，动画手感一致）');
-chk(/items="\{\{leaveSlotOpts\}\}"/.test(wxml),
-  '⚠️ items 来自 data 字段 leaveSlotOpts（**不能内联数组字面量** ⇒ 每次 setData 生成新数组会打断 segmented 两拍动画）');
-chk(/bind:change="onLeaveSlot"/.test(wxml), 'bind:change 接到 onLeaveSlot');
-chk(/label: s\.label/.test(js) || /text: s\.label/.test(js),
-  '⚠️ leaveSlotOpts 的字段映射用 label（LEAVE_SLOTS 里是 label，映射到 segmented 要 text）');
-chk(/text: s\.label/.test(js), "⚠️ leaveSlotOpts 映射成 { key, text }（segmented 的契约字段是 **text**，不是 label）");
-
-/* 提交：钟点来自 slotOf(leaveSlot)，且后端字段名不变 */
-const pickFn = /onLeavePick\(e\)\s*\{([\s\S]*?)\n  \},\n/.exec(js);
-chk(!!pickFn, '能定位 onLeavePick');
-if (pickFn) {
-  const b = pickFn[1];
-  chk(/const slot = slotOf\(leaveSlot\);/.test(b),
-    '⚠️ 提交前 `const slot = slotOf(leaveSlot)` 字面取档位（**不能**写成 `this.data.leaveTimes || slotOf(...)` —— 那样页面又持有第二份时段数据，前端变成第二个真源）');
-  chk(/startTime:\s*slot\.start/.test(b) && /endTime:\s*slot\.end/.test(b),
-    '⚠️ payload 用 slot.start / slot.end（钟点只有一个来源 ⇒ 前端不存具体时分）');
-  chk(!/leaveEndTime <= leaveStartTime/.test(jsCode),
-    "⚠️ 旧的「结束时间必须晚于开始时间」校验已删除（钟点写死后恒不成立 ⇒ 死代码）");
-chk(!/leaveTimes/.test(jsCode),
-    '⚠️ 页面 data 里不再持有任何具体时分字段（钟点唯一真源是 LEAVE_SLOTS）');
+/* ④ 提交：periods 数组是权威字段，前端不存具体时分（钟点只在 PERIOD_DEFS_FRONT） */
+const applyFn = /api\.leaveApply\(\{([\s\S]*?)\}, \{ toast: false \}\)/.exec(leaveJs);
+chk(!!applyFn, '能定位 leaveApply 调用');
+if (applyFn) {
+  chk(/periods,/.test(applyFn[1]),
+    '⚠️ 提交 payload 带 periods 数组（权威字段；不再传 slot.start/end）');
 }
+chk(/const \{ startDate, endDate, leavePeriods/.test(leaveJs),
+  '提交入口从 data 取 leavePeriods（单一数据源）');
+chk(/const periods = leavePeriods \|\| \[\];/.test(leaveJs)
+  && !/this\.data\.myPeriods|leaveTimes \|\|/.test(leaveCode),
+  '⚠️ periods 唯一来源是 leavePeriods（不许掺第二份私有字段 ⇒ 前端成第二个真源）');
+chk(!/leaveStartTime|leaveEndTime|leaveTimes|leaveSlot/.test(leaveCode),
+  '旧时段字段（leaveSlot / leaveTimes / leaveStart/EndTime）已彻底删除');
+chk(!/<picker mode="time"/.test(leaveWxmlCode), '旧 time picker 已移除（多时段制不手输时分）');
 
-/* 历史行：必须有 slotText（WXML 不能调方法） */
-chk(/slotText:\s*slotLabel\(/.test(js),
-  '⚠️ JS 里算好 slotText = slotLabel(...)（WXML 不能调方法，不算就没有这个字段）');
-const slotTxtUse = (wxmlCode.match(/\{\{item\.slotText \? ' ' \+ item\.slotText : ''\}\}/g) || []).length;
-chk(slotTxtUse >= 4,
-  '⚠️ wxml 用 {{item.slotText}} 渲染时段（' + slotTxtUse + ' 处；仍是旧写法 {{item.startTime}} 的行会显示长串）');
-chk(!/item\.startTime \? ' ' \+ item\.startTime/.test(wxmlCode),
-  '⚠️⚠️ 不再有 `{{item.startTime}}` 拼钟点的旧写法（那样新 UI 显示短标签、历史显示长串，两处不一致）');
+/* ⑤ 显示：历史行用 periodsText（JS 在映射时算好，WXML 不能调方法） */
+chk(/periodRangeText\(x\.periods\)/.test(leaveJs),
+  'JS 里把 periods 反推成 periodsText（WXML 不能调方法）');
+chk(/\{\{item\.periodsText\}\}/.test(leaveWxmlCode),
+  '历史行用 {{item.periodsText}} 渲染时段');
 
-/* slotLabel 的反推规则：命中档位用短标签，没命中回原文（不能谎报） */
-const labelFn = /function slotLabel\(startTime, endTime\)\s*\{([\s\S]*?)\n\}/.exec(js);
-chk(!!labelFn, '能定位 slotLabel');
-if (labelFn) {
-  const b = labelFn[1];
-  chk(/if \(!s && !e\) return '';/.test(b),
-    "⚠️ 整天假（两列都空）返回空串 ⇒ 行内不显示任何时段后缀");
-  chk(/for\s*\(let i = 1;/.test(b),
-    '⚠️ 反推**从第 1 档开始**（跳过 all：整天没有钟点，撞上会误标）');
-  chk(/return s \+ '–' \+ e;/.test(b),
-    '⚠️ 没命中任何档位时**回显原钟点**（旧数据是用户手输的任意时间，匹配不上不能谎报成半天）');
-}
-
-/* ⚠️ 纯前端改动 ⇒ 后端不该被碰 */
-chk(!/LEAVE_SLOTS|leaveSlot|slotLabel/.test(read('cloudfunctions/adjust/index.js')),
-  '⚠️ 后端 adjust 未被改动（后端口径不变 ⇒ 这是纯前端改动，不需要重新部署云函数）');
+/* ⑥ 后端口径：PERIOD_DEFS + periodsToTime 存在（start/end_time 只作派生兼容） */
+const adj = read('cloudfunctions/adjust/index.js');
+chk(/const PERIOD_DEFS = \{/.test(adj) && /function periodsToTime\(periods\)/.test(adj),
+  '后端 periods 权威（PERIOD_DEFS + periodsToTime 派生回填）；前后端口径同源');
 
 /* ------------------------------------------------------------------ */
 console.log('');
@@ -326,6 +280,8 @@ function judge(over) {
   const vJs = o.js || js;
   const vWxml = o.wxml || wxml;
   const vWxss = o.wxss || wxss;
+  const vLeaveJs = o.leaveJs || leaveJs;
+  const vLeaveWxml = o.leaveWxml || leaveWxml;
   const vPages = o.pages || null;
   let n = 0;
   const push = (c) => { if (!c) n += 1; };
@@ -352,61 +308,51 @@ function judge(over) {
   });
   push(missing === 0);
 
-  // ② 时段
-  const sb = /const LEAVE_SLOTS = \[([\s\S]*?)\n\];/.exec(vJs);
-  push(!!sb);
-  if (sb) {
-    const b = sb[1];
-    push(/key:\s*'all'/.test(b) && /key:\s*'am'/.test(b) && /key:\s*'pm'/.test(b));
-    push(/key:\s*'am'[\s\S]*start:\s*'08:00'[\s\S]*end:\s*'12:00'/.test(b));
-    push(/key:\s*'pm'[\s\S]*start:\s*'13:00'[\s\S]*end:\s*'18:00'/.test(b));
-  }
+  // ② 时段（2026-11-02 多时段制，在 leave 页；vCode/vWxmlCode 留给用户③段角标=roster）
   const vCode = stripCode(vJs);
   const vWxmlCode = stripCode(vWxml);
-  ['leaveHalf', 'leaveStartTime', 'leaveEndTime', 'onLeaveTimeOpen', 'onLeaveAllDay']
-    .forEach((d) => push(vCode.indexOf(d) < 0 && vWxmlCode.indexOf(d) < 0));
-  push(!/<picker mode="time"/.test(vWxmlCode));
-  const hf = /onLeaveSlot\(e\)\s*\{([\s\S]*?)\n  \},/.exec(vJs);
-  push(!!hf);
-  if (hf) {
-    const b = hf[1];
-    push(/e\.detail\s*\?\s*e\.detail\.key/.test(b));
-    push(!/currentTarget/.test(b));
-    push(/LEAVE_SLOTS[\s\S]*indexOf\(k\)\s*<\s*0\s*\)\s*return/.test(b));
-    push(/_resizeLeaveSheet\(\)/.test(b));
+  const vLeaveCode = stripCode(vLeaveJs);
+  const vLeaveWxmlCode = stripCode(vLeaveWxml);
+  push(/const PERIOD_ORDER = \['am', 'pm', 'eve'\]/.test(vLeaveJs));
+  const db = /const PERIOD_DEFS_FRONT = \{([\s\S]*?)\n\};/.exec(vLeaveJs);
+  push(!!db);
+  if (db) {
+    const b = db[1];
+    push(/am:\s*\{\s*label:\s*'上午',\s*start:\s*'08:00',\s*end:\s*'12:00'/.test(b));
+    push(/pm:\s*\{\s*label:\s*'下午',\s*start:\s*'13:00',\s*end:\s*'18:00'/.test(b));
+    push(/eve:\s*\{\s*label:\s*'晚上',\s*start:\s*'18:00',\s*end:\s*'21:00'/.test(b));
   }
-  push(/<segmented\b[\s\S]*?value="\{\{leaveSlot\}\}"/.test(vWxml));
-  push(/items="\{\{leaveSlotOpts\}\}"/.test(vWxml));
-  push(/bind:change="onLeaveSlot"/.test(vWxml));
-  push(/text: s\.label/.test(vJs));
-  const pf = /onLeavePick\(e\)\s*\{([\s\S]*?)\n  \},\n/.exec(vJs);
-  push(!!pf);
-  if (pf) {
-    const b = pf[1];
-    // ⚠️ 判据必须**字面**要求 `const slot = slotOf(leaveSlot);` 这一句。
-    //    「含有 slotOf(leaveSlot) 字样」太宽：写成
-    //    `const slot = this.data.leaveTimes || slotOf(leaveSlot)` 仍能通过，
-    //    但那样**页面又持有了第二份时段数据**（前端变成第二个真源）⇒ 判据失效。
-    push(/const slot = slotOf\(leaveSlot\);/.test(b));
-    push(/startTime:\s*slot\.start/.test(b) && /endTime:\s*slot\.end/.test(b));
-    // 钟点只能来自 LEAVE_SLOTS（页面 data 里不许再存具体时分）
-    push(!/leaveStartTime|leaveEndTime|leaveTimes/.test(b));
+  ['all', 'am', 'pm', 'eve'].forEach((k) => {
+    push(new RegExp('data-k="' + k + '"[^>]*bindtap="onPeriodTap"').test(vLeaveWxmlCode));
+  });
+  push(!/<segmented\b[\s\S]*?leaveSlot/.test(vLeaveWxmlCode));
+  const tf = /onPeriodTap\(e\)\s*\{([\s\S]*?)\n  \},/.exec(vLeaveJs);
+  push(!!tf);
+  if (tf) {
+    const b = tf[1];
+    push(/e\.currentTarget\.dataset\.k/.test(b));
+    push(/k === 'all'[\s\S]{0,80}_setLeavePeriods\(\[\]\)/.test(b));
+    push(/\['am', 'pm', 'eve'\]\.indexOf\(k\) < 0\) return/.test(b));
+    push(/_setLeavePeriods\(/.test(b));
   }
-  // 全局：页面 data 里不再持有任何具体时分字段
-  push(!/leaveTimes/.test(vCode));
-  push(!/leaveEndTime <= leaveStartTime/.test(vCode));
-  push(/slotText:\s*slotLabel\(/.test(vJs));
-  const stu = (vWxmlCode.match(/\{\{item\.slotText \? ' ' \+ item\.slotText : ''\}\}/g) || []).length;
-  push(stu >= 4);
-  push(!/item\.startTime \? ' ' \+ item\.startTime/.test(vWxmlCode));
-  const lf = /function slotLabel\(startTime, endTime\)\s*\{([\s\S]*?)\n\}/.exec(vJs);
-  push(!!lf);
-  if (lf) {
-    const b = lf[1];
-    push(/if \(!s && !e\) return '';/.test(b));
-    push(/for\s*\(let i = 1;/.test(b));
-    push(/return s \+ '–' \+ e;/.test(b));
+  const sf = /_setLeavePeriods\(arr\)\s*\{([\s\S]*?)\n  \},/.exec(vLeaveJs);
+  push(!!sf);
+  if (sf) {
+    const b = sf[1];
+    push(/norm\.indexOf\(k\) < 0/.test(b));
+    push(/leavePeriodHint:\s*hint/.test(b));
+    push(/periodAllOn|periodAmOn|periodPmOn|periodEveOn/.test(b));
   }
+  const ap = /api\.leaveApply\(\{([\s\S]*?)\}, \{ toast: false \}\)/.exec(vLeaveJs);
+  push(!!ap);
+  if (ap) push(/periods,/.test(ap[1]));
+  push(/const \{ startDate, endDate, leavePeriods/.test(vLeaveJs));
+  push(/const periods = leavePeriods \|\| \[\];/.test(vLeaveJs)
+    && !/this\.data\.myPeriods|leaveTimes \|\|/.test(vLeaveCode));
+  push(!/leaveStartTime|leaveEndTime|leaveTimes|leaveSlot/.test(vLeaveCode));
+  push(!/<picker mode="time"/.test(vLeaveWxmlCode));
+  push(/periodRangeText\(x\.periods\)/.test(vLeaveJs));
+  push(/\{\{item\.periodsText\}\}/.test(vLeaveWxmlCode));
 
   // ③ 角标
   const af = /\.lv-arc\s*\{([^}]*)\}/.exec(vWxss);
@@ -441,29 +387,29 @@ const MUT = [
       : t)
   },
   {
-    name: 'M3 onLeaveSlot 去掉白名单校验（任意 key 都能写进 leaveSlot ⇒ slotOf 静默回落成整天假）',
+    name: 'M3 _setLeavePeriods 去掉去重（同一档可进两次 ⇒ periods 脏数据）',
     apply: () => ({
-      js: js.replace(/if \(LEAVE_SLOTS\.map\(\(s\) => s\.key\)\.indexOf\(k\) < 0\) return;.*\n/, '')
+      leaveJs: leaveJs.replace("if (['am', 'pm', 'eve'].indexOf(k) >= 0 && norm.indexOf(k) < 0) norm.push(k);",
+        "if (['am', 'pm', 'eve'].indexOf(k) >= 0) norm.push(k);")
     })
   },
   {
-    name: 'M4 onLeaveSlot 改读 currentTarget.dataset（segmented 只 emit key ⇒ 恒为空 ⇒ 点了没反应）',
+    name: 'M4 onPeriodTap 去掉白名单校验（任意 key 都能进 periods ⇒ 后端静默丢弃）',
     apply: () => ({
-      js: js.replace('const k = e.detail ? e.detail.key : \'\';',
-        'const k = (e.currentTarget && e.currentTarget.dataset) ? e.currentTarget.dataset.k : \'\';')
+      leaveJs: leaveJs.replace("if (['am', 'pm', 'eve'].indexOf(k) < 0) return;", '')
     })
   },
   {
-    name: 'M5 钟点不再写死（改成页面自己持有 leaveTimes ⇒ 前端成了第二个真源）',
+    name: 'M5 提交时 periods 换第二份私有数据（前端又成第二个真源）',
     apply: () => ({
-      js: js.replace('const slot = slotOf(leaveSlot);',
-        'const slot = this.data.leaveTimes || slotOf(leaveSlot);')
+      leaveJs: leaveJs.replace('const periods = leavePeriods || [];',
+        'const periods = this.data.myPeriods || leavePeriods || [];')
     })
   },
   {
-    name: 'M6 历史行缺 slotText（新 UI 显示短标签、历史显示旧长串 ⇒ 两处不一致）',
+    name: 'M6 历史行缺 periodsText（新 UI 显示短标签、历史显示旧长串 ⇒ 两处不一致）',
     apply: () => ({
-      wxml: wxml.replace(/\{\{item\.slotText \? ' ' \+ item\.slotText : ''\}\}/g, "{{item.startDate}}")
+      leaveWxml: leaveWxml.replace(/\{\{item\.periodsText\}\}/g, '{{item.startDate}}')
     })
   },
   {

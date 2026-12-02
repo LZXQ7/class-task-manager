@@ -204,34 +204,21 @@ assertTrue(/function noticeReady\(\)/.test(sub) && /function requestNotice\(\)/.
   && /module\.exports = \{ ready, request, noticeReady, requestNotice[,}]/.test(sub),
   'subscribe.js 导出 noticeReady / requestNotice');
 
-/* ⚠️ 2026-10-27 归位：用户要求**首页只留值日 / 课次 / 请假**，管理员卡片下架，
-   发布通知迁到**通知页**（入口）+ **pages/notice/publish**（整页表单）。
-   门禁跟着功能走 —— 继续断言首页只会永远假红，同时也失去「入口还在」的保护。 */
+/* ⚠️ 2797566：用户小程序端「发布通知」入口与整页表单**按 UGC 审核决策整体下架**
+ *   （个人主体小程序不可提供用户自发通知的 UGC 能力）。后端 media.msgPublish 保留，
+ *   仅供管理后台调用 —— 上面的后端断言不动。
+ *   前端三处（通知页入口 / publish 页 / app.json 注册）必须保持移除，
+ *   误恢复任何一处即翻红。 */
 const noticeWxml = readM('pages/notice/index.wxml');
-assertTrue(/bindtap="onNoticeOpen"/.test(noticeWxml) && /发布通知/.test(noticeWxml),
-  '通知页有「发布通知」入口（2026-10-27 从首页管理员卡片迁入）');
+// ⚠️ 不能查「/发布通知/」宽口径：wxml 里还有「班委发布通知会发服务通知」的说明文案（合规提示），
+//    命中它会假红。只钉真正的入口按钮 onNoticeOpen。
+assertTrue(!/bindtap="onNoticeOpen"/.test(noticeWxml),
+  '通知页无「发布通知」入口按钮（UGC 审核下架，误恢复会翻红）');
 const noticeEntryJs = readM('pages/notice/index.js');
-assertTrue(/canPublish/.test(noticeEntryJs) && /pages\/notice\/publish/.test(noticeEntryJs),
-  '发布入口按 canPublish 门控并跳到发布页');
-
-const pbWxml = readM('pages/notice/publish/index.wxml');
-assertTrue(/noticeScopeItems/.test(pbWxml) && /noticeNeedAck/.test(pbWxml)
-  && /noticeLinkUrl/.test(pbWxml),
-  '发布表单含：发给谁 / 需要确认收到 / 在线文档链接');
-// 整页表单替代底部弹层：不再需要显式 height（页面本身可滚），但要给底部让位
-assertTrue(!/bottom-sheet/.test(pbWxml)
-  && /nav-bar/.test(pbWxml)
-  && /page-foot-space/.test(pbWxml),
-  '发布页是整页表单（nav-bar + 页面滚动 + 底部让位，不再依赖弹层 height）');
-assertTrue(JSON.parse(readM('app.json')).pages.indexOf('pages/notice/publish/index') >= 0,
-  'app.json 已注册 pages/notice/publish/index');
-const pbJs = readM('pages/notice/publish/index.js');
-assertTrue(/api\.msgPublish\(\{/.test(pbJs), '发布页调用 msgPublish');
-assertTrue(/if \(scope === 'PICK' && !memberIds\.length\)/.test(pbJs),
-  '「指定成员」未选人时前端先拦一道');
-const pbJson = JSON.parse(readM('pages/notice/publish/index.json'));
-assertTrue(!!pbJson.usingComponents['segmented'] && !!pbJson.usingComponents['nav-bar'],
-  '发布页引入了 segmented 与 nav-bar');
+assertTrue(!/pages\/notice\/publish/.test(noticeEntryJs),
+  '通知页不再跳转到发布页');
+assertTrue(JSON.parse(readM('app.json')).pages.indexOf('pages/notice/publish/index') < 0,
+  'app.json 未注册 pages/notice/publish/index（发布页保持移除）');
 const homeJs = readM('pages/home/index.js');
 const homeWxml = readM('pages/home/index.wxml');
 // 首页已彻底下线发布通知：入口 / 表单字段 / 提交调用一个都不留。
@@ -285,8 +272,11 @@ assertTrue(!/notice\.markSeen\(/.test(noticePageSrc),
 assertTrue(/onOpen\(e\)\s*\{[\s\S]{0,600}?api\.msgRead\(this\._noticeArg\(id\)/.test(noticePageSrc)
   && /data-id="\{\{item\.id\}\}"\s+bindtap="onOpen"/.test(readM('pages/notice/index.wxml')),
   '点开通知头部走 msgRead（幂等 + classId 切班隔离）');
-assertTrue(/item\.resyncKind\) return;/.test(noticePageSrc)
-  && /filter\(x => !x\.acked[\s\S]{0,120}?!x\.resyncKind\)/.test(noticePageSrc),
+// 2026-12-02：守卫扩展为单条复合判断（acked/isPublisher/resyncKind/needAck 一并 return），
+// 语义更强；filter 也补了 isPublisher/forMe 条件。正则只钉「resyncKind 参与排除」这条不变量。
+assertTrue((/\bif \(!item \|\|[\s\S]{0,200}?item\.resyncKind[\s\S]{0,80}?return;/.test(noticePageSrc)
+  || /item\.resyncKind\) return;/.test(noticePageSrc))
+  && /filter\(x => !x\.acked[\s\S]{0,180}?!x\.resyncKind/.test(noticePageSrc),
   '动作通知不写 notice_msg_read（保住 resync 一次性 claim）');
 assertTrue(/SEEN_KEY/.test(noticeUtil) && /\+\s*\(Number\(memberId\)\s*\|\|\s*0\)/.test(noticeUtil),
   '未读游标按成员隔离（同一台机切换测试账号互不串味）');
@@ -387,7 +377,9 @@ assertTrue(/function noOf\(r\)[\s\S]{0,140}?group_tag === 'X'/.test(memberSrc)
   '辅导员学号在后端统一清空（列表 / 详情 / 绑定选人 / 我的个人卡都拿不到）');
 assertTrue(/profile\.groupTag === 'X' \? '辅导员' : profile\.studentNoMasked/.test(mineWxml),
   '「我的」页个人卡：辅导员只显示「辅导员」，不再带学号');
-assertTrue(/x\.groupTag === 'X' \? 999 : util\.seqOf\(x\.studentNo\)/.test(readM('pages/roster/index.js')),
+// 2026-12-02：哨兵判断扩展为「seq 优先，回退 util.seqOf」；不变量 = X 组恒得 999 哨兵。
+assertTrue(/x\.groupTag === 'X' \? 999 : \([\s\S]{0,120}?util\.seqOf\(x\.studentNo\)/.test(readM('pages/roster/index.js'))
+  || /x\.groupTag === 'X' \? 999 : util\.seqOf\(x\.studentNo\)/.test(readM('pages/roster/index.js')),
   '名册里辅导员不参与「N 号」排序展示（只用于排序的哨兵值，UI 走辅导员分支）');
 
 /* 通知接收人口径（2026-09-26 需求②③④）：辅导员 / 测试账号一律不是收件人；
@@ -403,7 +395,10 @@ assertTrue(/pushNoticeMsg\(pool, pushTitle, content, scope, memberIds, scope ===
 
 /* 通知页打开慢的修法：先用缓存同步渲染，再后台刷新（2026-09-25 用户反馈） */
 const noticeJs = readM('pages/notice/index.js');
-assertTrue(/const cached = notice\.read\(/.test(noticeJs) && /list:\s*(withSwipe\()?notice\.toItems\(cached\)/.test(noticeJs),
+// 2026-12-02：同步渲染改为 `this._all = notice.toItems(cached)`（先填内存、再由 render 统一 setData），
+// 不再在 setData 里内联 toItems。不变量 = onLoad 先 notice.read 缓存再同步渲染，不等待 media。
+assertTrue(/const cached = notice\.read\(/.test(noticeJs)
+  && /this\._all\s*=\s*notice\.toItems\(cached\)/.test(noticeJs),
   '通知页 onLoad 先用 utils/notice 的缓存同步渲染（不等可能正在冷启动的 media）');
 assertTrue(/notice\.write\(/.test(homeSrc) && /notice\.write\(/.test(noticeJs),
   '首页与通知页都会写缓存（v0.7.22 需求④后角标请求收口到首页，通知页后台刷新仍写）');

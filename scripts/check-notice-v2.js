@@ -58,7 +58,7 @@ console.log('--- R1 通知可删除（本人收件软删除） ---');
      消灭双份实现），判据改为认这个共用函数 —— 并**额外**要求它内部仍有
      `throw ... 无权` 那条分支，别让「抽函数顺手把校验抽没了」混过去。 */
   if (/msgDelete[\s\S]{0,600}?noticeTouchable\([\s\S]{0,220}?throw/.test(media)
-      && /async function noticeTouchable[\s\S]{0,1800}?return vis\.length > 0/.test(media)) {
+      && /async function noticeTouchable[\s\S]{0,3000}?return vis\.length > 0/.test(media)) {
     ok('msgDelete 仅允许删除「我可见」的通知（防越权标记他人删除）');
   } else bad('msgDelete 缺少可见性校验（可能越权删除他人通知）');
 
@@ -124,7 +124,9 @@ console.log('--- R2 回执权限化（发布人 / 超管可见，其余仅内容
   if (/nt-del-zone/.test(pageWxml) && !/nt-head-right[^]*?bindtap="onDelete"/.test(pageWxml)) {
     ok('删除入口已改为左滑（头部不再有固定删除按钮）');
   } else bad('通知卡头部仍残留固定删除按钮（应左滑删除）');
-  if (/wx:if="{{item\.canSeeAck}}"/.test(pageWxml) && /nt-acklist/.test(pageWxml)) {
+  // 2026-12-01 驳回弹层改造后守卫扩展为 `item.canSeeAck && !item.isLeaveNotice`，
+  // 不变量 = canSeeAck 参与回执区的 wx:if 门禁（放宽精确等号匹配，保留拦截强度）。
+  if (/wx:if="{{[^"]*item\.canSeeAck[^"]*}}"/.test(pageWxml) && /nt-acklist/.test(pageWxml)) {
     ok('回执区仅在 canSeeAck 时渲染（其他班委/普通成员看不到确认人数与名单）');
   } else bad('回执区没有按 canSeeAck 门禁（会泄露确认名单）');
   if (/ackSeqPreview/.test(pageWxml) && /wx:if="{{item\.ackMore}}"/.test(pageWxml)) {
@@ -168,24 +170,16 @@ console.log('--- R6 标题选填 + 在线文档标题自动检测 ---');
   if (/pushTitle\s*=\s*title \|\|/.test(mediaJs)) {
     ok('订阅消息推送标题为空时回退（内容前 20 字 / 班级通知）');
   } else bad('订阅消息推送没有标题回退（空标题会导致 thing1 为空）');
-  // 前端发布表单：标题选填文案（label「标题」+ np-opt「选填」紧跟其后）
-  // ⚠️ 2026-10-27 归位：发布表单已从首页弹层搬到 pages/notice/publish（整页表单）
-  const homeWxml = stripComments(readMini('pages/notice/publish/index.wxml'), 'wxml');
-  if (/标题\s*<text\s+class="np-opt">\s*选填/.test(homeWxml)) {
-    ok('发布通知标题标注「选填」');
-  } else bad('发布通知标题未标注「选填」');
-  const homeJs = readMini('pages/notice/publish/index.js');
-  if (!/请填写通知标题/.test(homeJs)) {
-    ok('前端发布不再拦截空标题');
-  } else bad('前端发布仍拦截空标题');
+  // 2797566：小程序端发布通知整页已按 UGC 审核决策移除；前端发布表单的
+  // 「标题选填 / 不拦截空标题」断言随之下架（读已删页面会 ENOENT 假红）。
+  // 后端订阅消息标题回退断言（上面那条）保留，那是真实仍在生效的能力。
   // 链接标题自动检测
   const apiJs = readMini('utils/api.js');
   if (/linkTitle:\s*C\('ai-proxy',\s*'title'\)/.test(apiJs)) {
     ok('api.linkTitle 已注册（ai-proxy title）');
   } else bad('api.linkTitle 未注册');
-  if (/_onNoticeLinkInput/.test(homeJs) && /api\.linkTitle\(/.test(homeJs) && /setTimeout/.test(homeJs)) {
-    ok('链接输入防抖自动检测标题并回填显示名（手填不覆盖）');
-  } else bad('发布通知缺链接标题自动检测（防抖 + api.linkTitle）');
+  // 发布页的 `_onNoticeLinkInput` 防抖回填断言随发布页一并下架；
+  // api.linkTitle 注册与 ai-proxy SSRF 防护（上下两条）仍钉住。
   // ai-proxy：title action + SSRF 防护
   const aiProxy = readCf('ai-proxy/index.js');
   if (/action === 'title'/.test(aiProxy) && /assertPublicUrl/.test(aiProxy) && /isPrivateIp/.test(aiProxy)) {
@@ -217,7 +211,9 @@ console.log('--- R3 通知页打开提速 ---');
   } else bad('通知页 onLoad 没有缓存优先渲染');
 
   const app = stripComments(readMini('app.js'), 'js');
-  if (/_prefetchTabs\s*\(\)[\s\S]{0,400}api\.msgList/.test(app) && /notice\.write/.test(app)) {
+  // 2026-11-28 预热扩到五 Tab（每路注释 + 兜底），msgList 预热距函数头约 2250 字；
+  // 窗口从 400 放宽到 2800，断言不变量（_prefetchTabs 内确实拉 msgList 并写缓存）不变。
+  if (/_prefetchTabs\s*\(\)[\s\S]{0,2800}api\.msgList/.test(app) && /notice\.write/.test(app)) {
     ok('app 启动预热拉一次 msgList 写进 notice 缓存（首次点通知即热）');
   } else bad('app 没有预热通知列表（首次打开通知页仍要等 media 冷启动）');
 }
@@ -286,33 +282,8 @@ console.log('--- R5 学号末两位 + 发布通知成员图形网格 ---');
   if (/slice\(-2\)/.test(util) && /parseInt/.test(util)) ok('seqOf 取后两位转数字（与后端 week.seqOf 同一套口径）');
   else bad('seqOf 实现与后端口径不一致');
 
-  // ⚠️ 同 R3：发布表单已归位到 pages/notice/publish
-  const homeJs = stripComments(readMini('pages/notice/publish/index.js'), 'js');
-  // ⚠️ 2026-09-26：成员筛选条件变多（辅导员 / 测试账号），窗口从 400 放宽到 1400 字
-  if (/_loadNoticeMembers[\s\S]{0,1400}seq:\s*util\.seqOf/.test(homeJs)) {
-    ok('发布通知成员列表附上 seq（前端按学号后两位算，无需为选择列表多拉序号）');
-  } else bad('发布通知成员列表没有附 seq（图形网格会显示空序号）');
-
-  if (/onPickGroup\s*\(/.test(homeJs) && /onClearPick\s*\(/.test(homeJs)) {
-    ok('home 提供 onPickGroup / onClearPick（一键选 A/B 组、清空）');
-  } else bad('home 缺一键选组 / 清空逻辑');
-
-  const homeWxml = stripComments(readMini('pages/notice/publish/index.wxml'), 'wxml');
-  if (/np-grid/.test(homeWxml) && /np-cell/.test(homeWxml) && /avatar-tag/.test(homeWxml)) {
-    ok('发布通知-指定成员改用图形网格（avatar-tag 显示序号），不再用长列表');
-  } else bad('发布通知成员选择仍是长列表（应为 np-grid 图形网格）');
-  if (/\.sort\(\(a,\s*b\)\s*=>\s*a\.seq\s*-\s*b\.seq\)/.test(homeJs)) {
-    ok('发布通知成员列表按 seq 升序排列（1-56 连续）');
-  } else bad('发布通知成员列表未按 1-56 排序');
-
-  if (/onPickGroup[\s\S]{0,500}allSelected/.test(homeJs) && /if\s*\(allSelected\)\s*\{[\s\S]{0,160}delete\s+pick\[id\]/.test(homeJs)) {
-    ok('A/B 组按钮为切换：再点一次取消选择');
-  } else bad('A/B 组按钮未实现「再点取消」切换');
-
-  if (/data-tag="A"[\s\S]{0,80}onPickGroup/.test(homeWxml) && /data-tag="B"/.test(homeWxml)) {
-    ok('网格上方有「A 组 / B 组」一键切换按钮');
-  } else bad('发布通知缺一键选 A/B 组按钮');
-
+  // 2797566：发布通知整页已移除，发布成员网格 / 一键选组 / seq 排序断言随之下架。
+  // util.seqOf 与名册 seq 展示（下面两条）仍是真实能力，继续钉住。
   /* ⚠️ 2026-09-26：成员与分组已迁到 pages/roster，读取目标随之下移；
      详情里的学号改成三元表达式（辅导员显示「教职工…」），判据同步。 */
   const rosWxml = stripComments(readMini('pages/roster/index.wxml'), 'wxml');
@@ -389,7 +360,8 @@ console.log('--- R7 通知配图 fileID 白名单 ---');
     };
     asrt(/\bimages\b/.test(blockAfter('INSERT INTO notice_msg', 300)),
       'msgPublish 的 INSERT 带 images 列', 'msgPublish 的 INSERT 丢了 images 列');
-    asrt(/n\.images/.test(blockAfter('msgList:', 1600)),
+    // 2026-12-02 隐私约束插在 WHERE 尾部，SELECT 距 msgList: 头约 1770 字；1600→2400。
+    asrt(/n\.images/.test(blockAfter('msgList:', 2400)),
       'msgList 的 SELECT 回显 n.images', 'msgList 的 SELECT 没有 n.images');
     asrt(/n\.images/.test(blockAfter('msgRecycleList:', 1600)),
       'msgRecycleList 的 SELECT 回显 n.images', 'msgRecycleList 的 SELECT 没有 n.images');

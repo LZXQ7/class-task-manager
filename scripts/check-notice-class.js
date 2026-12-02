@@ -32,10 +32,12 @@ const FILES = {
   ntWxml: 'miniprogram/pages/notice/index.wxml',
   ciJs: 'miniprogram/pages/classinfo/index.js',
   ciWxml: 'miniprogram/pages/classinfo/index.wxml',
-  pubJs: 'miniprogram/pages/notice/publish/index.js',
   utilJs: 'miniprogram/utils/notice.js'
 };
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+/* 发布通知页 pages/notice/publish 已于 2797566 按产品决策移除（绕开个人主体 UGC 审核）。
+ * 该页相关的「预选班级」判据随之失效 —— 不能再读它（会 ENOENT 崩溃），改为显式断言它确实不存在。 */
+const PUB_PAGE = 'miniprogram/pages/notice/publish/index.js';
 
 /** 剥 JS 注释（只认 // 与 / * * /，留着 URL 里的 //） */
 function stripJs(s) {
@@ -70,7 +72,6 @@ function audit(S) {
   const ntWxml = stripWxml(S.ntWxml);
   const ciJs = stripJs(S.ciJs);
   const ciWxml = stripWxml(S.ciWxml);
-  const pubJs = stripJs(S.pubJs);
   const utilJs = stripJs(S.utilJs);
 
   const fails = [];
@@ -137,13 +138,10 @@ function audit(S) {
   ok(/function eachSlot/.test(utilJs), 'patchAcked / removeFromCache 遍历所有槽');
   ok(/s\.byClass = \{\};/.test(utilJs), 'invalidate 清所有槽（发完通知别班列表也要失效）');
 
-  /* ---------------- ⑦ 发布预选 ---------------- */
-  ok(/this\._presetClassId = Number\(options && options\.classId\) \|\| 0/.test(pubJs),
-    '发布页读预选班');
-  ok(/noticeClassIds: \[preset \|\| myClassId\]/.test(pubJs),
-    '默认发送班级 = 预选班（否则在 2601 点发布会发到 示例班级A）');
-  ok(/noticeShowClasses: isCounselor \|\| !!preset/.test(pubJs),
-    '带预选班进来时超管也能改「发送班级」');
+  /* ---------------- ⑦ 发布页已移除（2797566 绕开 UGC 审核）----------------
+   * 发布通知入口整体下架；若有人误恢复该页，说明产品决策被回退，需人工确认。 */
+  ok(S.pubExists === false,
+    '发布页 pages/notice/publish 保持移除（UGC 审核决策；误恢复会翻红）');
 
   return fails;
 }
@@ -151,6 +149,7 @@ function audit(S) {
 /* ---------------- 主流程 ---------------- */
 const S = {};
 Object.keys(FILES).forEach((k) => { S[k] = read(FILES[k]); });
+S.pubExists = fs.existsSync(path.join(ROOT, PUB_PAGE));
 
 console.log('通知按班级归属展示 —— 门禁\n');
 const fails = audit(S);
@@ -196,10 +195,10 @@ const MUTANTS = [
     to: 'const s = slot();'
   },
   {
-    name: '发布页不用预选班（在 2601 发布会发到 示例班级A）',
-    file: 'pubJs',
-    from: 'noticeClassIds: [preset || myClassId]',
-    to: 'noticeClassIds: [myClassId]'
+    name: '误恢复发布页（UGC 审核决策被回退）',
+    file: 'pubExists',
+    from: false,
+    to: true
   },
   {
     name: 'classinfo 通知支路丢掉短名（标题看不出在看哪个班）',
@@ -213,6 +212,13 @@ console.log('\n变异自证（每组改坏一处，必须翻红）');
 let caught = 0;
 MUTANTS.forEach((m) => {
   const copy = Object.assign({}, S);
+  if (m.file === 'pubExists') {
+    copy.pubExists = m.to;
+    const f = audit(copy);
+    if (f.length) { caught++; console.log('  ✓ 抓住 → ' + m.name + '（翻红 ' + f.length + ' 项）'); }
+    else { console.log('  ✗ 漏网 → ' + m.name); fails.push('mutant survived: ' + m.name); }
+    return;
+  }
   if (copy[m.file].indexOf(m.from) < 0) {
     console.log('  ✗ 变异样本没命中源码（替换串对不上）：' + m.name);
     fails.push('mutant anchor missing: ' + m.name);

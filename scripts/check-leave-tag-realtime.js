@@ -73,9 +73,13 @@ if (fn) {
   chk(iNow < iMap,
     '🔴⚠️⚠️ `nowList` 的定义**必须在前**、填 map 在后（反了会读到 undefined ⇒ 标签全没了）');
 
-  // 半天假要比较时段；整天假恒算
-  chk(/\(!x\.startTime \|\| !x\.endTime\) \? true : \(clock >= x\.startTime && clock <= x\.endTime\)/.test(body),
-    '⚠️⚠️ 半天假按**时刻**判（clock >= start && clock <= end）；整天假（无时段）恒算在假');
+  // 半天假要比较时段；整天假恒算。
+  // 2026-11 起判定逻辑抽到共享函数 inLeaveWindowFront（语义更强：多时段档 + 跨天首/中/末日），
+  // nowList 通过 `list.filter(x => inLeaveWindowFront(x, clock, ...))` 调用它。
+  // 旧判据钉死内联三元 ⇒ 抽象后假红。改钉「nowList 由 inLeaveWindowFront 过滤」这条不变量。
+  chk(/nowList\s*=\s*list\.filter\(x => inLeaveWindowFront\(x,\s*clock/.test(body)
+      && /inLeaveWindowFront\(row, clock, today\)/.test(js),
+    '⚠️⚠️ 半天假按共享函数 inLeaveWindowFront 判定（多时段 + 跨天首中末日；整天假恒在假）');
 
   // leaveNow 仍用 nowList（在位统计与标签同源）
   chk(/leave:\s*nowList\.length/.test(body),
@@ -120,7 +124,8 @@ function judge(o) {
     const iMap = body.indexOf('nowList.forEach');
     push(iNow >= 0);
     push(iNow >= 0 && iNow < iMap);
-    push(/\(!x\.startTime \|\| !x\.endTime\) \? true : \(clock >= x\.startTime && clock <= x\.endTime\)/.test(body));
+    push(/nowList\s*=\s*list\.filter\(x => inLeaveWindowFront\(x,\s*clock/.test(body)
+      && /inLeaveWindowFront\(row, clock, today\)/.test(v));
     push(/leave:\s*nowList\.length/.test(body));
     push(/leaveList:\s*list,/.test(body));
   }
@@ -140,22 +145,22 @@ const MUT = [
   {
     name: 'M2 半天假不看时段（整天假与半天假一律算「请假中」）',
     apply: () => ({
-      js: js.replace("const nowList = list.filter(x => (!x.startTime || !x.endTime) ? true : (clock >= x.startTime && clock <= x.endTime));",
+      js: js.replace('const nowList = list.filter(x => inLeaveWindowFront(x, clock, util.todayStr()));',
         'const nowList = list.slice();')
     })
   },
   {
-    name: 'M3 标签反了（已过时段才算请假中 —— 正好相反）',
+    name: 'M3 标签反了（不在假里才算请假中 —— 正好相反）',
     apply: () => ({
-      js: js.replace("(clock >= x.startTime && clock <= x.endTime)",
-        "(clock < x.startTime || clock > x.endTime)")
+      js: js.replace('const nowList = list.filter(x => inLeaveWindowFront(x, clock, util.todayStr()));',
+        'const nowList = list.filter(x => !inLeaveWindowFront(x, clock, util.todayStr()));')
     })
   },
   {
     name: 'M4 nowList 定义挪到填 map 之后（读到 undefined ⇒ 标签全没了）',
     apply: () => ({
-      js: js.replace('const clock = this._clockNow();\n    // 整天假（无时段）恒算「在请假」；半天假则要求此刻落在时段内。\n    const nowList = list.filter(x => (!x.startTime || !x.endTime) ? true : (clock >= x.startTime && clock <= x.endTime));\n    const map = {};\n    nowList.forEach(x => { map[x.memberId] = true; });',
-        'const map = {};\n    list.forEach(x => { map[x.memberId] = true; });\n    const clock = this._clockNow();\n    const nowList = list.filter(x => (!x.startTime || !x.endTime) ? true : (clock >= x.startTime && clock <= x.endTime));')
+      js: js.replace('const nowList = list.filter(x => inLeaveWindowFront(x, clock, util.todayStr()));\n    const map = {};\n    nowList.forEach(x => { map[x.memberId] = true; });',
+        'const map = {};\n    nowList.forEach(x => { map[x.memberId] = true; });\n    const nowList = list.filter(x => inLeaveWindowFront(x, clock, util.todayStr()));')
     })
   },
   {

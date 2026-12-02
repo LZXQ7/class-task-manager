@@ -150,16 +150,17 @@ pin('⑩ 选修课从班级节次表补 periodTime（否则时间列退化成「
   need(!/periodTime:\s*null\s*,?\s*\n/.test(body), 'periodTime 仍被写死为 null');
 });
 
-/* ---------- ⑪ 选修课行要有可辨识的浅蓝强调底（2026-10-29 二次反馈：要颜色区分，但别是白） ---------- */
-pin('⑪ 选修课行有可辨识的浅蓝底（不是白色 / 不是透明）', () => {
+/* ---------- ⑪ 选修课不常驻上色（2026-11-02 产品决策修正） ----------
+ * 10-29 曾要求浅蓝底；11-02 用户改口「没到的课一律不上色，只有正在上的那节课才加深」。
+ * 判据跟着决策反转：.course-row.personal 不得有背景色，靠「选修」角标区分；
+ * 当前课 .course-row.current 才允许加深。误恢复浅蓝底 / 删角标都会翻红。 */
+pin('⑪ 选修课行无常驻浅蓝底（11-02 决策：未到的课不上色，靠角标区分）', () => {
   const m = WXSS.match(/\.course-row\.personal\s*\{([^}]*)\}/);
   need(m, '找不到 .course-row.personal 样式');
-  const decl = m[1].match(/background(?:-color)?\s*:\s*([^;]+);/);
-  need(decl, '选修课行缺 background（需要浅蓝强调）');
-  const bg = decl[1].replace(/!important/g, '').trim();
-  const low = bg.toLowerCase();
-  need(!/^(transparent|none|inherit)$/.test(low), '选修课行需要有颜色（不能透明），实得 ' + bg);
-  need(low !== '#fff' && low !== '#ffffff' && low !== 'white' && low !== '#f7faff', '选修课行不能是白色/近白，实得 ' + bg);
+  need(!/background(?:-color)?\s*:/.test(m[1]),
+    '选修课行不应再有常驻背景色（11-02 用户要求未到的课不上色），实得 ' + m[1].trim());
+  need(/\.tag\.elective\s*\{/.test(WXSS), '缺少「选修」角标样式（选修课唯一的视觉区分）');
+  need(/\.course-row\.current\s*\{/.test(WXSS), '缺少当前课加深样式（唯一允许上色的行）');
 });
 
 console.log('');

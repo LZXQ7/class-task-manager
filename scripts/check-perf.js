@@ -247,10 +247,15 @@ console.log('--- R3 数据页「有内容就不退回骨架」 ---');
     else bad('pages/' + p + '：没有 hasContent 守卫');
   });
 
-  // 切周 = 换一份数据，必须让骨架回来，否则拿上周名单冒充本周
+  // 切周 = 换一份数据，必须让骨架回来，否则拿上周名单冒充本周。
+  // 2026-11 换周加了方向性动画：onWeekChange → swipe.shift(cb) → _applyWeek() 才真正换数据，
+  // _hasData=false 因此在 _applyWeek 里（旧判据锁 onWeekChange 方法体 400 字 ⇒ 假红）。
+  // 两段都钉：① onWeekChange 确实经回调走 _applyWeek；② _applyWeek 内重置 _hasData。
   const duty = stripComments(read('pages/duty/index.js'), 'js');
-  if (/onWeekChange[\s\S]{0,400}this\._hasData\s*=\s*false/.test(duty)) {
-    ok('值日页换周时重置 _hasData（不会用上一周的名单冒充这一周）');
+  const applyBlock = /_applyWeek\(wk\)\s*\{([\s\S]*?)\n {2}\},/.exec(duty);
+  if (/onWeekChange\(e\)\s*\{[\s\S]{0,500}?_applyWeek/.test(duty)
+      && applyBlock && /this\._hasData\s*=\s*false/.test(applyBlock[1])) {
+    ok('值日页换周时（onWeekChange → _applyWeek）重置 _hasData（不会用上一周名单冒充本周）');
   } else bad('值日页换周未重置 _hasData（会显示上一周的内容）');
 
   const manual = stripComments(read('pages/manual/index.js'), 'js');

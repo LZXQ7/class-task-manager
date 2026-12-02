@@ -74,12 +74,9 @@ console.log('\n── ② 每一族多选标签：挂了 class + 给了变宽目
 
 /** 全站的多选 / 选择类标签。kind: grow = 真的变宽挤开邻项；pop = 固定宽，只顶起 */
 const CHIPS = [
-  // ⚠️ 2026-10-27 归位：发布通知从首页弹层搬到 pages/notice/publish（整页表单），
-  //    page 字段要跟着走，否则「在 wxml 里有使用」永远查不到（0 处 → 假红）。
-  { page: 'notice/publish', cls: 'np-cls', kind: 'grow', what: '发布通知 · 发送班级' },
-  { page: 'notice/publish', cls: 'np-chip', kind: 'grow', what: '发布通知 · 按职位' },
-  { page: 'notice/publish', cls: 'np-abtn', kind: 'grow', what: '发布通知 · A/B 组一键选' },
-  { page: 'notice/publish', cls: 'np-cell', kind: 'pop', what: '发布通知 · 成员网格' },
+  // ⚠️ 2797566：发布通知整页（pages/notice/publish）已按 UGC 审核决策移除，
+  //    np-* 四族标签随之退出；保留在这会 ENOENT 崩溃（假红），故剔除。
+  //    其余三族（名册 / 课表表单 / 周次）仍在用，继续钉住。
   { page: 'roster', cls: 'mb-chip', kind: 'grow', what: '名册 · 全班/仅班委筛选' },
   { page: 'timetable', cls: 'f-chip', kind: 'grow', what: '课表表单 · 分组/星期/节次/周次/调课' },
   { page: 'timetable', cls: 'wk-chip', kind: 'pop', what: '课表 · 周次选择' }

@@ -4,8 +4,8 @@
 <page-meta page-style="{{rejectSheetShow ? 'overflow:hidden' : ''}}"></page-meta>
 <view class="page page-fade {{tClass}}">
 
-  <!-- 非 Tab 二级页：左上角必须有返回键（show-back） -->
-  <nav-bar title="请假" show-back="{{true}}" />
+  <!-- 非 Tab 二级页：左上角必须有返回键（show-back）；sheet-open：驳回弹层打开时隐藏返回键（会被弹层左上角透出来，详见 nav-bar 的 sheetOpen 属性） -->
+  <nav-bar title="请假" show-back="{{true}}" sheet-open="{{rejectSheetShow}}" />
 
   <view class="lv-body">
 

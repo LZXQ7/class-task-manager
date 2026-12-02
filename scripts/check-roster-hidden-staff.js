@@ -118,12 +118,8 @@ assertTrue(
   /groupTag !== 'X'/.test(dutyJs),
   '值日页选人仍保留 groupTag !== \'X\'（辅导员不参与值日）'
 );
-// ⚠️ 2026-10-27 归位：通知「指定成员」选人随发布表单搬到 pages/notice/publish
-const pbJs = read('miniprogram/pages/notice/publish/index.js');
-assertTrue(
-  /\.filter\(x => x\.groupTag !== 'X'\)/.test(pbJs),
-  '通知「指定成员」选人仍过滤 groupTag !== \'X\'（发布页 pages/notice/publish）'
-);
+// ⚠️ 2797566：发布通知整页已按 UGC 审核决策移除，「指定成员」选人随之下架；
+//    不再读 pages/notice/publish（ENOENT 假红）。duty 页的 X 过滤仍在上面钉住。
 
 /* ============================ 变异自证 ============================ */
 function proveNotVacuous(label, src, mutate, predicate) {

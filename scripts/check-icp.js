@@ -88,7 +88,9 @@ function judge(o) {
   const vBlock = /\.ab-icp-v\s*\{[^}]*\}/.exec(c.mineWxss);
   push(!!vBlock);
   if (vBlock) {
-    push(/#3370FF/.test(vBlock[0]));
+    // 主题令牌化（铁律 2）：主色唯一真源 = var(--brand)（app.wxss 定义为 #3370FF）。
+    // 写死色值反而违反令牌纪律，且深/浅主题切换会失效；两种形态都认。
+    push(/#3370FF/.test(vBlock[0]) || /var\(--brand\s*[,)]/.test(vBlock[0]));
     push(/text-decoration:\s*underline/.test(vBlock[0]));
   }
   push(/\.ab-icp\s*\{/.test(c.mineWxss));
