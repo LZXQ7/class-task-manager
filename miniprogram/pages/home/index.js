@@ -205,7 +205,9 @@ Page({
     /** 弹层内请假类型筛选（2026-12-02）：ALL | PUBLIC | SICK | PERSONAL | OTHER */
     leaveHomeType: 'ALL',
     leaveHomeTypeFilters: LEAVE_TYPE_FILTERS,
-    /** v1.0.9.20：用户拖小横条锁定的弹层高度（px，0=自适应）—— 从本地缓存读回 */
+    /** v1.0.9.21：小横条固定停靠档（窗口高比例），拖时磁吸、松手必停某一档 */
+    leaveHomeDetents: [0.3, 0.5, 0.7],
+    /** 本次落档高度（px，仅记录用；不回传组件、不写本地 —— 重开回内容自适应） */
     leaveHomeSheetH: 0,
     leaveHomeCanCancel: false,
     leaveHomeBusy: false,
@@ -222,13 +224,6 @@ Page({
     theme.mount(this);
     this.setData({ statusBarHeight: app.globalData.statusBarHeight || 20 });
     this.setData({ demo: !!(app.globalData && app.globalData.demo) });
-    // v1.0.9.20：读回用户拖定的「本班请假」弹层高度（坏值 / 非数字一律当 0 = 自适应）
-    try {
-      const savedH = Number(wx.getStorageSync('leaveHomeSheetH'));
-      if (savedH > 0) this.setData({ leaveHomeSheetH: savedH });
-    } catch (err) {
-      console.error('读取请假弹层高度失败', err);
-    }
     this._renderDate();
   },
 
@@ -665,6 +660,10 @@ Page({
     this.setData(patch, () => {
       this._refreshLeaveImageUrls();
       this._scheduleLeaveWindowTimer();
+      // v1.0.9.21：名单到位后再量一次 ⇒ 默认高度 = 刚好显示全部请假人员。
+      // 已锁定（切过筛选 / 拖过档位）时组件内部早退，不会顶掉手动档位。
+      const sheet = this.selectComponent('#leaveHomeSheet');
+      if (sheet && sheet.resizeScroll) sheet.resizeScroll();
     });
   },
 
@@ -673,6 +672,10 @@ Page({
     const key = this.data.leaveHomeType || 'ALL';
     const rows = this.data.leaveHomeRaw || [];
     const hit = key === 'ALL' ? rows : rows.filter((x) => x.reasonKey === key);
+    // v1.0.9.21：第一次切筛选就把「全部」时刚好露全人员的高度锁住，
+    // 之后切任何类型都不动面板（已拖档位的由组件内部早退，尊重手动选择）。
+    const sheet = this.selectComponent('#leaveHomeSheet');
+    if (sheet && sheet.lockHeight) sheet.lockHeight();
     this.setData({
       leaveHomeListA: hit.filter((x) => x.groupTag === 'A'),
       leaveHomeListB: hit.filter((x) => x.groupTag === 'B')
@@ -680,7 +683,6 @@ Page({
       this._refreshLeaveImageUrls();
       // 切换筛选后行数变化 ⇒ 让弹层把高度平滑补间到新内容高（roster 请假弹层同款接法）。
       // 必须在 setData 回调里调：此刻内容已重排，spring-scroll 才量得到新高度。
-      const sheet = this.selectComponent('#leaveHomeSheet');
       if (sheet && sheet.resizeScroll) sheet.resizeScroll();
     });
   },
@@ -691,16 +693,11 @@ Page({
     this.setData({ leaveHomeType: key }, () => this._applyLeaveHomeType());
   },
 
-  /** 小横条拖高落定：本页记住并落本地，关掉重开沿用；锁定后筛选不再改面板高度 */
+  /** 小横条吸附落档：只记录本次高度；关闭时组件自动清档，下次打开回到「刚好显示全部」 */
   onLeaveHomeResize(e) {
     const h = Number(e && e.detail && e.detail.height);
     if (!(h > 0)) return;
     this.setData({ leaveHomeSheetH: h });
-    try {
-      wx.setStorageSync('leaveHomeSheetH', h);
-    } catch (err) {
-      console.error('保存请假弹层高度失败', err);
-    }
   },
 
   /**
@@ -833,7 +830,12 @@ Page({
           leaveHomeListA: rows.filter(x => x.groupTag === 'A'),
           leaveHomeListB: rows.filter(x => x.groupTag === 'B'),
           leaveHomeLoading: false
-        }, () => this._refreshLeaveImageUrls());
+        }, () => {
+          this._refreshLeaveImageUrls();
+          // 辅导员入口同款：名单回来后补量一次，默认高度刚好露全人员
+          const sheet = this.selectComponent('#leaveHomeSheet');
+          if (sheet && sheet.resizeScroll) sheet.resizeScroll();
+        });
       })
       .catch((err) => {
         this.setData({ leaveHomeLoading: false });

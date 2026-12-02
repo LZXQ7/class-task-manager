@@ -21,6 +21,18 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const wxml = read('miniprogram/pages/home/index.wxml');
 const js = read('miniprogram/pages/home/index.js');
 
+/**
+ * 只在指定方法体内做替换（v1.0.9.21 探针漂移修复）：
+ * resizeScroll 与 selectComponent 现在在 _setLeaveHomeClass / 辅导员入口也有同款语句，
+ * 全局 replace 只命中第一处 ⇒ 变异打偏、判据假绿。判据本身不变，只把探针钉死在目标方法里。
+ */
+function replaceInMethod(src, method, from, to) {
+  const re = new RegExp('(  ' + method + '\\(\\)\\s*\\{[\\s\\S]*?\\n  \\},)');
+  const m = re.exec(src);
+  if (!m || m[1].indexOf(from) < 0) return src;
+  return src.slice(0, m.index) + m[1].replace(from, to) + src.slice(m.index + m[1].length);
+}
+
 /** 判据副本：输入 (wxml, js) → 8 位布尔；主判据与变异自证共用，避免两套判据漂移 */
 function judge(W, J) {
   const tags = W.match(/<bottom-sheet[^>]*>/g) || [];
@@ -75,12 +87,12 @@ const muts = [
   },
   {
     name: 'M3 去掉回调里的 resizeScroll ⇒ 无触发',
-    run: () => judge(wxml, js.replace('if (sheet && sheet.resizeScroll) sheet.resizeScroll();', '')),
+    run: () => judge(wxml, replaceInMethod(js, '_applyLeaveHomeType', 'if (sheet && sheet.resizeScroll) sheet.resizeScroll();', '')),
     key: 'callsResize'
   },
   {
     name: 'M4 selectComponent 选错弹层 ⇒ 拿到 null',
-    run: () => judge(wxml, js.replace("selectComponent('#leaveHomeSheet')", "selectComponent('#wrongSheet')")),
+    run: () => judge(wxml, replaceInMethod(js, '_applyLeaveHomeType', "selectComponent('#leaveHomeSheet')", "selectComponent('#wrongSheet')")),
     key: 'rightInstance'
   },
   {

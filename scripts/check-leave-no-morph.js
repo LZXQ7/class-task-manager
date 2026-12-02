@@ -123,7 +123,7 @@ Object.keys(P).forEach((k) => { P[k] ? ok(LABEL[k]) : fail(LABEL[k]); });
 
 /* ---------------- ② 变异自证（改坏一处，对应判据必须翻红） ---------------- */
 console.log('\n── ② 变异自证（内存改坏，不改磁盘）');
-const SHEET_LINE = '  <bottom-sheet id="leaveHomeSheet" show="{{leaveHomeShow}}" title="{{leaveHomeViewTitle}}" resizeAnim="{{true}}" resizeHandle="{{true}}" initialHeight="{{leaveHomeSheetH}}" bind:resize="onLeaveHomeResize" bind:close="onLeaveHomeClose">';
+const SHEET_LINE = '  <bottom-sheet id="leaveHomeSheet" show="{{leaveHomeShow}}" title="{{leaveHomeViewTitle}}" resizeAnim="{{true}}" resizeHandle="{{true}}" resizeDetents="{{leaveHomeDetents}}" bind:resize="onLeaveHomeResize" bind:close="onLeaveHomeClose">';
 const MUTATIONS = [
   { name: '把 origin-rect 接回请假弹层', file: 'hw', probe: 'noOriginProp',
     from: SHEET_LINE, to: SHEET_LINE.replace(' bind:close', ' origin-rect="{{leaveHomeOriginRect}}" bind:close') },

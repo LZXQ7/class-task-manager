@@ -34,8 +34,17 @@ const MAX_MS = 420;
 const RESIZE_ANIM_MS = 260;
 /** 高度过渡的最小区差（px）：小于它不播动画 —— 内容微调时播反而像卡顿 */
 const RESIZE_MIN_DIFF = 8;
-/** v1.0.9.20：用户拖小横条定高的下限（px）—— 再矮就只剩筛选栏，且回弹会撞到底 */
+/** v1.0.9.20 兼容：调用方没传 resizeDetents 时，自由夹取的下限（px） */
 const MIN_RESIZE_H = 240;
+/**
+ * v1.0.9.21：小横条**磁吸**参数（档位由使用方按窗口高比例传入，如 [0.3, 0.5, 0.7]）。
+ * · SNAP_RADIUS：进入档位这个半径内开始被吸（px）；
+ * · SNAP_PULL：最贴近档位时被拉过去的比例（留一点跟手余量，不生硬贴死）；
+ * · SNAP_EDGE：最高/最低档之外的软边界余量，越界继续用 rubber() 指数衰减顶住。
+ */
+const SNAP_RADIUS = 56;
+const SNAP_PULL = 0.85;
+const SNAP_EDGE = 60;
 /** 开场静默期（ms，v1.0.7）：入场 transform 是 240ms，这段时间内不做高度过渡 */
 const OPEN_SETTLE_MS = 260;
 
@@ -133,7 +142,13 @@ Component({
      * 小横条用 `catchtouch*`，手势不会冒泡到标题栏，避免一拖既改高度又关弹层。
      */
     resizeHandle: { type: Boolean, value: false },
-    /** 打开时沿用的用户定高（px，0 = 自适应）—— 使用方从本地缓存读回来传进来 */
+    /**
+     * v1.0.9.21：小横条的**固定停靠档**（窗口高比例数组，如 [0.3, 0.5, 0.7]）。
+     * 拖到接近某档时被吸过去，松手必定停在某一档 —— 不允许任意 px 停下。
+     * 默认 [] = 老行为（自由夹取 [240px, cap]），其它弹层零影响。
+     */
+    resizeDetents: { type: Array, value: [] },
+    /** v1.0.9.20 兼容属性（px，0 = 自适应）；1.0.9.21 首页不再传，重开一律回内容自适应 */
     initialHeight: { type: Number, value: 0 },
     /**
      * v1.0.9.0 #3 底部抽屉三档吸附：中间停靠档（百分比数组，相对面板高度）。
@@ -204,16 +219,18 @@ Component({
     /* 关闭（active 落回 false）后清掉拖拽内联样式 —— 否则残留的 inline opacity/transform
        会盖住 class 规则（下一次打开时面板停在半途）。 */
     active(v) {
+      // v1.0.9.21：关闭即回到「默认刚好显示全部人员」—— 丢掉本次拖定的档位，
+      // 下次打开重新按内容自适应量高。普通弹层没有 _userH，逻辑零影响。
+      if (!v && this.properties.resizeHandle) {
+        this._userH = 0;
+        this._lastPanelH = 0;
+      }
       if (!v && (this.data.dragStyle || this.data.maskStyle || this.data.dragging
         || this.data.resizeCls || this.data.resizeStyle)) {
-        // v1.0.9.20：用户拖定的高度要跨开关保留（切筛选 / 关掉重开都不再忽高忽低）。
-        // 只有锁定了才保留 resizeStyle；普通弹层仍按老规矩全清，零影响。
-        const keepH = this.properties.resizeHandle && this._userH ? this._userH : 0;
         this.setData({
           dragging: false, dragStyle: '', maskStyle: '',
-          resizeCls: '', resizeStyle: keepH ? 'min-height:' + keepH + 'px; max-height:' + keepH + 'px;' : ''
+          resizeCls: '', resizeStyle: ''
         });
-        this._lastPanelH = keepH;   // 锁定高度直接用；否则下次打开重新量
         this._openedAt = 0;
         this._resizePending = false;
         this._resizeDrag = null;
@@ -687,12 +704,45 @@ Component({
       this._snapTo(y, h, v, hasDetents);
     },
 
-    /* ================= 小横条拖高锁定（v1.0.9.20） =================
+    /* ================= 小横条：三档磁吸定高（v1.0.9.21） =================
      * 与标题栏的下拉关闭是**两套手势**：这里只改 min/max-height 夹紧值，
      * 不碰 transform，所以不会和半开档 / 关闭动画互相打断。
-     * 松手后 _userH 一落定，_animateResize 就永久放行 ⇒ 筛筛选不再忽高忽低。 */
+     * 默认 = 内容自适应（「全部」筛选刚好把请假人员露全）；首次切筛选或拖小横条
+     * 即锁定高度，之后内容怎么变都不动面板；关闭丢掉锁定 ⇒ 重开又回默认。 */
 
-    /** 按下小横条：记下起始高度，停掉正在播的高度补间（跟手期不要过渡） */
+    /**
+     * 档位像素高 = 窗口高 × 比例，再夹到面板上限。
+     * 拿不到窗口高 / 没传档位 ⇒ 返回 []，松手退回 v1.0.9.20 的自由夹取（不硬停）。
+     */
+    _detentPx() {
+      const raw = Array.isArray(this.properties.resizeDetents) ? this.properties.resizeDetents : [];
+      const app = getApp && getApp();
+      const win = (app && app.globalData && app.globalData.windowHeight) || 0;
+      if (!win || !raw.length) return [];
+      const cap = this._capPx() || win * CAP_RATIO;
+      const arr = [];
+      raw.forEach(function (r) {
+        const n = Number(r);
+        if (n > 0 && n < 1) arr.push(Math.round(clamp(n * win, 1, cap)));
+      });
+      return arr.sort(function (a, b) { return a - b; });
+    },
+
+    /**
+     * 首次切筛选时固化当前高度：把「全部」下刚好露全人员的高度记为 _userH，
+     * 之后 _animateResize 早退 ⇒ 切其它类型不再忽高忽低。
+     * 已经拖过档位的不再改（尊重用户手动选的档）。
+     */
+    lockHeight() {
+      if (!this.properties.resizeHandle || this._userH) return;
+      const h = this._lastPanelH || this._panelH || 0;
+      if (!h) return;
+      this._userH = h;
+      this._lastPanelH = h;
+      this._setResizeClamp(h, false);
+    },
+
+    /** 按下小横条：记下起始高度与档位，停掉正在播的高度补间（跟手期不要过渡） */
     onGrabStart(e) {
       if (!this.properties.resizeHandle || !this.data.active) return;
       const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
@@ -703,7 +753,8 @@ Component({
       this.setData({ resizeCls: '' });
       const base = this._userH || this._lastPanelH || this._panelH || 0;
       this._resizeDrag = {
-        y0: t.clientY, h0: base, lastY: t.clientY, lastT: Date.now(), v: 0, moved: false, h: base
+        y0: t.clientY, h0: base, lastY: t.clientY, lastT: Date.now(), v: 0,
+        moved: false, h: base, detents: this._detentPx()
       };
       if (!base) {
         const self = this;
@@ -726,23 +777,47 @@ Component({
       if (Math.abs(delta) > 3) d.moved = true;
       const h0 = d.h0 || MIN_RESIZE_H;
       let h = h0 - delta;
+      const detents = d.detents || [];
       const cap = this._capPx() || Math.round(h0 * 1.4);
-      if (h < MIN_RESIZE_H) h = MIN_RESIZE_H - rubber(MIN_RESIZE_H - h);
-      if (h > cap) h = cap + rubber(h - cap);
+      // 软边界：最高/最低档之外再留 SNAP_EDGE 余量，越过才用 rubber 阻尼（不是硬停）
+      const lo = detents.length ? detents[0] - SNAP_EDGE : MIN_RESIZE_H;
+      const hi = detents.length ? detents[detents.length - 1] + SNAP_EDGE : cap;
+      if (h < lo) h = lo - rubber(lo - h);
+      if (h > hi) h = hi + rubber(h - hi);
+      // 磁吸：进入半径后按接近程度把 h 往档位拉（越近吸得越紧，仍留一点跟手感）
+      let target = null; let best = Infinity;
+      detents.forEach(function (dh) {
+        const gap = Math.abs(h - dh);
+        if (gap < best) { best = gap; target = dh; }
+      });
+      if (target != null && best < SNAP_RADIUS) {
+        h = h + (target - h) * SNAP_PULL * (1 - best / SNAP_RADIUS);
+      }
       d.h = h;
       const px = Math.max(1, Math.round(h));
       // 成对下发：只写一头会出现「变高被 auto 顶上去 / 变矮被地板压回去」的硬跳。
       this.setData({ resizeStyle: 'min-height:' + px + 'px; max-height:' + px + 'px;' });
     },
 
-    /** 松手：夹回合法区间 → 带轻微 overshoot 的回弹落位 → 通知页面持久化 */
+    /** 松手：吸附到最近档（速度投影微调）→ 带 Bounce 的回弹落位 → 通知页面 */
     onGrabEnd() {
       const d = this._resizeDrag;
       this._resizeDrag = null;
       if (!d || !d.moved) return;                     // 只是点了一下小横条：不改高度
-      const cap = this._capPx() || Math.round((d.h0 || 480) * 1.4);
-      // 速度投影：快速轻扫多滑一点，落点更贴手感；方向取反（向下 ⇒ 更矮）。
-      let h = clamp((d.h == null ? d.h0 : d.h) - (d.v || 0) * 40, MIN_RESIZE_H, cap);
+      const detents = d.detents || [];
+      const raw = (d.h == null ? d.h0 : d.h) - (d.v || 0) * 40;
+      let h;
+      if (detents.length) {
+        let best = Infinity;
+        h = detents[0];
+        detents.forEach(function (dh) {
+          const gap = Math.abs(dh - raw);
+          if (gap < best) { best = gap; h = dh; }
+        });
+      } else {
+        const cap = this._capPx() || Math.round((d.h0 || 480) * 1.4);
+        h = clamp(Math.round(raw), MIN_RESIZE_H, cap);   // 兼容老调用方：自由夹取
+      }
       h = Math.round(h);
       this._userH = h;
       this._lastPanelH = h;
