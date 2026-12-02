@@ -381,7 +381,7 @@
        1.0.6：行尾的「撤销」换成「假条 / 传假条」（撤销**只在请假登记里保留**，
        首页离登记入口太远、误触成本高），弹层底部补一行去登记的入口把撤销接回来。 -->
   <!-- v1.0.8.40：共享元素转场已回退 —— 标准贴底抽屉，从底部升起（.24s），点空白关闭。 -->
-  <bottom-sheet show="{{leaveHomeShow}}" title="{{leaveHomeViewTitle}}" bind:close="onLeaveHomeClose">
+  <bottom-sheet id="leaveHomeSheet" show="{{leaveHomeShow}}" title="{{leaveHomeViewTitle}}" resizeAnim="{{true}}" bind:close="onLeaveHomeClose">
     <view class="lv">
       <view wx:if="{{demo}}" class="lv-pin">体验版常驻 · 展示演示班全部请假（含过期/未来）</view>
       <!-- 请假类型筛选（2026-12-02）：只筛展示列表，A/B 分组与假条入口不变 -->

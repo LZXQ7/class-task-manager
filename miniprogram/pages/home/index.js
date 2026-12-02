@@ -667,7 +667,13 @@ Page({
     this.setData({
       leaveHomeListA: hit.filter((x) => x.groupTag === 'A'),
       leaveHomeListB: hit.filter((x) => x.groupTag === 'B')
-    }, () => this._refreshLeaveImageUrls());
+    }, () => {
+      this._refreshLeaveImageUrls();
+      // 切换筛选后行数变化 ⇒ 让弹层把高度平滑补间到新内容高（roster 请假弹层同款接法）。
+      // 必须在 setData 回调里调：此刻内容已重排，spring-scroll 才量得到新高度。
+      const sheet = this.selectComponent('#leaveHomeSheet');
+      if (sheet && sheet.resizeScroll) sheet.resizeScroll();
+    });
   },
 
   onLeaveHomeTypeFilter(e) {

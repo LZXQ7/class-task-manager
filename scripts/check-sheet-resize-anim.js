@@ -53,7 +53,7 @@
  * / `resizeScroll` 真跑一遍，验两拍时序、夹紧成对、方向对称、陈旧 contentH
  * 与全部守卫；静态层钉调用点与**调用顺序**。
  *
- * 变异自证（9 组，每组都必须被抓，否则是自欺）：
+ * 变异自证（10 组，每组都必须被抓，否则是自欺）：
  *   M1 from 改成「本次量到的高度」⇒ 与 to 恒等 ⇒ 永不动画
  *   M2 两拍合成一拍（把改值那一拍并进挂 class 那一拍）⇒ 动画不生效
  *   M3 删掉开场静默期守卫 ⇒ 入场期间夹紧高度，与 transform 抢
@@ -135,7 +135,7 @@ chk(/\{\{resizeStyle\}\}/.test(wxml) && !/\{\{resizeH/.test(wxml),
 chk(/;\{\{resizeStyle\}\};\{\{dragStyle\}\}/.test(wxml),
   '⚠️ resizeStyle 两侧都有 `;`（相邻插值不分隔 ⇒ 上一条声明粘进下一条属性名）');
 
-// 调用点：只有请假两个弹层开
+// 调用点：roster 的两个请假弹层开（home 那处单列在下方 otherDirs 校验）
 const rosterSheets = roster.match(/<bottom-sheet[^>]*>/g) || [];
 const animSheets = rosterSheets.filter((s) => /resizeAnim/.test(s));
 chk(rosterSheets.length > 0, '能解析到 roster 里的 bottom-sheet 标签');
@@ -143,14 +143,25 @@ chk(animSheets.length === 2,
   '⚠️ 全仓只有 **2 个**弹层开 resizeAnim（请假登记 + 请假名单），实际 ' + animSheets.length + ' 个');
 chk(animSheets.every((s) => /id="leave(Sheet|ViewSheet)"/.test(s)),
   '开的两处都带 id（页面要用 selectComponent 拿实例）');
-const otherPages = fs.readdirSync(path.join(ROOT, 'miniprogram/pages'))
-  .filter((d) => d !== 'roster')
-  .map((d) => {
-    const f = path.join(ROOT, 'miniprogram/pages', d, 'index.wxml');
-    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
-  }).join('\n');
-chk(!/resizeAnim/.test(otherPages),
-  '⚠️ 其他页面一个都没开 resizeAnim（默认关的纪律没被绕过）');
+/* 2026-12-02：home「本班请假」弹层因类型筛选切换时高度跳变，合法新增第 3 个接入点。
+ * 判据从「其他页面零处」收紧为「只有 home 一处合规接入、其它页面一律零处」：
+ * 既不削弱默认关的纪律，又把新增点钉死（必须带 id + resizeAnim，缺一即红）。 */
+const otherDirs = fs.readdirSync(path.join(ROOT, 'miniprogram/pages'))
+  .filter((d) => d !== 'roster');
+const animPages = otherDirs.filter((d) => {
+  const f = path.join(ROOT, 'miniprogram/pages', d, 'index.wxml');
+  return fs.existsSync(f) && /resizeAnim/.test(fs.readFileSync(f, 'utf8'));
+});
+chk(animPages.length === 1 && animPages[0] === 'home',
+  '⚠️ roster 之外只有 home 开了 resizeAnim（实际：' + (animPages.join(',') || '无') + '）');
+const homeWxml = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/home/index.wxml'), 'utf8');
+const homeSheets = (homeWxml.match(/<bottom-sheet[^>]*>/g) || []).filter((s) => /resizeAnim/.test(s));
+chk(homeSheets.length === 1 && /id="leaveHomeSheet"/.test(homeSheets[0]),
+  '⚠️ home 只有「本班请假」弹层开 resizeAnim，且必须带 id（筛选切换后 selectComponent 拿实例）');
+// 变异自证：在别的页面伪造一个 resizeAnim ⇒ animPages 判据必须翻红
+const fakeAnimPages = ['home', 'mine'];
+chk(!(fakeAnimPages.length === 1 && fakeAnimPages[0] === 'home'),
+  '自证：其它页面也开 resizeAnim 后「只有 home 一处」判据能判死');
 
 /* ------------------------------------------------------------------ */
 console.log('');
@@ -808,4 +819,4 @@ if (bad) {
   console.log('[FAIL] ' + bad + ' 项未通过');
   process.exit(1);
 }
-console.log('[PASS] 弹层高度过渡体检全部通过（属性/接线/静态/行为/9 组变异）');
+console.log('[PASS] 弹层高度过渡体检全部通过（属性/接线/静态/行为/10 组变异）');

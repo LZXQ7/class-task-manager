@@ -277,3 +277,9 @@
 - **触发文件**：`miniprogram/pages/leave/index.wxml`（真红修复：nav-bar 接 `sheet-open="{{rejectSheetShow}}"`）、`scripts/check-chip-anim.js`、`scripts/check-home-personal-course.js`、`scripts/check-icp.js`、`scripts/check-leave-tag-realtime.js`、`scripts/check-notice-class.js`、`scripts/check-notice-v2.js`、`scripts/check-notice.js`、`scripts/check-perf.js`、`scripts/check-positions-sync.js`、`scripts/check-roster-hidden-staff.js`、`scripts/check-sheet-arrow-slot-arc.js`（以上 11 个门禁判据与变异自证随现行实现校正）、`DECISIONS.md`（本条）。
 - **确认结果**：用户明确要求「修复」，无产品方向分歧，按排查纪律直接落地。真红（leave 返回箭头）属呈现改动，真机效果由本人设体验版验收；10 项假红对线上零影响，只是恢复门禁的回归拦截能力。全量门禁由 214 过 / 11 红 → **225 过 / 0 红**（历史首次零红），全部变异自证保留或增强。云函数与数据库零改动；真红是纯前端，上传后即生效。
 ---
+
+- **需求原话**：「切换筛选，弹层高度没有过渡动画，而是直接变低／变高到位的」（附两张真机截图：全部 5 人 vs 公假 3 人，弹层高度瞬变）。
+- **我理解的口径**：这不是组件缺陷——bottom-sheet 的高度过渡机制（`resizeAnim` + `resizeScroll`）早已存在且 roster 的请假弹层用得好好的。真因是**首页「本班请假」弹层三处都没接**：① 标签没开 `resizeAnim`；② 没 id（拿不到实例）；③ `_applyLeaveHomeType()` 的 setData 回调只刷图片、没调 `resizeScroll()`。内容行数一变，面板 `height:auto` 就被直接撑高/压低，无补间。修复=补齐这三处，与 roster 同款接法（在 setData 回调里调，此刻内容已重排才量得到新高度）。纯前端、只读交互，不动后端。
+- **触发文件**：`miniprogram/pages/home/index.wxml`（请假弹层加 `id="leaveHomeSheet"` + `resizeAnim="{{true}}"`）、`miniprogram/pages/home/index.js`（`_applyLeaveHomeType` 的 setData 回调内 `selectComponent('#leaveHomeSheet').resizeScroll()`）、`scripts/check-leave-home-filter-resize.js`（新建门禁：8 判据 + 5 组变异自证）、`scripts/check-sheet-resize-anim.js`（判据从「其它页面零处」更新为「只有 home 一处合规接入、其它零处」，10 组变异）、`scripts/check-leave-no-morph.js`（贴底抽屉 tag 判据与变异锚点随现行写法更新，仍禁 float/origin-rect/face slot）、`DECISIONS.md`（本条）。
+- **确认结果**：用户以截图 + 单句描述明确的动效缺失，无产品方向分歧，按排查纪律先建可变红回路（新门禁 6 项红复现）→ 修复 → 转绿 → 变异全抓。判据更新均为「钉同一不变量的现行写法」而非削弱：新增接入点被"只有 home 一处"反向锁死，no-morph 的禁止项一字未删。全量门禁 **226 过 / 0 红**（新增 1 门禁，225→226）。真机效果由本人设体验版验收（切筛选时弹层高度平滑补间、非瞬变）；云函数与数据库零改动。
+---
