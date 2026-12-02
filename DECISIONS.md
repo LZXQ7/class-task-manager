@@ -246,3 +246,11 @@
 - **触发文件**：`cloudfunctions/duty/index.js`（detail 首批并行加 class 查询 + 返回 className）、`miniprogram/components/duty-sheet/index.js`（canCopy 权限 + 观察器纳入 + onCopyDetail 文案拼装）、`miniprogram/components/duty-sheet/index.wxml`（footer 复制按钮）、`miniprogram/components/duty-sheet/index.wxss`（.ds-btn.copy 独占行 + flex-wrap）、`scripts/check-duty-copy-detail.js`（新建）、`DECISIONS.md`（本条）。
 - **确认结果**：用户以文字明确四行文案格式与举例，无产品方向分歧；本轮按规则派单机械落地，不再发 ask。真机效果由本人设体验版验收，门禁只保证逻辑契约与权限隔离，不判定视觉。上传/发版与云函数部署由用户另行拍板，不擅自执行。
 ---
+
+## 2026-12-02 · 复制值日详情权限口径修正：所有班委
+
+- **需求原话**：「复制值日详情，所有班委都有权限」。
+- **我理解的口径**：这是对同日上一条口径的**修正**，只换权限位、四行文案/班级名来源/footer 布局/组件复用全部保持不变。①**权限真源**：改用 `app.canLeave()` —— `auth.login` 权威下发的 `canLeave = guard.isSuper(m) || guard.isCommittee(m)`，即超管 + 全部学生班委（role ∈ {ADMIN, MONITOR} 且 group_tag<>'X'），班长 / 副班长 / 生活委员 / 学习委员 etc. 全覆盖，普通成员与教职工辅导员看不到。②**为什么不选其它口径**：`canSchedule()` 只含超管 | 本班生活委员，漏掉班长和学习委员等，正是用户要修的缺陷；`isAdmin()` 只看 role、把 X 组辅导员也算进来，与 guard 明写「别混用」的学生班委口径冲突；`isSuper()` 更窄。③**安全边界**：复制是只读动作、不写库，前端只决定入口显隐，无需新增云函数校验；后端 `duty.detail` 本身不区分身份（普通成员也能打开值日详情），所以本次只做按钮可见性收敛，不收紧详情接口。④**门禁**：`check-duty-copy-detail.js` 判据从 canSchedule 改钉 canLeave，新增两条变异自证——退回 canSchedule（漏班长/学习委员）与误用 isAdmin（误含辅导员）都必须翻红；旧变异（isSuper / 去权限判断）继续保留。⑤**生效条件**：纯前端改动，auth 已下发 canLeave（1.0.9.8 起），无需重部署云函数，前端上传后即生效。
+- **触发文件**：`miniprogram/components/duty-sheet/index.js`（canCopy 改 app.canLeave + 注释同步）、`miniprogram/components/duty-sheet/index.wxml`（按钮注释同步）、`scripts/check-duty-copy-detail.js`（判据与变异自证同步）、`DECISIONS.md`（本条）。
+- **确认结果**：用户以单句明确修正口径，无产品方向分歧，按规则直接落地。真机效果由本人设体验版验收；门禁只保证逻辑契约，不判定视觉。
+---

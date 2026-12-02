@@ -48,7 +48,7 @@ Component({
     detail: null,
     isAdmin: false,
     isSuper: false,
-    /** 生活委员 / 超管（排班权）：可复制值日详情给任课教师（2026-12-02）。只读动作，不做打卡。 */
+    /** 所有班委（超管 | 学生班委，auth.login 下发 canLeave）：可复制值日详情给任课教师（2026-12-02）。只读动作，不做打卡。 */
     canCopy: false,
     mineActs: false,        // 本人可发起请假 / 换班
     canAct: false,          // 底部操作区是否出现
@@ -75,7 +75,7 @@ Component({
     /* 底部操作条有无：三种形态（可操作 / 还原换人 / 调整中）全靠它决定 footer 是否渲染 */
     'canAct, canCopy, adjusting, detail': function (canAct, canCopy, adjusting, detail) {
       // canCopy 也要撑起 footer：普通值日（非本人、非超管）本无操作按钮，
-      // 但生活委员仍要能复制详情，不能因为 canAct=false 就把整个 footer 藏掉。
+      // 但班委仍要能复制详情，不能因为 canAct=false 就把整个 footer 藏掉。
       const need = !!(canAct || canCopy || adjusting || (detail && detail.reassign));
       if (need !== this.data.showFoot) this.setData({ showFoot: need });
     },
@@ -125,8 +125,9 @@ Component({
             detail: d,
             isAdmin: !!(app && app.isAdmin && app.isAdmin()),
             isSuper,
-            // 排班权（超管 | 本班生活委员）才显示复制按钮；普通成员看不到。
-            canCopy: !!(app && app.canSchedule && app.canSchedule()),
+            // 所有班委（超管 | 学生班委）才显示复制按钮；普通成员 / 教职工辅导员看不到。
+            // 用后端 auth.login 权威下发的 canLeave，而不是 canSchedule（只含生活委员，会漏掉班长/学习委员等）。
+            canCopy: !!(app && app.canLeave && app.canLeave()),
             mineActs,
             canAct: mineActs || isSuper,
             startDate: d && d.duty ? d.duty.classDate : '',

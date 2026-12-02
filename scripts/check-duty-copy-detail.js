@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
  * 门禁：值日详情弹层「复制值日详情」按钮（2026-12-02 需求②）
- *   生活委员 / 超管（排班权）点开值日详情后，footer 下方「复制值日详情」按钮，
- *   复制四行纯文本：上课时间 / 任课教师 / 上课班级 / 打扫卫生名单。
+ *   所有班委（超管 | 学生班委，auth.login 下发 canLeave）点开值日详情后，footer 下方
+ *   「复制值日详情」按钮，复制四行纯文本：上课时间 / 任课教师 / 上课班级 / 打扫卫生名单。
+ *   2026-12-02 口径修正：原 canSchedule 只含生活委员，漏掉班长/学习委员等班委。
  *
  * 判据覆盖：后端 duty.detail 并行下发 className + 返回字段
- *          + 组件 canCopy 权限口径（canSchedule）+ footer 观察器纳入 canCopy
+ *          + 组件 canCopy 权限口径（canLeave=所有班委）+ footer 观察器纳入 canCopy
  *          + WXML 按钮 wx:if 条件 + JS 文案拼装四行 + 剪贴板调用
  *          + WXSS 独占一行样式。
  * 变异自证：改坏任一处必须翻红。
@@ -52,8 +53,8 @@ function judge(s) {
 
   /* 组件：canCopy 权限口径 */
   p(/canCopy:\s*false/.test(s.sheetJs), '组件 data 缺 canCopy 初值');
-  p(/canCopy:\s*!!\(app && app\.canSchedule && app\.canSchedule\(\)\)/.test(s.sheetJs),
-    'canCopy 未用 app.canSchedule（生活委员口径）');
+  p(/canCopy:\s*!!\(app && app\.canLeave && app\.canLeave\(\)\)/.test(s.sheetJs),
+    'canCopy 未用 app.canLeave（所有班委口径：超管 | 学生班委）');
   p(/'canAct, canCopy, adjusting, detail'/.test(s.sheetJs), 'footer 观察器未纳入 canCopy');
   p(/canAct \|\| canCopy \|\| adjusting/.test(s.sheetJs), 'footer need 未纳入 canCopy（普通值日无操作栏会藏掉复制按钮）');
 
@@ -98,7 +99,9 @@ const MUT = [
   //    短锚点会命中 home 而非 detail，导致变异没改到被判据检查的那段 → 假绿。
   { name: '后端不下发 className', file: 'dutyFn', from: '        reassign,\n        className,\n        duty: {', to: '        reassign,\n        duty: {' },
   { name: '后端不查班级名', file: 'dutyFn', from: "        pool.query('SELECT name FROM `class` WHERE id = ?', [classId])\n      ]);", to: '        Promise.resolve([[]])\n      ]);' },
-  { name: 'canCopy 改成 isSuper', file: 'sheetJs', from: 'canCopy: !!(app && app.canSchedule && app.canSchedule()),', to: 'canCopy: isSuper,' },
+  { name: 'canCopy 退回 canSchedule（漏掉班长/学习委员等班委）', file: 'sheetJs', from: 'canCopy: !!(app && app.canLeave && app.canLeave()),', to: 'canCopy: !!(app && app.canSchedule && app.canSchedule()),' },
+  { name: 'canCopy 改成 isAdmin（误含教职工辅导员）', file: 'sheetJs', from: 'canCopy: !!(app && app.canLeave && app.canLeave()),', to: 'canCopy: !!(app && app.isAdmin && app.isAdmin()),' },
+  { name: 'canCopy 改成 isSuper', file: 'sheetJs', from: 'canCopy: !!(app && app.canLeave && app.canLeave()),', to: 'canCopy: isSuper,' },
   { name: 'footer 观察器去掉 canCopy', file: 'sheetJs', from: "'canAct, canCopy, adjusting, detail'", to: "'canAct, adjusting, detail'" },
   { name: '文案去掉班级名', file: 'sheetJs', from: "'上课班级：' + (d.className || '本班')", to: "'上课班级：本班'" },
   { name: '名单去掉同伴', file: 'sheetJs', from: '(d.peers || []).forEach((x) => push(x.name));', to: '/* no peers */' },
