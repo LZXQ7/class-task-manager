@@ -462,7 +462,7 @@ const routes = {
       /* v1.0.8.72：详情加载加速 —— 原实现 7-10 次 DB 往返**全串行**（用户反馈「点开很慢」）。
          第一批 4 项互相独立（班级配置 / 主记录 / 调课表 / 操作日志），改 Promise.all 并行；
          peers 与 reassign 依赖主记录 d，放第二批。鉴权 getContext 在路由层，不在这里。 */
-      const [cfgResult, rowsResult, shiftsResult, logsResult] = await Promise.all([
+      const [cfgResult, rowsResult, shiftsResult, logsResult, clsResult] = await Promise.all([
         week.getConfig(pool, classId),
         pool.query(
           `SELECT d.*, s.day_of_week, s.period, s.group_scope, s.week_rule, s.kind AS sessionKind,
@@ -479,11 +479,15 @@ const routes = {
           `SELECT l.action, l.created_at, m.name AS operatorName, l.from_member, l.to_member
              FROM duty_log l LEFT JOIN member m ON m.id = l.operator_id
             WHERE l.duty_id = ? ORDER BY l.id DESC LIMIT 10`, [dutyId]
-        )
+        ),
+        // 班级全称（2026-12-02）：值日详情弹层「复制值日详情」要拼「上课班级：示例专业A1班」。
+        // 前端其它常驻接口都不返回班级名，只能在这里顺手多查一行（与首批并行，零额外往返）。
+        pool.query('SELECT name FROM `class` WHERE id = ?', [classId])
       ]);
       const cfg = cfgResult;
       const rows = rowsResult[0];
       const logs = logsResult[0];
+      const className = (clsResult[0] && clsResult[0][0] && clsResult[0][0].name) || '';
       const periods = week.periodMap(cfg);
       if (!rows.length) throw new BizError(41001, '值日不存在');
       const d = rows[0];
@@ -520,6 +524,7 @@ const routes = {
       }
       return {
         reassign,
+        className,
         duty: {
           id: d.id, dutyId: d.id, week: d.week, sessionId: d.session_id,
           classDate: String(d.class_date).slice(0, 10),

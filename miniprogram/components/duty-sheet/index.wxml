@@ -174,5 +174,8 @@
         {{submitLabel}}
       </view>
     </block>
+
+    <!-- 复制值日详情（2026-12-02）：生活委员 / 超管可见，只读动作、调整中不显示，独占一行避免与管理按钮挤 -->
+    <view wx:if="{{canCopy && !adjusting && detail}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ds-btn copy" bindtap="onCopyDetail">复制值日详情</view>
   </view>
 </bottom-sheet>
