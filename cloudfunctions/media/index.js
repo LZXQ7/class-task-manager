@@ -209,9 +209,13 @@ async function noticeTouchable(pool, ctx, payload, noticeId) {
              OR (n.scope IN ('COMMITTEE','POSITION','PICK') AND EXISTS (
                       SELECT 1 FROM notice_msg_target t WHERE t.notice_id = n.id AND t.member_id = ?))
           ))
-        )`,
+        )
+        /* 2026-12-02：请假审批结果 = 高度私人通知，读/删只让 target 里的当事人操作，
+         * 与 msgList 同口径，防绕过列表直接调 msgRead/msgDelete。超管 oversight 不越过此闸。 */
+        AND (n.title NOT IN ('请假已通过','请假未通过') OR EXISTS (
+              SELECT 1 FROM notice_msg_target tp WHERE tp.notice_id = n.id AND tp.member_id = ?))`,
     [noticeId, ...demoIds, ...demoIds, viewClassId, viewClassId, viewClassId, viewClassId,
-      viewClassId, isSuper ? 1 : 0, me.id, myClassId, myClassId, me.id]
+      viewClassId, isSuper ? 1 : 0, me.id, myClassId, myClassId, me.id, me.id]
   );
   return vis.length > 0;
 }
@@ -723,6 +727,12 @@ const routes = {
        * 只排除「我发的」这一支；审批人作为 target 仍照常可见。
        * 与日程提醒隐私约束同位置同写法；参数追加在其后、bind_time 之前。 */
       AND (n.title <> '请假待审批' OR n.publisher_id <> ?)
+      /* 2026-12-02：请假审批结果（已通过 / 未通过）= 高度私人通知，仅 target 里的当事人可见。
+       * 原分支②的超管短路 (isSuper=1) 与「发布者自己可见」会让超管/审批人看到发给别人的结果
+       * （用户示例成员13申请、示例成员11驳回后自己的号收到「你的请假申请未通过审批」实测复现）。
+       * 与「日程提醒」同位置同写法，只收窄这两条标题，其余通知 oversight 逐字不变。 */
+      AND (n.title NOT IN ('请假已通过','请假未通过') OR EXISTS (
+            SELECT 1 FROM notice_msg_target t3 WHERE t3.notice_id = n.id AND t3.member_id = ?))
       -- 只看「绑定之后」发布的通知：bind_time 是绑定时刻（存量成员上线时统一置基线），
       -- 发布早于绑定的（含历史测试通知）一律不显示（2026-09-25 用户定）。
       -- 体验模式（isDemo，与登录 demo 同源）例外：演示身份要看到演示班**全部**通知（含历史），
@@ -736,6 +746,7 @@ const routes = {
    me.id,  // 删除可见性约束 d.member_id
    me.id,  // 2026-11-30 日程提醒隐私约束 t2.member_id（须紧邻上一条，在 bind_time 之前）
    me.id,  // 2026-12-02 请假待审批：发布者（申请人）自己不可见
+   me.id,  // 2026-12-02 请假审批结果：仅 target（当事人）可见；超管 oversight 不越过
    ...(isDemo ? [] : [me.id]),
    ...demoIds, ...demoIds]
 );
