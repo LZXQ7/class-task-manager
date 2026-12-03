@@ -78,10 +78,10 @@ function fails(S) {
   ck(/LATE_PRESETS = \[1, 2, 3, 5, 10, 15\]/.test(S.pageJs), '迟到常用分钟档位 + 自定义输入');
   ck(/scoped\.map\(\(m\) =>/.test(S.pageJs), '保存覆盖课次适用组全部成员，不被筛选漏掉');
 
-  /* ---- 1.0.9.24：当天课次 + 分组筛选默认本账号（用户要求） ---- */
-  ck(/const dow = util\.weekdayOfNum\(this\.data\.date\)/.test(S.pageJs), '课次按所选日期的星期几收敛（仅显示当天的课）');
-  ck(/if \(dow && s\.day && s\.day !== dow\) return false;/.test(S.pageJs), '课次 day 与所选星期不一致被剔除');
-  ck(/day: Number\(s\.day\) \|\| 0/.test(S.pageJs), '课次映射保留后端下发的 day 字段');
+  /* ---- 当天课次 + 分组筛选默认本账号（1.0.9.25 改钉真源 classDate，深锁见 check-attendance-date.js） ---- */
+  ck(/api\.courseListWeek\(this\._payload\(\{ week: wk \}\)/.test(S.pageJs), '课次走 course.listWeek 真源（含周次规则/调课）');
+  ck(/if \(!s\.classDate \|\| s\.classDate !== date\) return false;/.test(S.pageJs), '按 classDate 过滤当天实际生效课次');
+  ck(/const wk = this\._weekOf\(this\.data\.date\)/.test(S.pageJs), '按所选日期算周次');
   ck(/sessionFilter: g \|\| 'ALL'/.test(S.pageJs) && /filter: g \|\| 'ALL'/.test(S.pageJs),
     '课次筛选与成员筛选默认当前账号分组，无 A/B 分组回落全体');
   ck(/onSessionFilterChange/.test(S.pageJs) && /bind:change="onSessionFilterChange"/.test(S.pageWxml),
@@ -188,8 +188,8 @@ variant('法律文本改回「不提供考勤」', (V) => {
 variant('名单档位写死 manage（班委被 40003 ⇒ 名单恒空）', (V) => {
   V.pageJs = V.pageJs.replace("public: this.data.canManage ? 'manage' : 'read'", "public: 'manage'");
 });
-variant('课次不再按当天星期过滤', (V) => {
-  V.pageJs = V.pageJs.replace('if (dow && s.day && s.day !== dow) return false;', '');
+variant('课次不再按 classDate 过滤当天', (V) => {
+  V.pageJs = V.pageJs.replace('if (!s.classDate || s.classDate !== date) return false;', '');
 });
 variant('两个分组筛选默认写死全体', (V) => {
   V.pageJs = V.pageJs.replace("sessionFilter: g || 'ALL',\n      filter: g || 'ALL',", "sessionFilter: 'ALL',\n      filter: 'ALL',");

@@ -9,9 +9,12 @@
  * ⚠️ WXML 里不能调函数：卡片状态、请假类型角标、课次文案全部在 JS 里算好再 setData。
  * ⚠️ 状态筛选只是展示层；保存覆盖「当前课次适用组」的全部在册成员，
  *    不让筛选漏掉没显示的人（否则 A 组课保存会把 B 组记录清成正常）。
- * ⚠️ 1.0.9.24：课次列表只显示所选日期对应星期几的课；课次分组筛选与成员分组筛选
- *    默认都跟随当前账号所在组（A/B），无 A/B 分组的账号（辅导员/未分组）默认全体。
- *    课次 day 取自 course.allSessions 的 day_of_week，星期换算用 util.weekdayOfNum。
+ * ⚠️ 1.0.9.24：课次分组筛选与成员分组筛选默认都跟随当前账号所在组（A/B），
+ *    无 A/B 分组的账号（辅导员/未分组）默认全体。
+ * ⚠️ 1.0.9.25 修复：课次列表改走 course.listWeek 真源（后端已应用周次规则 / 调课 / 放假，
+ *    每条带 classDate），按所选日期的 classDate 过滤「当天真正生效的课」。
+ *    1.0.9.24 误用 allSessions 原始 day（只比星期几），把奇数周/第13周的课、前4周才有的
+ *    全班课都列进本周 ⇒ 用户实锤。7 门课里 3 门是错误项。
  */
 const api = require('../../utils/api');
 const util = require('../../utils/util');
@@ -116,9 +119,12 @@ Page({
       setTimeout(() => { if (typeof wx.navigateBack === 'function') wx.navigateBack(); }, 900);
       return;
     }
-    // 登录晚于 onLoad：就绪后补一次身份，避免冷启动首屏被误判无权限
+    // 登录晚于 onLoad：就绪后补一次身份，避免冷启动首屏被误判无权限。
+    // 同时课次改走 listWeek 依赖 config.termStart 算周次，冷启动时 config 也晚于 onLoad，
+    // 所以身份就绪后必须重拉一次课次（否则首屏课次恒空）。
     if (app && app.globalData && !app.globalData.authChecked) {
       app.ready().then(() => {
+        this._loadSessions();
         const l = !!(app.canLeave && app.canLeave());
         const r = !!(app.canRosterEdit && app.canRosterEdit());
         const p2 = (app.globalData && app.globalData.profile) || null;
@@ -162,18 +168,45 @@ Page({
     // 考勤由 _applySessions 在课次确定后统一拉取，避免与空 sessionId 并发
   },
 
-  /** 课次列表（真源 = course.allSessions；展示 day/period/课程名/适用组） */
+  /**
+   * 日期 → 第几周（与后端 week.getWeek / 课程表页 tt.weekOfDate 同口径）。
+   * 真源 = app.globalData.config.termStart（与首页 / 课表同源），不用本地种子常量，
+   * 避免切班 / 换学期后周次算错。config 晚于 onLoad 就绪时用本地兜底重算。
+   */
+  _weekOf(date) {
+    const cfg = (getApp().globalData && getApp().globalData.config) || {};
+    const base = util.parseDate(cfg.termStart || '');
+    const d = util.parseDate(date);
+    if (!base || !d) return 0;
+    const diff = Math.round((d.getTime() - base.getTime()) / 86400000);
+    return diff < 0 ? 0 : (Math.floor(diff / 7) + 1);
+  },
+
+  /**
+   * 课次列表（真源 = course.listWeek：后端已应用周次规则 / 临时调课 / 法定放假 / 按天调课，
+   * 每条带 classDate = 该课次本周的实际日期）。
+   * 🔴 1.0.9.25 修复：上轮误用 allSessions 原始 day（只比星期几），把「奇数周 / 第13周的
+   *    习近平课」「前4周的全班语文」都列进了 12-03 第12周 ⇒ 用户实锤。改走 listWeek 真源。
+   */
   _loadSessions() {
-    api.courseAllSessions(this._payload(), { toast: false })
+    const wk = this._weekOf(this.data.date);
+    if (!wk) {
+      this.setData({ sessionsRaw: [], sessions: [], sessionLabel: '', sessionScope: '' }, () => this._decorate());
+      return;
+    }
+    api.courseListWeek(this._payload({ week: wk }), { toast: false })
       .then((r) => {
+        // 保洁课次（打扫410 / 大扫除）不在课表/考勤点名范围，口径与 data/timetable.js 的
+        // CLEAN_NAME_RE 一致（listWeek 未 SELECT s.kind，只能按名字过滤，与课程表页同源）。
+        const CLEAN_NAME = /打扫|大扫除/;
         const list = ((r && r.list) || [])
-          .filter((s) => s.kind !== 'CLEAN')
+          .filter((s) => !CLEAN_NAME.test(s.name || ''))
           .map((s) => ({
-            id: Number(s.id) || 0,
-            day: Number(s.day) || 0,
+            id: Number(s.sessionId) || 0,
+            classDate: String(s.classDate || '').slice(0, 10),
             label: periodText(s.period) + ' · ' + (s.name || '未命名课程'),
-            scope: s.group === 'A' || s.group === 'B' ? s.group : '',
-            scopeText: s.group === 'A' ? 'A 组' : (s.group === 'B' ? 'B 组' : '全班')
+            scope: s.groupScope === 'A' || s.groupScope === 'B' ? s.groupScope : '',
+            scopeText: s.groupScope === 'A' ? 'A 组' : (s.groupScope === 'B' ? 'B 组' : '全班')
           }));
         this.setData({ sessionsRaw: list }, () => this._applySessions());
       })
@@ -181,18 +214,18 @@ Page({
   },
 
   /**
-   * 把原始课次按「所选日期的星期几 + 课次分组筛选」收敛成当天可点名的课次。
-   * · 日期变 → 星期变 → 课次列表跟着变（1.0.9.24 用户要求「仅显示当天的课」）；
+   * 把真源课次按「所选日期实际生效 + 课次分组筛选」收敛成当天可点名的课次。
+   * · classDate === 所选日期：周次规则 / 调课 / 放假已由后端落进 classDate，这里只比实际日期；
    * · 分组筛选变 → 只留该组课 + 全班课，无分组账号选 ALL 时看到当天全部课；
    * · 当前选中的课次若被筛掉，落到第一条，并重新拉该课次考勤；
    * · 成员筛选按课次适用组联动：分组课锁该组，全班课回到本账号分组。
    */
   _applySessions() {
-    const dow = util.weekdayOfNum(this.data.date) || 0;
+    const date = this.data.date;
     const sf = this.data.sessionFilter || 'ALL';
     const raw = this.data.sessionsRaw || [];
     const list = raw.filter((s) => {
-      if (dow && s.day && s.day !== dow) return false;
+      if (!s.classDate || s.classDate !== date) return false;
       if (sf === 'ALL') return true;
       return !s.scope || s.scope === sf;
     });
@@ -304,10 +337,12 @@ Page({
   onDateChange(e) {
     const d = String((e.detail && e.detail.value) || '');
     if (!d || d === this.data.date) return;
+    const weekChanged = this._weekOf(d) !== this._weekOf(this.data.date);
     this.setData({ date: d, sheetShow: false }, () => {
       this._loadLeave();
-      // 星期变了要重算当天课次，再由 _applySessions 拉对应课次考勤
-      this._applySessions();
+      // 跨周则重拉该周真源课次；同周内换日只需按 classDate 重筛（全在 sessionsRaw 内）
+      if (weekChanged) this._loadSessions();
+      else this._applySessions();
     });
   },
 
