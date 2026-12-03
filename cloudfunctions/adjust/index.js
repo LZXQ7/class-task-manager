@@ -3,6 +3,7 @@
  * 原因仅预设 chips（COURSE/SICK/INTERN/OTHER），无自由文本。
  * action: swapCandidates / applySwap / applyLeave / listMine / pendingList / confirm / cancel
  *         + leaveBoard / addLeave / cancelLeave（1.0.5 需求④ 班委代登记请假）
+ *         + attendanceList / attendanceSave（2026-12-03 课堂考勤点名）
  *
  * 换班确认权（2026-09-24 调整）：
  *   超级管理员「换人」= schedule.reassign，直接替换、无需申请（可还原）；
@@ -409,6 +410,19 @@ function conflictSummaryOf(all, tuple) {
     items: items.slice(0, CONFLICT_MAX_ITEMS).map(x => ({ date: x.date, kind: x.kind, text: x.text })),
     summary: shown.join('；') + (items.length > shown.length ? ' 等 ' + items.length + ' 项' : '')
   };
+}
+
+/** 课堂考勤（2026-12-03 飞书需求）状态白名单与点名权。
+ *  canLeave（超管 + 学生班委）∪ canRosterEdit（超管 + 辅导员 + 班长）的后端同款：
+ *  显式列出四类，普通成员直接调接口也在 40003 被拒（前端藏入口 + 后端拦截双闸）。
+ *  不用 isAdmin()：X 组辅导员虽是 isAdmin，这里本来就允许辅导员，写出来更清楚。 */
+const ATT_STATUS = ['NORMAL', 'LATE', 'ABSENT'];
+function requireAttendanceEdit(ctx) {
+  const me = guard.requireBind(ctx);
+  if (!(guard.isSuper(me) || guard.isCommittee(me) || guard.isCounselor(me) || guard.isMonitor(me))) {
+    throw new BizError(40003, '仅班委或名册管理员可点名');
+  }
+  return me;
 }
 
 const routes = {
@@ -1691,6 +1705,83 @@ const routes = {
       await pool.query('DELETE FROM countdown_event WHERE id = ? AND member_id = ?', [id, me.id]);
       console.log(JSON.stringify({ fn: 'adjust', action: 'countdownDelete', by: me.id, id }));
       return { deleted: 1 };
+    }
+  },
+
+  /* ---------------- 课堂考勤（2026-12-03 飞书新需求）----------------
+   * 一行 = 某班某课次某上课日某成员的一条状态。请假不落本表，由 leaveBoard
+   * 现算带出（单一真源，撤销后自动消失）；本表只记班委现场点的 NORMAL/LATE/ABSENT。
+   */
+  attendanceList: {
+    auth: { needBind: true },
+    handler: async (payload, ctx) => {
+      guard.requireLeaveView(ctx);
+      const pool = getPool();
+      const classId = await guard.resolveClassId(pool, ctx, payload);
+      const date = normDate(payload.date) || week.todayStr();
+      const sessionId = Number(payload.sessionId) || 0;
+      const args = [classId, date];
+      let sql = 'SELECT member_id, status, late_minutes FROM attendance WHERE class_id = ? AND class_date = ?';
+      if (sessionId) { sql += ' AND session_id = ?'; args.push(sessionId); }
+      const [rows] = await pool.query(sql, args);
+      return {
+        date,
+        sessionId,
+        list: rows.map(r => ({
+          memberId: Number(r.member_id),
+          status: ATT_STATUS.indexOf(r.status) >= 0 ? r.status : 'NORMAL',
+          lateMinutes: Math.max(0, Number(r.late_minutes) || 0)
+        }))
+      };
+    }
+  },
+
+  attendanceSave: {
+    auth: { needBind: true },
+    handler: async (payload, ctx) => {
+      const me = requireAttendanceEdit(ctx);
+      const pool = getPool();
+      const classId = await guard.resolveClassId(pool, ctx, payload);
+      const date = normDate(payload.date);
+      const sessionId = Number(payload.sessionId) || 0;
+      if (!date || !sessionId) throw new BizError(41001, '请选择课次与上课日期');
+      const raw = Array.isArray(payload.records) ? payload.records : [];
+      if (!raw.length || raw.length > 200) throw new BizError(41001, '考勤名单不合法');
+      // 归一化：一人只留最后一条（前端本不该重复，后端再收口），状态白名单，迟到分钟夹到 [1,120]
+      const byId = new Map();
+      raw.forEach(r => {
+        const id = Number(r && r.memberId);
+        if (!id) return;
+        const status = ATT_STATUS.indexOf(r.status) >= 0 ? r.status : 'NORMAL';
+        const lateMinutes = status === 'LATE'
+          ? Math.min(120, Math.max(1, Number(r.lateMinutes) || 1))
+          : 0;
+        byId.set(id, { memberId: id, status, lateMinutes });
+      });
+      const recs = Array.from(byId.values());
+      if (!recs.length) throw new BizError(41001, '没有可保存的考勤记录');
+      const ids = recs.map(r => r.memberId);
+      const marks = ids.map(() => '?').join(',');
+      // 目标必须是本班在读学生（教职工 / 测试账号 / 已停用一律拒绝）
+      const [ms] = await pool.query(
+        "SELECT id FROM member WHERE class_id = ? AND status <> 'DISABLED' AND group_tag <> 'X' AND " + notTest('') + " AND id IN (" + marks + ")",
+        [classId].concat(ids)
+      );
+      if (ms.length !== ids.length) throw new BizError(41003, '只能给本班在读学生登记考勤');
+      const values = [];
+      const slots = [];
+      recs.forEach(r => {
+        slots.push('(?, ?, ?, ?, ?, ?, ?)');
+        values.push(classId, sessionId, date, r.memberId, r.status, r.lateMinutes, me.id);
+      });
+      await pool.query(
+        'INSERT INTO attendance (class_id, session_id, class_date, member_id, status, late_minutes, updated_by) VALUES ' +
+        slots.join(',') +
+        ' ON DUPLICATE KEY UPDATE status = VALUES(status), late_minutes = VALUES(late_minutes), updated_by = VALUES(updated_by)',
+        values
+      );
+      console.log(JSON.stringify({ fn: 'adjust', action: 'attendanceSave', by: me.id, classId, sessionId, date, count: recs.length }));
+      return { saved: recs.length, date, sessionId };
     }
   }
 };

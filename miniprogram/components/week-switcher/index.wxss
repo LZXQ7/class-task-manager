@@ -84,11 +84,16 @@
   display: flex;
   flex-direction: row;
   align-items: center;
+  /* 2026-12-03 方案一：小屏下「第 N 周 · 单/双周」+ 回本周 + 状态标签必须同行，
+   * 不换行也不裁切；胶囊自身 flex-shrink:0，剩余空间不足时由日期卡整体挤压。 */
+  flex-wrap: nowrap;
   margin-top: 4rpx;
   font-size: 22rpx;
   line-height: 1.4;
   color: var(--text-3);
 }
+/* 周次文字：与「回本周」同行时不允许折行，保证小屏不裁切 */
+.ws-odd { white-space: nowrap; }
 /* 「本周」标记：圆点 + 文字同色，整体作为一个整体块（旧版只有孤零零一个蓝点） */
 .ws-now {
   display: flex;
@@ -105,6 +110,23 @@
   background: var(--brand);
   margin-right: 6rpx;
 }
+/* 「回本周」胶囊（2026-12-03 方案一）：占原「本周」槽位。
+ * 紧凑尺寸是为了小屏下与 oddText / statusText 同行不裁切；颜色全部走令牌并带兜底（M3）。
+ * 锁定态（生成中 / 发布中）只压暗、由 JS 早退拦点击，与左右箭头的锁定语义一致。 */
+.ws-back {
+  flex-shrink: 0;
+  margin-left: 12rpx;
+  padding: 0 10rpx;
+  height: 32rpx;
+  line-height: 32rpx;
+  border-radius: 10rpx;
+  background: var(--brand-light, rgba(51, 112, 255, 0.12));
+  color: var(--brand, #3370FF);
+  font-size: 20rpx;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ws-back.off { opacity: .36; }
 /* 发布状态标签：跟在下行末尾；无状态时（课表页）整行自然居中 */
 .ws-status {
   margin-left: 12rpx;

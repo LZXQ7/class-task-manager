@@ -2095,7 +2095,27 @@ _clockNow() {
       .catch(() => this.setData({ addBusy: false }));
   },
 
-  /* ---------------- 导入名单（粘贴 / Excel → 预览 → 确认） ---------------- */
+  /**
+   * 2026-12-03：成员与分组页的「导入名单」入口换成「考勤」。
+   * 权限 = canLeave（班委/超管）|| canRosterEdit（名册管理）；普通成员看不到按钮，
+   * 后端 attendanceList/Save 还会再拦一次（前端藏入口 + 后端守卫双闸）。
+   * 批量导入能力未删，仍在班级管理页（pages/classes）走 member.import* 原接口。
+   */
+  onAttendanceOpen() {
+    if (!this.data.canLeave && !this.data.canRosterEdit) {
+      util.toast('你没有考勤权限');
+      return;
+    }
+    const name = String(this.data.navTitle || '').replace(/ · 成员$/, '');
+    wx.navigateTo({
+      url: '/pages/attendance/index?classId=' + (this.data.classId || 0)
+        + '&name=' + encodeURIComponent(name === '成员与分组' ? '' : name)
+    });
+  },
+
+  /* ---------------- 导入名单（粘贴 / Excel → 预览 → 确认） ----------------
+   * 入口已从本页按钮行移除（改为「考勤」）；批量导入仍由 classes 页调用，本段保留
+   * 供历史深链 / 兼容旧客户端缓存，不物理删除，避免旧页面引用到空方法。 */
   onImportOpen() {
     // 需求 D：导入=批量增改名册，与「添加成员」同集合
     if (!this.data.canRosterEdit) { util.toast('仅超级管理员、辅导员或班长可导入名单'); return; }

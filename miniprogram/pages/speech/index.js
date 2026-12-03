@@ -29,6 +29,9 @@ Page({
     totalWeeks: 16,
     current: 1,
     termStart: '',
+    /** 2026-12-03 方案一：周次快选弹层与网格（必须同步进 page-meta 滚动锁） */
+    weekPickerShow: false,
+    weekList: [],
     published: false,
 
     days: [],
@@ -129,6 +132,22 @@ Page({
     const delta = wk - Number(this.data.week);
     if (!delta) return;
     swipe.shift(this, delta, (w) => this._applyWeek(w));
+  },
+
+  /* ---------------- 周次快选弹层（2026-12-03 方案一） ---------------- */
+  onWeekPick() {
+    const list = [];
+    const total = Number(this.data.totalWeeks) || 16;
+    for (let i = 1; i <= total; i++) list.push(i);
+    this.setData({ weekList: list, weekPickerShow: true });
+  },
+  onWeekPickerClose() { this.setData({ weekPickerShow: false }); },
+  /** 选周统一走 onWeekChange（与箭头/滑动/回本周同一条路） */
+  onPickWeek(e) {
+    const wk = Number(e.currentTarget.dataset.week);
+    if (!wk || wk < 1 || wk > (Number(this.data.totalWeeks) || 16)) return;
+    this.setData({ weekPickerShow: false });
+    this.onWeekChange({ detail: { week: wk } });
   },
 
   _applyWeek(wk) {

@@ -89,8 +89,17 @@ if (exists('miniprogram/pages/duty/index.js')) {
   const s = read('miniprogram/pages/duty/index.js');
   if (/长按周切换条可快速跳转/.test(s)) bad('值日页仍残留「长按周切换条可快速跳转」提示');
   else ok('值日页已无「长按周切换条可快速跳转」提示');
-  if (/onWeekPick/.test(s)) bad('值日页仍残留 onWeekPick 死代码');
-  else ok('值日页 onWeekPick 死代码已清除');
+  /* ⚠️ 2026-12-03 判据随需求更新（不是删保护）：当日方案一「跨周快选」把 onWeekPick
+   *    恢复成**活代码**——week-switcher 的 bind:pick 已重新接上，点日期卡弹周次网格。
+   *    旧判据「只要出现 onWeekPick 就红」会让正确实现假红，故改钉同一不变量的现行写法：
+   *    onWeekPick 存在则必须在 wxml 里真的被 bind:pick 绑定（死代码照样判死）。 */
+  const dutyWxmlForPick = read('miniprogram/pages/duty/index.wxml');
+  if (/onWeekPick/.test(s) && !/bind:pick="onWeekPick"/.test(dutyWxmlForPick)) {
+    bad('值日页 onWeekPick 是死代码（js 有处理函数但 wxml 未绑定）');
+  } else {
+    ok(/onWeekPick/.test(s) ? '值日页 onWeekPick 已接 bind:pick（2026-12-03 周次快选，非死代码）'
+      : '值日页 onWeekPick 死代码已清除');
+  }
 }
 if (/长按周切换条可快速跳转/.test(read('miniprogram/pages/duty/index.wxml'))) { leaked = true; }
 /* ⚠️ 2026-11-14：manual 页新增 <name-autocomplete bind:pick="onPickAcMember">

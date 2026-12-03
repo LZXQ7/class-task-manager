@@ -86,9 +86,12 @@
 
   <!-- 操作按钮行（录入 / 请假）：整行平分，不再挤在搜索框右侧 -->
   <view wx:if="{{canRosterEdit || canLeave}}" class="mb-actions">
-    <!-- 添加 / 导入 = 名册录入（增改）：超管 / 辅导员 / 班长（需求 D） -->
+    <!-- 添加 = 名册录入（增改）：超管 / 辅导员 / 班长（需求 D） -->
     <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{canRosterEdit}}" class="mb-act" bindtap="onAddOpen">添加</view>
-    <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{canRosterEdit}}" class="mb-act mb-act-primary" bindtap="onImportOpen">导入名单</view>
+    <!-- 2026-12-03：原「导入名单」入口替换为「考勤」。批量导入仍保留在班级管理页
+         （pages/classes），后端 member.import* 一字未动；这里只换入口与权限口径：
+         canLeave（班委/超管）|| canRosterEdit（名册管理）可见。 -->
+    <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{canLeave || canRosterEdit}}" class="mb-act mb-act-primary" bindtap="onAttendanceOpen">考勤</view>
     <!-- 请假登记（1.0.5 需求④）：超管 / 本班学生班委（canLeave） -->
     <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{canLeave}}" class="mb-act mb-act-leave" bindtap="onLeaveOpen">请假<text wx:if="{{leaveStat && leaveStat.leave > 0}}" class="mb-leave-dot">{{leaveStat.leave}}</text></view>
   </view>

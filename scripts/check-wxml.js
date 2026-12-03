@@ -154,6 +154,39 @@ function checkWxKeyAttr(file, raw, sink) {
 }
 
 /**
+ * 🔴 **wx:elif / wx:else 属性必须合法**（2026-12-03 上传被真机编译器拒绝后新增）。
+ *
+ * 现象（miniprogram-ci 无头上传直接失败）：
+ *   `Bad attr 'wx:elif' with message: value not set.`
+ * 根因：把「否则」写成 `wx:elif` 却**不带条件值**——`wx:elif` 必须带判断表达式，
+ *   无条件的「否则」分支只能写 `wx:else`（且不带值）。本地门禁只查了 wx:for+wx:if
+ *   同标签、标签闭合、表达式方法调用，没人看分支属性，于是本地全绿、上传才炸。
+ *
+ * 判据（剥注释后逐开标签扫属性，只钉「属性本身合法」，不猜结构链）：
+ *   ① 出现 `wx:elif` 但取值缺失 / 空串 → 判死；
+ *   ② 出现 `wx:else="…"`（带了值）→ 判死。
+ */
+function checkBranchAttrs(file, raw, sink) {
+  const out = sink || problems;
+  const t = String(raw).replace(/<!--[\s\S]*?-->/g, '');
+  const reTag = /<([a-zA-Z][\w-]*)\b([^>]*)>/g;
+  let m;
+  while ((m = reTag.exec(t))) {
+    const attrs = m[2];
+    const line = t.slice(0, m.index).split('\n').length;
+    const elifM = /wx:elif\s*=\s*"([^"]*)"/.exec(attrs);
+    const bareElif = /\bwx:elif\b/.test(attrs) && !elifM;
+    if (bareElif || (elifM && !elifM[1].trim())) {
+      out.push(`${file.replace(/\\/g, '/')}:${line}: wx:elif 必须带条件表达式（如 wx:elif="{{x}}"），`
+        + `无条件「否则」用 wx:else；缺值会被真机编译器拒绝（value not set）⇒ 无头上传直接失败`);
+    }
+    if (/wx:else\s*=/.test(attrs)) {
+      out.push(`${file.replace(/\\/g, '/')}:${line}: wx:else 不得带值，写 wx:else="…" 属非法属性`);
+    }
+  }
+}
+
+/**
  * 🔴 **注释提前闭合**扫描（2026-10-09 真机编译失败后新增）。
  *
  * 判据：把文件里`<!--` 与 `-->` 按出现位置扫出来，**必须严格交替**
@@ -218,6 +251,9 @@ allWxml.forEach((f) => checkCommentNest(f, fs.readFileSync(f, 'utf8')));
 /* wx:key 禁表达式：同样扫全部 wxml（2026-10-16 新增，渲染层 SyntaxError 换来的） */
 allWxml.forEach((f) => checkWxKeyAttr(f, fs.readFileSync(f, 'utf8')));
 
+/* wx:elif/wx:else 属性合法：同样扫全部 wxml（2026-12-03 无头上传失败换来的） */
+allWxml.forEach((f) => checkBranchAttrs(f, fs.readFileSync(f, 'utf8')));
+
 /* 自证：两个方向都要过 —— 坏样本必须被抓到，好样本不得被误报 */
 {
   const bad = [];
@@ -266,6 +302,25 @@ allWxml.forEach((f) => checkWxKeyAttr(f, fs.readFileSync(f, 'utf8')));
   checkWxKeyAttr('__selfcheck__.wxml',
     `<!-- 口径：wx:key="{{item.a ? 'x' : 'y'}}" 这种写法已废弃 -->\n<view wx:key="key">x</view>`, goodKeyComment);
   if (goodKeyComment.length) problems.push('check-wxml 自证失败：注释里的 wx:key 被误报 → ' + goodKeyComment[0]);
+
+  /* 自证：wx:elif 缺值必抓（本轮无头上传失败的真实形状），wx:else 带值必抓，合法写法不得误报 */
+  const badElif = [];
+  checkBranchAttrs('__selfcheck__.wxml',
+    `<view wx:if="{{isCurrent}}">本周</view>\n<view wx:elif class="ws-back">回本周</view>`, badElif);
+  if (!badElif.length) problems.push('check-wxml 自证失败：wx:elif 缺条件值没被抓到（本轮上传失败就是它）');
+  const badElse = [];
+  checkBranchAttrs('__selfcheck__.wxml', `<view wx:else="1">x</view>`, badElse);
+  if (!badElse.length) problems.push('check-wxml 自证失败：wx:else 带值没被抓到');
+  const goodBranch = [];
+  checkBranchAttrs('__selfcheck__.wxml',
+    `<view wx:if="{{isCurrent}}"><text>本周</text></view>\n<view wx:else class="ws-back">回本周</view>`
+    + `\n<view wx:elif="{{other}}">其他</view>`, goodBranch);
+  if (goodBranch.length) problems.push('check-wxml 自证失败：合法 wx:if/wx:else/wx:elif 被误报 → ' + goodBranch[0]);
+  const goodBranchComment = [];
+  // 注释里写「wx:elif 缺值」是合法说明，不得误报
+  checkBranchAttrs('__selfcheck__.wxml',
+    `<!-- 注意 wx:elif 缺值会被真机拒绝，要用 wx:else -->\n<view wx:else>x</view>`, goodBranchComment);
+  if (goodBranchComment.length) problems.push('check-wxml 自证失败：注释里的 wx:elif 被误报 → ' + goodBranchComment[0]);
 }
 
 /* ---------- 非 Tab 二级页必须有返回键 ----------

@@ -30,10 +30,14 @@
     <view class="ws-range">{{rangeText}}</view>
     <view class="ws-sub">
       <text class="ws-odd">{{oddText}}</text>
+      <!-- 2026-12-03 方案一：非当前周时原「本周」槽位改为「回本周」胶囊。
+           catchtap 收口：ws-card 本身绑了 bindtap="onPick"，冒泡会同时弹周次网格。
+           ⚠️ 必须是 wx:else（无值）与上面 wx:if 成链；写成 wx:elif 却不带条件会被真机编译器拒绝。 -->
       <view wx:if="{{isCurrent}}" class="ws-now">
         <view class="ws-dot"></view>
         <text>本周</text>
       </view>
+      <view wx:else class="ws-back {{locked ? 'off' : ''}}" data-pressable catchtap="onBackToCurrent" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">回本周</view>
       <view wx:if="{{statusText}}" class="ws-status {{statusType}}">{{statusText}}</view>
     </view>
   </view>

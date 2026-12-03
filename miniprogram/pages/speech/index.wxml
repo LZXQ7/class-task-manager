@@ -1,5 +1,5 @@
 <!-- 防滚动穿透：选人弹层打开时锁页面滚动（check-scroll-lock 守） -->
-<page-meta page-style="{{pickerShow ? 'overflow:hidden' : ''}}"></page-meta>
+<page-meta page-style="{{(pickerShow || weekPickerShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
 <!-- 左右滑动切周：手势挂页面根节点（utils/swipe.js），选人弹层打开时在 onSwipeEnd 挡掉 -->
 <view class="page ms page-fade {{tClass}}" bindtouchstart="onSwipeStart" bindtouchend="onSwipeEnd">
@@ -10,7 +10,7 @@
     show-back="{{true}}"
     fixed="{{true}}"
     border="{{true}}"
-    sheet-open="{{pickerShow}}"
+    sheet-open="{{pickerShow || weekPickerShow}}"
   />
 
   <week-switcher
@@ -21,6 +21,7 @@
     status-text="{{published ? '已发布' : '草稿'}}"
     status-type="{{published ? 'published' : 'draft'}}"
     bind:change="onWeekChange"
+    bind:pick="onWeekPick"
   />
 
   <view class="ms-tip">
@@ -130,6 +131,19 @@
       <view class="pk-gap">
         <text class="pk-gap-text">{{pickerMode === 'SWAP' ? '共 ' + pickerCount + ' 人，选一位已排在其它场次的同学双向对调：他去你原场次演讲，你去他场次演讲。' : '共 ' + pickerCount + ' 人，灰色为不可选（已在此场次 / 分组不符）。演讲名册与「不排值日」无关，卫生值日跳过的人照样能演讲。'}}</text>
       </view>
+    </view>
+  </bottom-sheet>
+
+  <!-- 周次快选（2026-12-03 方案一）：与课表页同款网格，1~totalWeeks 高亮当前周 -->
+  <bottom-sheet show="{{weekPickerShow}}" title="选择周次" bind:close="onWeekPickerClose">
+    <view class="wk-grid">
+      <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
+        wx:for="{{weekList}}"
+        wx:key="*this"
+        class="wk-chip chip-motion {{week === item ? 'on' : ''}} {{current === item ? 'cur' : ''}}"
+        data-week="{{item}}"
+        bindtap="onPickWeek"
+      >{{item}}</view>
     </view>
   </bottom-sheet>
 </view>

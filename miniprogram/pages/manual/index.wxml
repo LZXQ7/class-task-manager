@@ -2,7 +2,7 @@
      「在弹层里滑到底 → 后面的页面跟着一起滑」就是这么来的。
      page-meta 的 page-style 是官方/社区验证的锁页面滚动方案（Vant Weapp 的 popup 同款）。
      ⚠️ 新增 / 改名的弹层 show 标志必须同步进下面表达式，否则 scripts/check-scroll-lock.js 会报错。 -->
-<page-meta page-style="{{pickerShow ? 'overflow:hidden' : ''}}"></page-meta>
+<page-meta page-style="{{(pickerShow || weekPickerShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
 <!-- 左右滑动切周：手势挂在页面根节点（覆盖整页），见 utils/swipe.js。
      选人弹层打开时在 onSwipeEnd 里挡掉（弹层 DOM 就在这个根节点里）。 -->
@@ -19,7 +19,7 @@
     show-back="{{true}}"
     fixed="{{true}}"
     border="{{true}}"
-    sheet-open="{{pickerShow}}"
+    sheet-open="{{pickerShow || weekPickerShow}}"
   />
 
   <week-switcher
@@ -30,6 +30,7 @@
     status-text="{{published ? '已发布' : '草稿'}}"
     status-type="{{published ? 'published' : 'draft'}}"
     bind:change="onWeekChange"
+    bind:pick="onWeekPick"
   />
 
   <view class="ms-tip">
@@ -146,6 +147,19 @@
       <view class="pk-gap">
         <text class="pk-gap-text">{{pickerMode === 'SWAP' ? '共 ' + pickerCount + ' 人，选一位已排在其它课次的同学双向对调：他去你原课次值日，你去他课次值日。' : '共 ' + pickerCount + ' 人，灰色为不可选（已在此课次 / 请假 / 分组不符）；带「测试」标记的是测试账号，可手动排入，用来验证换班通知。'}}</text>
       </view>
+    </view>
+  </bottom-sheet>
+
+  <!-- 周次快选（2026-12-03 方案一）：与课表页同款网格，1~totalWeeks 高亮当前周 -->
+  <bottom-sheet show="{{weekPickerShow}}" title="选择周次" bind:close="onWeekPickerClose">
+    <view class="wk-grid">
+      <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
+        wx:for="{{weekList}}"
+        wx:key="*this"
+        class="wk-chip chip-motion {{week === item ? 'on' : ''}} {{current === item ? 'cur' : ''}}"
+        data-week="{{item}}"
+        bindtap="onPickWeek"
+      >{{item}}</view>
     </view>
   </bottom-sheet>
 </view>

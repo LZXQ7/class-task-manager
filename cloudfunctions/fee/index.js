@@ -1,12 +1,12 @@
 /**
  * 云函数：fee —— 班费 / 团费（2026-10-14）
  *
- * action: getSummary / setTotal / addExpense / deleteRecord
+ * action: getSummary / setTotal / addExpense / updateRecord / deleteRecord / feeAppendImages
  *
  * 权限口径（与前端 util.feeRights / auth 下发的 feeRights 逐字一致）：
  *   · 总额设置：班费 = 超管 / 生活委员；团费 = 超管 / 班长兼团支书。
- *   · 消费登记 / 删记录：班费 = 班长兼团支书 / 副班长 / 生活委员 / 超管；
- *                       团费 = 班长兼团支书 / 超管。
+ *   · 消费登记 / 编辑 / 删记录：班费 = 班长兼团支书 / 副班长 / 生活委员 / 超管；
+ *                              团费 = 班长兼团支书 / 超管。
  *   · 查看（getSummary）：所有已绑定成员（含普通成员，仅展示余额）。
  *   · 余额 = total - SUM(amount)，运行时计算，不落库。
  *
@@ -197,6 +197,43 @@ const routes = {
       await notifyFeeExpense(pool, ctx, type, amount, note);
       console.log(JSON.stringify({ fn: 'fee', action: 'addExpense', by: me.id, classId, type, amount, imgs: images.length, recId: r.insertId }));
       return { id: r.insertId };
+    }
+  },
+
+  /**
+   * 编辑已有消费记录（2026-12-03 方案二）：只改金额与备注。
+   * 权限与消费登记完全同源（feeManager(type, me)），并严格按 id + class_id + type 三重隔离；
+   * ⚠️ 刻意不动 images 列（原凭证图保留）、不重发 notifyFeeExpense（编辑不是新增消费）、
+   *    不改 operator_id / operator_name / created_at（谁登记的、什么时候登记的不被改写）。
+   */
+  updateRecord: {
+    auth: { needBind: true },
+    handler: async (payload, ctx) => {
+      const me = guard.requireBind(ctx);
+      const classId = await guard.resolveClassId(getPool(), ctx, payload);
+      const type = TYPES.indexOf(payload.type) >= 0 ? payload.type : null;
+      if (!type) throw new BizError(41001, '参数错误');
+      if (!feeManager(type, me)) {
+        throw new BizError(40003, type === 'league' ? '仅班长兼团支书或超级管理员可编辑团费记录' : '仅班委或超级管理员可编辑班费记录');
+      }
+      const recId = Number(payload.id);
+      if (!recId) throw new BizError(41001, '参数错误');
+      const amount = Number(payload.amount);
+      if (!Number.isFinite(amount) || amount <= 0) throw new BizError(41001, '金额须大于 0');
+      if (amount > MAX_AMOUNT) throw new BizError(41001, '金额过大');
+      const note = String(payload.note || '').slice(0, MAX_NOTE);
+      const pool = getPool();
+      const [rec] = await pool.query(
+        'SELECT id FROM class_fund_record WHERE id = ? AND class_id = ? AND type = ?',
+        [recId, classId, type]
+      );
+      if (!rec.length) throw new BizError(41004, '记录不存在');
+      await pool.query(
+        'UPDATE class_fund_record SET amount = ?, note = ? WHERE id = ? AND class_id = ? AND type = ?',
+        [amount, note, recId, classId, type]
+      );
+      console.log(JSON.stringify({ fn: 'fee', action: 'updateRecord', by: me.id, recId, classId, type, amount }));
+      return { id: recId };
     }
   },
 

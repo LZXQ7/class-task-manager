@@ -1017,3 +1017,33 @@
   color: var(--text-2);
 }
 .sp-ai-actions .btn.f-save { color: var(--brand); border-color: var(--brand-disable); }
+
+/* ---------- 周次快选网格（2026-12-03 方案一，与课表页同款） ---------- */
+.wk-grid {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  padding: 8rpx 32rpx 32rpx;
+}
+.wk-chip {
+  width: 148rpx;
+  height: 96rpx;
+  margin: 0 12rpx 16rpx 0;
+  border-radius: 32rpx;
+  background: var(--bg-fill);
+  color: var(--text-2);
+  font-size: 30rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 2rpx solid transparent;
+}
+.wk-chip:nth-child(4n) { margin-right: 0; }
+.wk-chip.cur { color: var(--brand); }
+.wk-chip.on {
+  background: var(--brand-light);
+  color: var(--brand);
+  font-weight: 600;
+  border: 2rpx solid var(--brand);
+}

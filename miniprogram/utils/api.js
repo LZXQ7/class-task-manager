@@ -217,6 +217,12 @@ module.exports = {
   /* 2026-12-01 方案3：区间内「已发布值日/课前演讲」冲突软预警（只读，不阻断提交） */
   leaveScheduleConflicts: C('adjust', 'leaveScheduleConflicts'),
 
+  /* ---------- 课堂考勤（2026-12-03）：按课次+上课日点名，请假不落本表 ----------
+   * attendanceList → { date, sessionId, list:[{memberId,status,lateMinutes}] }
+   * attendanceSave → { saved, date, sessionId }（按 (班,课次,日期,成员) upsert 覆盖） */
+  attendanceList: C('adjust', 'attendanceList'),
+  attendanceSave: C('adjust', 'attendanceSave'),
+
   /* ---------- 倒数日（2026-11-03）：个人自定义倒数事件 ----------
    * 🔴 这三条**只操作自己的数据**：后端每条 SQL 都带 `member_id = me.id`，
    *    没有任何「看别人 / 看全班倒数日」的入口。前端藏按钮不算隔离，后端才是。
@@ -281,6 +287,8 @@ module.exports = {
   feeSetTotal: C('fee', 'setTotal'),
   feeAddExpense: C('fee', 'addExpense'),
   feeDeleteRecord: C('fee', 'deleteRecord'),
+  /** 编辑已有记录（2026-12-03 方案二）：只改金额/备注，不重发通知、不动原凭证图 */
+  feeUpdateRecord: C('fee', 'updateRecord'),
   /** 给已有记录补图（管理人；当前 <9 张时才能补；班费/团费都支持） */
   feeAppendImages: C('fee', 'feeAppendImages'),
 

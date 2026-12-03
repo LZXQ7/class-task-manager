@@ -1,0 +1,155 @@
+<!-- 课堂考勤（2026-12-03）：选日期 → 选课次 → 点成员卡片标旷课/迟到 → 保存。
+     ⚠️ 弹层打开时必须锁页面滚动（page-meta 第一个节点、覆盖全部 show 标志），
+        否则 bottom-sheet 内滑到底会带着背后的名单一起滑。 -->
+<page-meta page-style="{{sheetShow ? 'overflow:hidden' : ''}}"></page-meta>
+
+<view class="page page-fade {{tClass}}">
+  <nav-bar title="{{navTitle}}" show-back="{{true}}" sheet-open="{{sheetShow}}" bind:back="onBack" />
+
+  <view class="at-body">
+
+    <!-- 日期 + 课次：一行日期胶囊，下面横排课次（点课次即切换，groupScope 默认联动筛选） -->
+    <view class="at-top card">
+      <view class="at-top-row">
+        <text class="at-sec-t">上课日期</text>
+        <picker mode="date" value="{{date}}" bindchange="onDateChange">
+          <view class="at-date" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60">
+            <text>{{date}}</text><app-icon name="calendar" variant="gray" size="{{28}}" />
+          </view>
+        </picker>
+      </view>
+      <!-- 1.0.9.24：课次只显示所选日期当天；分组筛选默认当前账号所在组 -->
+      <view class="at-sec-row">
+        <text class="at-sec-t">选择课次</text>
+        <text class="at-day-hint">周{{weekdayText}}</text>
+        <view class="at-sess-filter">
+          <segmented items="{{filters}}" value="{{sessionFilter}}" width="{{240}}" bind:change="onSessionFilterChange" />
+        </view>
+      </view>
+      <view wx:if="{{sessions.length}}" class="at-sessions">
+        <view
+          wx:for="{{sessions}}"
+          wx:key="id"
+          data-i="{{index}}"
+          class="at-sess {{index === sessionIndex ? 'on' : ''}}"
+          hover-class="press-shrink"
+          hover-start-time="0"
+          hover-stay-time="60"
+          bindtap="onSessionTap"
+        >
+          <text class="at-sess-l">{{item.label}}</text>
+          <text class="at-sess-g">{{item.scopeText}}</text>
+        </view>
+      </view>
+      <view wx:else class="at-no-sess">周{{weekdayText}}没有课次，可切换日期或筛选查看</view>
+    </view>
+
+    <!-- A/B 筛选：展示层，不写库；保存覆盖课次适用组全部成员 -->
+    <view class="at-filter">
+      <segmented items="{{filters}}" value="{{filter}}" width="{{420}}" bind:change="onFilterChange" />
+      <text class="at-count">应点 {{scopeCount}} 人</text>
+    </view>
+
+    <skeleton wx:if="{{loading}}" type="list" rows="{{6}}" />
+
+    <!-- 自适应矩形小卡：学号后两位 + 姓名，状态用整卡描边与角标区分 -->
+    <view wx:if="{{!loading && viewMembers.length}}" class="at-grid">
+      <view
+        wx:for="{{viewMembers}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        class="{{item.cardClass}}"
+        hover-class="at-card-hover"
+        hover-start-time="0"
+        hover-stay-time="60"
+        bindtap="onMemberTap"
+      >
+        <text class="at-card-no">{{item.noText}}</text>
+        <text class="at-card-name">{{item.name}}</text>
+        <text wx:if="{{item.tag}}" class="at-card-tag {{item.cardStatus}}">{{item.tag}}</text>
+      </view>
+    </view>
+
+    <empty-state
+      wx:if="{{!loading && !viewMembers.length}}"
+      icon="empty-box"
+      title="没有可点名的成员"
+      desc="换个筛选或课次试试"
+      padding="{{40}}"
+    />
+
+    <!-- 图例：让状态色有明确语义，避免靠猜（仅说明颜色，不是可点按钮） -->
+    <view class="at-legend-t">状态颜色说明</view>
+    <view class="at-legend">
+      <text class="at-lg"><text class="at-lg-dot normal"></text>正常</text>
+      <text class="at-lg"><text class="at-lg-dot leave"></text>请假</text>
+      <text class="at-lg"><text class="at-lg-dot late"></text>迟到</text>
+      <text class="at-lg"><text class="at-lg-dot absent"></text>旷课</text>
+    </view>
+
+    <!-- 底部固定保存条约 120rpx + 图例与手势条安全余量，避免图例被压住 -->
+    <view style="height:210rpx"></view>
+  </view>
+
+  <!-- 底部固定保存条：留出安全区，不被手势条遮挡 -->
+  <view class="at-savebar">
+    <view
+      class="at-save {{saving ? 'busy' : ''}}"
+      hover-class="press-shrink"
+      hover-start-time="0"
+      hover-stay-time="60"
+      bindtap="onSaveAll"
+    >{{saving ? '保存中…' : '保存考勤'}}</view>
+  </view>
+
+  <!-- 点名面板：轻量 bottom-sheet，状态三选一 + 迟到分钟档位 -->
+  <bottom-sheet show="{{sheetShow}}" title="点名 · {{actName}}" bind:close="onSheetClose" footer="{{true}}">
+    <view class="at-act">
+      <view wx:if="{{actLeaveText}}" class="at-act-leave">{{actLeaveText}}</view>
+
+      <view class="at-sec-t">标记状态</view>
+      <view class="at-status">
+        <view
+          wx:for="{{statusOpts}}"
+          wx:key="key"
+          data-k="{{item.key}}"
+          class="at-st-opt {{actStatus === item.key ? 'on' : ''}}"
+          hover-class="press-shrink"
+          hover-start-time="0"
+          hover-stay-time="60"
+          bindtap="onStatusTap"
+        >
+          <text class="at-st-t">{{item.text}}</text>
+          <text class="at-st-h">{{item.hint}}</text>
+        </view>
+      </view>
+
+      <block wx:if="{{actStatus === 'LATE'}}">
+        <view class="at-sec-t">迟到分钟（常用档位）</view>
+        <view class="at-late">
+          <view
+            wx:for="{{latePresets}}"
+            wx:key="*this"
+            data-n="{{item}}"
+            class="at-late-p {{!actLateCustom && actLateMinutes === item ? 'on' : ''}}"
+            hover-class="press-shrink"
+            hover-start-time="0"
+            hover-stay-time="60"
+            bindtap="onLatePreset"
+          >{{item}} 分</view>
+        </view>
+        <view class="at-late-custom">
+          <text class="at-late-lab">自定义</text>
+          <input class="at-late-input" type="number" value="{{actLateCustom}}" placeholder="分钟数" placeholder-class="f-ph" bindinput="onLateInput" />
+          <text class="at-late-unit">分</text>
+        </view>
+        <view class="at-hint">分钟数取 1~120，留空则用上面选中的档位</view>
+      </block>
+    </view>
+
+    <view slot="footer" class="at-act-footer">
+      <view class="at-act-cancel" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" bindtap="onSheetClose">取消</view>
+      <view class="at-act-ok" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" bindtap="onActSave">标记</view>
+    </view>
+  </bottom-sheet>
+</view>

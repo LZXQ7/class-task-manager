@@ -13,6 +13,7 @@
     "pages/notice/index",
     "pages/webview/index",
     "pages/roster/index",
+    "pages/attendance/index",
     "pages/classes/index",
     "pages/leave/index"
   ],

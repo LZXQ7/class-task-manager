@@ -62,7 +62,16 @@ Page({
     feeAmount: '',
     feeNote: '',
     feeImages: [],
-    feeBusy: false
+    feeBusy: false,
+
+    /* 2026-12-03 方案二：编辑态 0 = 新建、>0 = 正在编辑的记录 id；
+       凭证图在编辑态只读展示（updateRecord 不动 images，增删图仍走卡片「追加图片」）。 */
+    feeEditId: 0,
+    /** 本地搜索关键字（备注 / 经手人），只作用于展示层 */
+    feeSearch: '',
+    /** 按「YYYY年M月」派生的分组视图（不落回 feeClass/feeLeague） */
+    feeGroups: [],
+    feeMatchCount: 0
   },
 
   onLoad(options) {
@@ -133,6 +142,7 @@ Page({
       feeCanManage: canManage,
       navTitle: type === 'class' ? '班费' : '团费'
     });
+    this._refreshGroups();
   },
 
   /* ---------------- 班费 / 团费（从首页迁出，逻辑不变） ---------------- */
@@ -162,6 +172,49 @@ Page({
       }))
     };
   },
+  /**
+   * 2026-12-03 方案二：月度分组 + 本地搜索（**纯展示层派生**）。
+   * ⚠️ 只读 records，绝不修改 feeClass / feeLeague 底层数组；余额仍由后端
+   *    `total - SUM(amount)` 决定，这里的 group.amount 只是该月记录的展示小计。
+   * 后端已按 created_at DESC 返回，分组按首次出现顺序即倒序，无需再排。
+   */
+  _deriveGroups(records, keyword) {
+    const list = Array.isArray(records) ? records : [];
+    const kw = String(keyword || '').trim().toLowerCase();
+    const matched = kw ? list.filter((r) =>
+      String(r.note || '').toLowerCase().indexOf(kw) >= 0 ||
+      String(r.operatorName || '').toLowerCase().indexOf(kw) >= 0
+    ) : list;
+    const map = {};
+    const groups = [];
+    matched.forEach((r) => {
+      const ym = /^(\d{4})-(\d{2})/.exec(String(r.createdAt || ''));
+      const key = ym ? (ym[1] + '-' + ym[2]) : '';
+      const label = ym ? (Number(ym[1]) + '年' + Number(ym[2]) + '月') : '未标日期';
+      let g = map[key];
+      if (!g) {
+        g = { key, label, amount: 0, count: 0, records: [] };
+        map[key] = g;
+        groups.push(g);
+      }
+      g.amount += Number(r.amount) || 0;
+      g.count += 1;
+      g.records.push(r);
+    });
+    return groups.map((g) => Object.assign({}, g, { amountText: this._fmtMoney(g.amount) }));
+  },
+  /** 由当前 feeActive + feeSearch 重算展示分组（三处调用：拉数回填 / 切班费团费 / 输入搜索） */
+  _refreshGroups() {
+    const fund = this.data.feeActive || EMPTY_FUND;
+    const groups = this._deriveGroups(fund.records, this.data.feeSearch);
+    let count = 0;
+    groups.forEach((g) => { count += g.count; });
+    this.setData({ feeGroups: groups, feeMatchCount: count });
+  },
+  onFeeSearchInput(e) {
+    this.setData({ feeSearch: String((e && e.detail && e.detail.value) || '') }, () => this._refreshGroups());
+  },
+
   /**
    * 班费 / 团费：拉取余额与明细（不阻塞首屏）。
    * 班费与团费**一次性**都拉回来，切换只换展示对象、不重拉（省一次请求）。
@@ -193,7 +246,7 @@ Page({
           //    这个键时 setData 不报错，但取值时抛），而下面的 catch 会把成功响应也画成失败页。
           //    2026-10-28 实踩：班费页恒显「数据没加载出来」，云函数本身 errCode 0 完全正常。
           feeClass, feeLeague, feeActive, canManage
-        });
+        }, () => this._refreshGroups());
       })
       .catch((e) => {
         // 不吞：真实原因（超时 / 业务码 / JS 异常）一律落 console，下次一眼可见
@@ -246,7 +299,25 @@ Page({
   /** 列表视图 → 表单视图（点「增加消费」）；仅管理人可进 */
   onFeeAddOpen() {
     if (!this.data.feeCanManage) return;
-    this.setData({ feeView: 'form', feeViewAnim: 'vp-anim' });
+    this.setData({ feeView: 'form', feeViewAnim: 'vp-anim', feeEditId: 0, feeAmount: '', feeNote: '', feeImages: [] });
+  },
+  /**
+   * 2026-12-03 方案二：记录卡「编辑」入口，复用同一张内联表单。
+   * 编辑态只带出金额 / 备注；凭证图只读展示（feeImages 里放云端 fileID，
+   * 但 updateRecord 不改 images 列，WXML 在编辑态隐藏增删图控件）。
+   */
+  onFeeEditTap(e) {
+    if (util.readonlyBlocked()) return;
+    if (!this.data.feeCanManage) return;
+    const id = Number(e.currentTarget.dataset.id);
+    if (!id) return;
+    const rec = ((this.data.feeActive && this.data.feeActive.records) || []).find(r => Number(r.id) === id);
+    if (!rec) return;
+    this.setData({
+      feeView: 'form', feeViewAnim: 'vp-anim', feeEditId: id,
+      feeAmount: String(rec.amount), feeNote: rec.note || '',
+      feeImages: (rec.images || []).slice()
+    });
   },
   /** 给「已有消费记录」补图（仅管理人；当前图数 < 9 才能补）。选图即上传追加，不进表单。 */
   onFeeAppendTap(e) {
@@ -295,11 +366,13 @@ Page({
   /** 表单视图 → 列表视图（点「返回」）；已填的内容清空，避免返回后再填出现残留 */
   onFeeFormBack() {
     this.setData({ feeView: 'list', feeViewAnim: 'vp-anim', feeAmount: '', feeNote: '', feeImages: [] });
+    this.setData({ feeEditId: 0 });
   },
   onFeeAmountInput(e) { this.setData({ feeAmount: String(e.detail.value || '') }); },
   onFeeNoteInput(e) { this.setData({ feeNote: String(e.detail.value || '') }); },
   onFeePickImage() {
     if (util.readonlyBlocked()) return;   // 只读预览（演示班 / 体验版）：不选图
+    if (this.data.feeEditId) return;       // 编辑态不改图（新增/删除仍走卡片「追加图片」）
     const left = 9 - this.data.feeImages.length;
     if (left <= 0) { util.toast('图片最多 9 张'); return; }
     wx.chooseMedia({
@@ -311,6 +384,7 @@ Page({
     });
   },
   onFeeRemoveImage(e) {
+    if (this.data.feeEditId) return;       // 编辑态不改图
     const i = Number(e.currentTarget.dataset.i);
     const arr = this.data.feeImages.slice();
     if (i >= 0 && i < arr.length) { arr.splice(i, 1); this.setData({ feeImages: arr }); }
@@ -332,6 +406,10 @@ Page({
     let idx = tapped ? imgs.indexOf(tapped) : -1;
     if (idx < 0) idx = Math.max(0, Number(ds.idx) || 0);
     if (idx >= imgs.length) idx = imgs.length - 1;
+    this._previewImages(imgs, idx);
+  },
+  /** 图片预览统一实现：本地临时图直接看、cloud:// 先换临时 URL（两处共用，M1 同源） */
+  _previewImages(imgs, idx) {
     const needCloud = imgs.some(u => typeof u === 'string' && u.indexOf('cloud://') === 0);
     if (!needCloud) {
       wx.previewImage({ urls: imgs, current: imgs[idx] });
@@ -346,11 +424,37 @@ Page({
       wx.previewImage({ urls, current: urls[i] });
     }).catch(() => util.toast('图片预览失败'));
   },
+  /** 2026-12-03 方案二：表单缩略图点击放大核对（编辑态云端图 / 新建态本地临时图） */
+  onFeeFormPreviewImage(e) {
+    const idx = Number(e.currentTarget.dataset.i);
+    const imgs = (this.data.feeImages || []).slice();
+    if (!imgs.length || idx < 0 || idx >= imgs.length) return;
+    this._previewImages(imgs, idx);
+  },
   onFeeSubmit() {
     if (util.readonlyBlocked()) return;   // 只读预览（演示班 / 体验版）：不登记消费
     if (this.data.feeBusy) return;
     const amount = Number(this.data.feeAmount);
     if (!Number.isFinite(amount) || amount <= 0) { util.toast('请填写大于 0 的金额'); return; }
+    /* 2026-12-03 方案二：编辑态只改金额/备注——不发通知、不上传图片、不动凭证图。
+       后端 updateRecord 同样不碰 images 列，两端语义对齐（M5 状态语义契约）。 */
+    const editId = Number(this.data.feeEditId) || 0;
+    if (editId) {
+      this.setData({ feeBusy: true });
+      api.feeUpdateRecord({ type: this.data.feeType, id: editId, amount, note: this.data.feeNote.trim() })
+        .then(() => {
+          wx.hideLoading();
+          util.toast('已保存修改');
+          this.setData({ feeBusy: false, feeView: 'list', feeViewAnim: 'vp-anim', feeEditId: 0, feeAmount: '', feeNote: '', feeImages: [] });
+          this._loadFee(true);   // 金额变了余额要跟着变，搜索/分组也随新数据重算
+        })
+        .catch((err) => {
+          this.setData({ feeBusy: false });
+          console.error('[fee] 编辑消费失败', err);
+          util.toast('保存失败，请重试');
+        });
+      return;
+    }
     const localImgs = this.data.feeImages.slice();
     this.setData({ feeBusy: true });
     Promise.resolve()

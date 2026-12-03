@@ -916,16 +916,21 @@ Page({
     //    `_buildCourseInfo` 已改用 `leaveHomeRaw`（日期口径全列），而这里还在判
     //    `leaveHomeNowList`（实时口径）⇒ 「nowList 已有但 raw 为空」时会**跳过补拉**
     //    ⇒ 静默输出「没人请假」的假报告（用户实拍：上午有人请了一上午假，课堂情况显示实到 = 应到）。
-    if (!this.data.leaveHomeRaw || !this.data.leaveHomeRaw.length) {
-      api.leaveBoard({}, { toast: false })
-        .then((r) => {
-          if (r) this._setLeaveHomeClass(r);
-          this._loadRosterThen(s, need, after);
-        })
-        .catch(() => this._loadRosterThen(s, need, after));
-      return;
-    }
-    this._loadRosterThen(s, need, after);
+    // 2026-12-03：考勤与请假**并行**补拉；考勤失败一律降级为「无考勤」，
+    //    绝不阻塞课堂情况弹层（请假内容仍要能看、能复制）。
+    this._courseAtt = [];
+    const attP = api.attendanceList(
+      { sessionId: Number(s && s.sessionId) || 0, date: util.todayStr() },
+      { toast: false }
+    ).then((r) => { this._courseAtt = (r && r.list) || []; })
+      .catch(() => { this._courseAtt = []; });
+    const leaveEmpty = !this.data.leaveHomeRaw || !this.data.leaveHomeRaw.length;
+    const leaveP = leaveEmpty
+      ? api.leaveBoard({}, { toast: false })
+          .then((r) => { if (r) this._setLeaveHomeClass(r); })
+          .catch(() => {})
+      : Promise.resolve();
+    Promise.all([attP, leaveP]).then(() => this._loadRosterThen(s, need, after));
   },
 
   /** 名单：已有则直接用，没有才拉（与 _loadCourseRoster 的按需加载策略一致） */
@@ -956,6 +961,11 @@ Page({
    */
   _buildCourseInfo(s, roster, leaveList) {
     const rows = roster || [];
+    /* 2026-12-03 课堂考勤：由 _loadCourseRoster 并行拉好后挂在 this._courseAtt 上。
+     * 不改三参签名——两个既有门禁按字面抽取 `_buildCourseInfo(s, roster, leaveList)`，
+     * 且直接以 `self.data = {}` 真跑本函数体；未传考勤时这里恒为 []，旧判据全部保持。
+     * 这是显式入参（调用前写入），不是从 data 里读中间态。 */
+    const attList = this._courseAtt || [];
     // 应到 = 课次涉及的组（groupScope 空 = 全体）
     const scope = String((s && s.groupScope) || '').trim();
     const inScope = (x) => (!scope || String(x.groupTag || '') === scope);
@@ -1038,7 +1048,33 @@ Page({
         lines.push((x.name || '') + ' ' + String(x.studentNo || ''));
       });
     }
-    lines.push('无迟到旷课情况');
+    // 2026-12-03 新增：迟到 / 旷课两段，来自本班该课次的考勤记录。
+    // ⚠️ 只认本课次适用组（inScope），且请假者已在前两段出现时不再重复列入（不重复扣减）。
+    // ⚠️ 按 memberId 反查名单取完整学号（考勤表只存 memberId，不存姓名/学号）。
+    const byId = {};
+    rows.forEach((m) => { byId[Number(m.id)] = m; });
+    const leaveIds = {};
+    absentees.forEach((x) => { leaveIds[Number(x.memberId)] = true; });
+    const lateRows = [];
+    const absentRows = [];
+    (attList || []).forEach((a) => {
+      const id = Number(a && a.memberId) || 0;
+      const m = byId[id];
+      if (!m || !inScope(m) || leaveIds[id]) return;
+      const line = (m.name || '') + ' ' + String(m.studentNo || '');
+      if (a.status === 'ABSENT') absentRows.push(line);
+      else if (a.status === 'LATE') lateRows.push(line);
+    });
+    if (lateRows.length) {
+      lines.push('迟到：');
+      lateRows.forEach((line) => lines.push(line));
+    }
+    if (absentRows.length) {
+      lines.push('旷课：');
+      absentRows.forEach((line) => lines.push(line));
+    }
+    // 仅当迟到与旷课都为空（含未考勤）才输出兜底句；一旦有任一异常就不输出。
+    if (!lateRows.length && !absentRows.length) lines.push('无迟到旷课情况');
     const text = lines.filter((l) => !!l).join('\n');
     this.setData({
       courseInfoLoading: false,

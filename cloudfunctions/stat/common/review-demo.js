@@ -106,6 +106,8 @@ const DEMO_WRITE_ACTIONS = [
   'leaveApprove',                         // 审批通过/驳回 = 写（正则漏判的典型）
   'applySwap', 'cancel', 'cancelLeave', 'confirm',
   'countdownAdd', 'countdownDelete',
+  /* —— 课堂考勤（2026-12-03）：点名会写 attendance 表，演示班同样必须只读 —— */
+  'attendanceSave',
   /* —— auth：绑定与开关（演示班不允许改任何身份/后门状态）—— */
   'bind', 'bindStaff', 'unbind', 'updateAvatar', 'setBindOpen', 'reviewDemoSet',
   /* —— class：班级结构 —— */
@@ -118,7 +120,7 @@ const DEMO_WRITE_ACTIONS = [
   /* —— duty：值日确认 —— */
   'confirm', 'undoConfirm',
   /* —— fee：班费 —— */
-  'addExpense', 'deleteRecord', 'feeAppendImages', 'setTotal',
+  'addExpense', 'updateRecord', 'deleteRecord', 'feeAppendImages', 'setTotal',
   /* —— media：通知 / 附件 —— */
   'msgPublish', 'msgDelete', 'msgRecycleClear', 'publishNotice', 'clearNotices',
   'appNoticePublish', 'deleteAttachment', 'markNoticeRead', 'msgRead', 'msgRestore', 'testRemind',

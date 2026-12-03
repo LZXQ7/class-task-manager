@@ -1,0 +1,139 @@
+/* 课堂考勤（2026-12-03）
+   只放本页专属样式；页面根节点底色由 .t-light / .t-dark 真源提供，这里不写 background。
+   所有颜色走全局令牌，深浅色共用一套（见 app.wxss 的 --text-* / --glass-* / 语义色）。 */
+
+.at-body { padding: 16rpx 32rpx 0; }
+
+/* ---- 日期 / 课次 ---- */
+.at-top { padding: 24rpx 24rpx 26rpx; }
+.at-top-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+.at-sec-t { font-size: 26rpx; font-weight: 600; color: var(--text-2); }
+.at-sec-t2 { margin-top: 24rpx; margin-bottom: 14rpx; }
+/* 课次标题行：星期提示 + 分组筛选靠右，整行等高水平对齐 */
+.at-sec-row { display: flex; flex-direction: row; align-items: center; margin-top: 24rpx; margin-bottom: 14rpx; }
+.at-day-hint { margin-left: 12rpx; font-size: 21rpx; color: var(--text-3); }
+.at-sess-filter { margin-left: auto; }
+.at-date {
+  display: flex; flex-direction: row; align-items: center;
+  padding: 10rpx 18rpx; border-radius: var(--r-pill);
+  background: var(--brand-light); color: var(--brand);
+  font-size: 26rpx; font-weight: 600;
+}
+.at-date app-icon { margin-left: 8rpx; }
+.at-sessions { display: flex; flex-direction: row; flex-wrap: wrap; }
+.at-sess {
+  display: flex; flex-direction: column; justify-content: center;
+  min-width: 210rpx; max-width: 100%;
+  margin: 0 14rpx 14rpx 0; padding: 14rpx 18rpx;
+  border: 1rpx solid var(--line-1); border-radius: var(--r-md);
+  background: var(--glass-bg-strong);
+}
+.at-sess.on { border-color: var(--brand); background: var(--brand-light); }
+.at-sess-l { font-size: 25rpx; color: var(--text-1); line-height: 34rpx; }
+.at-sess.on .at-sess-l { color: var(--brand); font-weight: 600; }
+.at-sess-g { margin-top: 4rpx; font-size: 21rpx; color: var(--text-3); }
+.at-no-sess { padding: 16rpx 0; font-size: 24rpx; color: var(--text-3); }
+
+/* ---- 筛选 ---- */
+.at-filter {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+  margin: 28rpx 0 18rpx;
+}
+.at-count { font-size: 23rpx; color: var(--text-3); }
+
+/* ---- 自适应矩形小卡：学号后两位 + 姓名 ----
+   flex-wrap + 百分比宽度：一行 4 张，窄屏自动掉到 3 张，卡片仍是等高矩形。 */
+.at-grid { display: flex; flex-direction: row; flex-wrap: wrap; }
+.at-card {
+  position: relative;
+  box-sizing: border-box;
+  width: calc(25% - 16rpx);
+  min-height: 150rpx;
+  margin: 0 16rpx 16rpx 0;
+  padding: 18rpx 8rpx 22rpx;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 2rpx solid var(--line-1); border-radius: 16rpx;
+  background: var(--glass-bg-strong);
+}
+.at-card-hover { opacity: 0.72; }
+.at-card-no { font-size: 26rpx; font-weight: 700; color: var(--brand); line-height: 32rpx; }
+.at-card-name { margin-top: 6rpx; font-size: 27rpx; color: var(--text-1); line-height: 36rpx; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.at-card-tag {
+  position: absolute; top: -1rpx; right: -1rpx;
+  padding: 2rpx 10rpx; border-radius: 0 14rpx 0 14rpx;
+  font-size: 19rpx; line-height: 28rpx; color: var(--text-white);
+}
+.at-card.st-normal { border-color: var(--line-1); }
+.at-card.st-leave { border-color: var(--warning); background: var(--warning-bg); }
+.at-card.st-late { border-color: var(--brand); background: var(--brand-light); }
+.at-card.st-absent { border-color: var(--danger); background: var(--danger-bg); }
+.at-card-tag.leave { background: var(--warning); }
+.at-card-tag.late { background: var(--brand); }
+.at-card-tag.absent { background: var(--danger); }
+
+/* ---- 图例（仅说明颜色语义，不是可点按钮） ---- */
+.at-legend-t { margin-top: 16rpx; font-size: 21rpx; color: var(--text-3); }
+.at-legend { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 8rpx; }
+.at-lg { display: flex; flex-direction: row; align-items: center; margin-right: 28rpx; font-size: 21rpx; color: var(--text-3); }
+.at-lg-dot { width: 16rpx; height: 16rpx; border-radius: 50%; margin-right: 8rpx; }
+.at-lg-dot.normal { background: var(--line-2); }
+.at-lg-dot.leave { background: var(--warning); }
+.at-lg-dot.late { background: var(--brand); }
+.at-lg-dot.absent { background: var(--danger); }
+
+/* ---- 底部保存条：固定 + 安全区，不被手势条压住 ---- */
+.at-savebar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom));
+  background: var(--glass-bg-strong);
+  border-top: 1rpx solid var(--glass-edge);
+}
+.at-save {
+  height: 88rpx; display: flex; align-items: center; justify-content: center;
+  border-radius: var(--r-md); background: var(--brand); color: var(--text-white);
+  font-size: 30rpx; font-weight: 600;
+}
+.at-save.busy { opacity: 0.6; }
+
+/* ---- 点名面板 ---- */
+.at-act { padding: 8rpx 0 24rpx; }
+.at-act-leave {
+  margin-bottom: 22rpx; padding: 14rpx 18rpx; border-radius: var(--r-md);
+  background: var(--warning-bg); color: var(--warning-strong);
+  font-size: 23rpx; line-height: 32rpx;
+}
+.at-status { display: flex; flex-direction: row; margin: 4rpx 0 26rpx; }
+.at-st-opt {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  margin-right: 14rpx; padding: 18rpx 6rpx;
+  border: 1rpx solid var(--line-1); border-radius: var(--r-md);
+  background: var(--glass-bg-strong);
+}
+.at-st-opt:last-child { margin-right: 0; }
+.at-st-opt.on { border-color: var(--brand); background: var(--brand-light); }
+.at-st-t { font-size: 28rpx; color: var(--text-1); font-weight: 600; }
+.at-st-opt.on .at-st-t { color: var(--brand); }
+.at-st-h { margin-top: 6rpx; font-size: 20rpx; color: var(--text-3); }
+.at-late { display: flex; flex-direction: row; flex-wrap: wrap; }
+.at-late-p {
+  min-width: 116rpx; margin: 0 14rpx 14rpx 0; padding: 12rpx 0;
+  text-align: center; border: 1rpx solid var(--line-1); border-radius: var(--r-pill);
+  background: var(--glass-bg-strong); color: var(--text-2); font-size: 25rpx;
+}
+.at-late-p.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
+.at-late-custom { display: flex; flex-direction: row; align-items: center; margin-top: 4rpx; }
+.at-late-lab { font-size: 25rpx; color: var(--text-2); margin-right: 16rpx; }
+.at-late-input {
+  flex: 1; height: 72rpx; padding: 0 18rpx; border-radius: var(--r-md);
+  background: var(--glass-bg-strong); border: 1rpx solid var(--line-1);
+  color: var(--text-1); font-size: 27rpx;
+}
+.at-late-unit { font-size: 25rpx; color: var(--text-3); margin-left: 12rpx; }
+.at-hint { margin-top: 14rpx; font-size: 21rpx; color: var(--text-3); line-height: 30rpx; }
+.at-act-footer { display: flex; flex-direction: row; padding: 0 0 8rpx; }
+.at-act-cancel, .at-act-ok {
+  flex: 1; height: 80rpx; display: flex; align-items: center; justify-content: center;
+  border-radius: var(--r-md); font-size: 28rpx; font-weight: 600;
+}
+.at-act-cancel { margin-right: 16rpx; background: var(--glass-bg-strong); color: var(--text-2); border: 1rpx solid var(--line-1); }
+.at-act-ok { background: var(--brand); color: var(--text-white); }

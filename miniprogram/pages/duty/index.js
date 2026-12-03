@@ -225,6 +225,10 @@ Page({
     totalWeeks: 18,
     current: 1,
     termStart: '',
+    /** 2026-12-03 方案一：周次快选弹层与网格数据（1~totalWeeks，高亮当前周）。
+     *  ⚠️ weekPickerShow 必须同步进 page-meta 滚动锁（check-scroll-lock）。 */
+    weekPickerShow: false,
+    weekList: [],
 
     status: 'DRAFT',
     unpublished: false,
@@ -831,6 +835,23 @@ Page({
      * 越界（第 1 周还往右滑 / 最后一周还往左滑）由 shift 拦下，只播回弹、不换数据。
      */
     swipe.shift(this, delta, (w) => this._applyWeek(w));
+  },
+
+  /* ---------------- 周次快选弹层（2026-12-03 方案一） ---------------- */
+  /** 点 week-switcher 中间的日期卡：按当前 totalWeeks 现算网格，避免切班后总周数变化的陈旧列表 */
+  onWeekPick() {
+    const list = [];
+    const total = Number(this.data.totalWeeks) || 18;
+    for (let i = 1; i <= total; i++) list.push(i);
+    this.setData({ weekList: list, weekPickerShow: true });
+  },
+  onWeekPickerClose() { this.setData({ weekPickerShow: false }); },
+  /** 选周统一走 onWeekChange（与箭头/滑动/回本周同一条路），保证值日+演讲双视图一起刷新 */
+  onPickWeek(e) {
+    const wk = Number(e.currentTarget.dataset.week);
+    if (!wk || wk < 1 || wk > (Number(this.data.totalWeeks) || 18)) return;
+    this.setData({ weekPickerShow: false });
+    this.onWeekChange({ detail: { week: wk } });
   },
 
   /* ==================== 课前演讲（v2：并入本页分段控件） ==================== */

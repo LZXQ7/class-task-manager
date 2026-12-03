@@ -3,7 +3,7 @@
      表现就是「在值日详情里选择替补，滑到底后后面的『本周值日』跟着一起滑」。
      page-meta 的 page-style 是官方/社区验证的锁页面滚动方案（Vant Weapp 的 popup 同款）。
      ⚠️ 新增 / 改名的弹层 show 标志必须同步进下面表达式，否则 scripts/check-scroll-lock.js 会报错。 -->
-<page-meta page-style="{{(sheetShow || aiShow || groupShow || addShow || endedSheetShow || slotShow || spSettingShow || spAiShow || spSwapShow || spActionShow || spExchangeShow) ? 'overflow:hidden' : ''}}"></page-meta>
+<page-meta page-style="{{(sheetShow || aiShow || groupShow || addShow || endedSheetShow || slotShow || spSettingShow || spAiShow || spSwapShow || spActionShow || spExchangeShow || weekPickerShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
 <!-- 左右滑动切周：手势挂在页面根节点（覆盖整页），见 utils/swipe.js。
      弹层打开时在 onSwipeEnd 里挡掉（弹层 DOM 就在这个根节点里，touch 会冒泡上来）。 -->
@@ -45,6 +45,7 @@
     status-text="{{(viewMode === 'speech' ? speechStatus : status) === 'PUBLISHED' ? '已发布' : (archived ? '已归档' : '草稿')}}"
     status-type="{{(viewMode === 'speech' ? speechStatus : status) === 'PUBLISHED' ? 'published' : (archived ? 'archived' : 'draft')}}"
     bind:change="onWeekChange"
+    bind:pick="onWeekPick"
   />
 
   <!-- 值日 / 课前演讲 分段控件（v2 2026-11-17）：替换原独立页入口卡；日期切换器（上方 week-switcher）共用不动。
@@ -333,6 +334,19 @@
 
   <!-- 弹层统一放在 spring-scroll 外面：bottom-sheet/duty-sheet 根节点是 position:fixed，
        若被包进带 transform 的 .ss-content，fixed 定位会失效并随滚动位移（v0.7.19 修） -->
+
+  <!-- 周次快选（2026-12-03 方案一）：与课表页同款网格，1~totalWeeks 高亮当前周 -->
+  <bottom-sheet show="{{weekPickerShow}}" title="选择周次" bind:close="onWeekPickerClose">
+    <view class="wk-grid">
+      <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
+        wx:for="{{weekList}}"
+        wx:key="*this"
+        class="wk-chip chip-motion {{week === item ? 'on' : ''}} {{current === item ? 'cur' : ''}}"
+        data-week="{{item}}"
+        bindtap="onPickWeek"
+      >{{item}}</view>
+    </view>
+  </bottom-sheet>
 
   <!-- 加值日生（v0.7.16 需求③，仅超管）：第一步选课次 → 第二步选人 -->
   <bottom-sheet show="{{addShow}}" title="{{addDateText}} · 加值日生" height="{{1240}}" bind:close="onAddClose">

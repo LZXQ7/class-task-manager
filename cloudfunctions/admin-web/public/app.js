@@ -4068,7 +4068,7 @@
        （独立的演讲排班页也上报 speech，两者同属「课前演讲」这项业务）。 */
     home: '首页', mine: '我的', duty: '值日', speech: '课前演讲', manual: '手动排班',
     timetable: '课程表', timetable_apply: '调课申请', classes: '班级',
-    roster: '名册', notice: '通知', bind: '班级绑定', webview: '网页', doc: '文档',
+    roster: '名册', attendance: '课堂考勤', notice: '通知', bind: '班级绑定', webview: '网页', doc: '文档',
     fee_open: '班费/团费', notice_open: '打开通知', notice_publish: '发布通知',
     class_open: '打开班级', roster_open: '打开名册', leave_open: '打开请假',
     /* 2026-11-30 首页班委行动卡的两个直达入口 */

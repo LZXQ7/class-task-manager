@@ -55,6 +55,28 @@
 
 /* 消费明细：按钮已移到标题之上，标题上间距收窄，避免两段大留白 */
 .fee-rec-head { margin: 32rpx 0 0; font-size: 28rpx; font-weight: 600; color: var(--text-1); }
+
+/* 2026-12-03 方案二：本地搜索（备注 / 经手人）+ 月度分组（纯展示派生） */
+.fee-search {
+  margin-top: 16rpx;
+  padding: 0 24rpx;
+  height: 72rpx;
+  box-sizing: border-box;
+  border-radius: 20rpx;
+  background: var(--bg-fill, rgba(124, 141, 181, 0.10));
+  color: var(--text-1);
+  font-size: 26rpx;
+}
+.fee-month { margin-top: 24rpx; }
+.fee-month-head {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 8rpx;
+}
+.fee-month-label { font-size: 26rpx; font-weight: 600; color: var(--brand); }
+.fee-month-sum { font-size: 22rpx; color: var(--text-3); }
 /* 每条记录 = 一张卡片。
    ⚠️ 直接复用 .card：它自己既是圆角层也是裁切层（overflow:hidden 与 border-radius 在同一元素上），
       不会出现 notice 那种「方形裁切边界 − 圆角」之间残留裸背景的四角色斑。 */
@@ -64,9 +86,10 @@
   padding: 24rpx 28rpx;
 }
 .fee-rec-main { display: flex; flex-direction: row; align-items: baseline; }
-/* 管理人可见「追加图片/删除」时，给标题行让出右侧空间，长备注不会钻到操作区下面。
-   210rpx = 「追加图片」(4×24 + 左右 8) 112 + gap 20 + 「删除」(2×24 + 左右 8) 64 + 操作区右偏 8 的余量 */
-.fee-rec.has-ops .fee-rec-main { padding-right: 210rpx; }
+/* 管理人可见「编辑/追加图片/删除」时，给标题行让出右侧空间，长备注不会钻到操作区下面。
+   296rpx = 「编辑」64 + 「追加图片」112 + 「删除」64 + 两道 gap 40 + 操作区右偏余量；
+   2026-12-03 新增「编辑」后由 210rpx 放宽，避免三枚操作挤在备注上。 */
+.fee-rec.has-ops .fee-rec-main { padding-right: 296rpx; }
 .fee-rec-amt { font-size: 30rpx; font-weight: 600; color: var(--text-1); flex-shrink: 0; }
 .fee-rec-note {
   margin-left: 16rpx;
@@ -105,4 +128,15 @@
   padding: 4rpx 8rpx;
 }
 .fee-rec-append:active { opacity: 0.6; }
+/* 「编辑」入口（2026-12-03 方案二）：与追加图片同款文字按钮，不新增弹层/页面 */
+.fee-rec-edit {
+  font-size: 24rpx;
+  color: var(--brand);
+  padding: 4rpx 8rpx;
+}
+.fee-rec-edit:active { opacity: 0.6; }
 .fee-rec-empty { margin-top: 24rpx; font-size: 26rpx; color: var(--text-3); text-align: center; }
+
+/* 表单视图的态标识（2026-12-03 方案二） */
+.fee-form-title { margin-bottom: 16rpx; font-size: 30rpx; font-weight: 600; color: var(--text-1); }
+.fee-edit-tip { margin-top: 12rpx; font-size: 22rpx; line-height: 1.5; color: var(--text-3); }

@@ -47,6 +47,18 @@ Component({
     },
     onPick() {
       this.triggerEvent('pick', { week: Number(this.data.week) });
+    },
+    /**
+     * 2026-12-03 方案一「一键回本周」：非当前周时在 ws-sub 的原「本周」槽位渲染胶囊。
+     * 与左右箭头同一语义——锁定态（生成中 / 发布中）不可点，避免绕过业务流程换周。
+     * ⚠️ 必须发 change（不是 pick）：让页面走同一条 onWeekChange → 重拉数据路径，
+     *    否则会出现「周次显示回本周、卡片还是旧周」（M1 同源多点漏改）。
+     */
+    onBackToCurrent() {
+      if (this.data.locked) return;
+      const wk = Number(this.data.current);
+      if (!Number.isFinite(wk) || wk < 1) return;
+      this.triggerEvent('change', { week: wk });
     }
   }
 });
