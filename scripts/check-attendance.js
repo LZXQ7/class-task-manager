@@ -86,8 +86,8 @@ function fails(S) {
     '课次筛选与成员筛选默认当前账号分组，无 A/B 分组回落全体');
   ck(/onSessionFilterChange/.test(S.pageJs) && /bind:change="onSessionFilterChange"/.test(S.pageWxml),
     '课次分组筛选 handler 已接线到 segmented');
-  ck(/weekdayText: util\.weekdayShort\(dow\)/.test(S.pageJs) && /周\{\{weekdayText\}\}/.test(S.pageWxml),
-    '当天星期文案下发并展示');
+  ck(/weekdayText: util\.weekdayShort\(util\.weekdayOfNum\(date\)\)/.test(S.pageJs) && /周\{\{weekdayText\}\}/.test(S.pageWxml),
+    '当天星期文案从 date 现算并展示（禁止悬空 dow）');
 
   /* ---- 成员与分组页入口 ---- */
   const actions = /<view wx:if="\{\{canRosterEdit \|\| canLeave\}\}" class="mb-actions">([\s\S]*?)<\/view>\s*<!-- 筛选/.exec(S.rosterWxml);

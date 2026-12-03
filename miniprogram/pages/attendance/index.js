@@ -237,7 +237,9 @@ Page({
     this.setData({
       sessions: list,
       sessionIndex: idx,
-      weekdayText: util.weekdayShort(dow),
+      // 星期文案从所选日期现算，不依赖已移除的 dow 变量（1.0.9.25 曾漏改此处 ⇒ 抛
+      // ReferenceError 令 _applySessions 整体失败、课次恒空；1.0.9.26 修复）。
+      weekdayText: util.weekdayShort(util.weekdayOfNum(date)),
       sessionLabel: cur ? cur.label : '',
       sessionScope: cur ? cur.scope : '',
       filter: cur && cur.scope ? cur.scope : (this.data.myGroup || 'ALL')

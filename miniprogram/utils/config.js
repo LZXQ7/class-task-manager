@@ -741,8 +741,12 @@ const NOTICE_PAGE = 'pages/notice/index';
  *   习近平课、前4周才有的全班语文）。课次真源从 allSessions 原始 day 改为 course.listWeek
  *   （后端已应用周次规则/调课/放假，每条带 classDate），按所选日期的 classDate + 分组过滤。
  *   纯前端，无需部署云函数。
+ * ---------------------------------------------------------------------------
+ * v1.0.9.26（2026-12-03）· 修复 1.0.9.25 考勤课次全空（页面只显示「周」）。
+ *   根因：_applySessions 的 weekdayText 仍引用上轮重构已删除的 dow 变量 ⇒ ReferenceError
+ *   令整个 setData 不执行、课次恒空。改为从所选日期现算星期。纯前端，无需部署云函数。
  */
-const APP_VERSION = '1.0.9.25';
+const APP_VERSION = '1.0.9.26';
 
 /**
  * ICP 备案号（2026-10-12 备案通过后展示）。

@@ -81,5 +81,48 @@ if (variant('去掉 classDate 过滤', (s) => s.replace('if (!s.classDate || s.c
 if (variant('跨周不重拉', (s) => s.replace('const weekChanged = this._weekOf(d) !== this._weekOf(this.data.date);', 'const weekChanged = false;'))) caught++;
 if (variant('冷启动不重拉', (s) => s.replace('this._loadSessions();\n        const l', 'const l'))) caught++;
 console.log('变异自证：' + caught + '/4 抓到');
+
+/* ---- ④ 执行回放：_applySessions 必须不抛异常且课次非空（1.0.9.26 修 dow 悬空引用） ----
+ * 静态文本门禁抓不到「方法体引用了未定义变量」（node --check 只查语法）。
+ * 这里把真实方法体抽出来在 mock this 上跑，精确复现「课次恒空、只显示『周』」。 */
+function runApplySession(srcText) {
+  const m = /_applySessions\(\)\s*\{([\s\S]*?)\n  \},\n\n  _loadMembers/.exec(srcText);
+  if (!m) return { error: '无法抽取 _applySessions 方法体' };
+  const utilStub = {
+    weekdayShort: (n) => ['', '一', '二', '三', '四', '五', '六', '日'][n - 1] || '',
+    weekdayOfNum: (s) => { const d = new Date(String(s) + 'T00:00:00'); const w = d.getDay(); return w === 0 ? 7 : w; }
+  };
+  const sessionsRaw = [
+    { id: 328, classDate: '2026-12-03', label: '上午第一大节 · 小学语文', scope: 'A', scopeText: 'A 组' },
+    { id: 436, classDate: '2026-12-03', label: '下午第二大节 · 书香校园', scope: '', scopeText: '全班' }
+  ];
+  let out = null;
+  const ctx = {
+    data: { date: '2026-12-03', sessionFilter: 'A', sessionsRaw, sessions: [], sessionIndex: 0, myGroup: 'A', filter: 'A' },
+    setData(patch, cb) { out = Object.assign({}, this.data, patch); if (cb) cb(); },
+    _decorate() {}, _loadAttendance() {}
+  };
+  try {
+    new Function('util', 'return function(){' + m[1] + '\n}.call(this)').call(ctx, utilStub);
+  } catch (e) { return { error: e.name + ': ' + e.message }; }
+  return { out };
+}
+const run = runApplySession(JS);
+if (run.error) { console.log('FAIL  执行回放：' + run.error); fails.push('执行回放抛异常'); }
+else if (!run.out || !run.out.sessions || run.out.sessions.length !== 2) {
+  console.log('FAIL  执行回放：课次应 [328,436]，实得 ' + JSON.stringify(run.out && run.out.sessions));
+  fails.push('执行回放课次为空');
+} else if (!run.out.weekdayText) {
+  console.log('FAIL  执行回放：weekdayText 为空（截图只显示「周」）');
+  fails.push('执行回放 weekdayText 空');
+} else {
+  console.log('执行回放 PASS：课次 [328,436]，weekdayText 有值');
+}
+// 变异：把现算星期改回悬空 dow 必须被回放抓住
+const dowVariant = runApplySession(JS.replace('weekdayText: util.weekdayShort(util.weekdayOfNum(date))', 'weekdayText: util.weekdayShort(dow)'));
+const dowCaught = !!dowVariant.error;
+console.log((dowCaught ? 'PASS  ' : 'FAIL  ') + '变异「weekdayText 悬空 dow」' + (dowCaught ? '被抓到' : '没抓到（假绿）') + (dowVariant.error ? ' → ' + dowVariant.error : ''));
+if (!dowCaught) fails.push('悬空 dow 变异没抓到');
+
 if (fails.length || caught !== 4) { console.log('[FAIL] 考勤日期真源门禁未通过'); process.exit(1); }
-console.log('[PASS] 考勤日期真源门禁全部通过');
+console.log('[PASS] 考勤日期真源门禁全部通过（含执行回放 + 5 变异）');
