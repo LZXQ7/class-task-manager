@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!--
+  真实样本：青果（KINGOSOFT）**外层框架页**（2026-10-10 用户提供）
+  ============================================================
+  ⚠️ 这份源码里**没有课表**，它的作用只有一个：证明「直接对外层页面查看源代码」是取不到课的。
+     课表渲染在 id="frmDesk" 的 iframe 里（src 由 JS 动态赋值，源码里是空的）：
+       <iframe width="100%" id="frmDesk" name="frmDesk" src=""></iframe>
+     所以正确姿势是取 **iframe 内部**的源码，见 timetable-html.js 的 shellHint()。
+  用途：scripts/check-html-parser.js 门禁 77 的「外壳页误粘贴」回归夹具。
+-->
+<html>
+<head>
+    <title>KINGOSOFT高校教学综合管理服务平台</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=gbk">
+</head>
+<body class="blue">
+<article style="min-width:1180px;">
+    <div class="row index-right-panel">
+        <iframe width="100%" id="frmDesk" name="frmDesk" src=""></iframe>
+        <footer>
+            <span class="pull-right yearterm" id="yearterm">2019-2020学年第一学期</span>
+        </footer>
+    </div>
+    <div class="index-left-panel">
+        <ul class="nav nav-pills nav-stacked">
+            <li><a href="#">我的功能</a></li>
+        </ul>
+    </div>
+</article>
+<input type="hidden" name="xn" id="xn"/>
+<input type="hidden" name="xq_m" id="xq_m"/>
+<script type="text/javascript" src="../js/Common.js"></script>
+<script type="text/javascript">
+    jwutil.setYearTerm("xn|xn1|xq_m|_xq",InitData);
+</script>
+</body>
+</html>

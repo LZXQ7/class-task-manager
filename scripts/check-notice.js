@@ -276,7 +276,7 @@ assertTrue(/onOpen\(e\)\s*\{[\s\S]{0,600}?api\.msgRead\(this\._noticeArg\(id\)/.
 // 语义更强；filter 也补了 isPublisher/forMe 条件。正则只钉「resyncKind 参与排除」这条不变量。
 assertTrue((/\bif \(!item \|\|[\s\S]{0,200}?item\.resyncKind[\s\S]{0,80}?return;/.test(noticePageSrc)
   || /item\.resyncKind\) return;/.test(noticePageSrc))
-  && /filter\(x => !x\.acked[\s\S]{0,180}?!x\.resyncKind/.test(noticePageSrc),
+  && /filter\(x => isUnreadForMe\(x\)[\s\S]{0,180}?!x\.resyncKind/.test(noticePageSrc),
   '动作通知不写 notice_msg_read（保住 resync 一次性 claim）');
 assertTrue(/SEEN_KEY/.test(noticeUtil) && /\+\s*\(Number\(memberId\)\s*\|\|\s*0\)/.test(noticeUtil),
   '未读游标按成员隔离（同一台机切换测试账号互不串味）');

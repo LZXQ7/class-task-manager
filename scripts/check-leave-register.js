@@ -135,9 +135,11 @@ if (!/module\.exports[\s\S]*isCommittee[\s\S]*requireLeaveRegister[\s\S]*require
 else ok('三者均已导出');
 
 console.log('\n── ③ 能力位单一来源（auth → app → 页面）');
-if (!/canLeave:\s*!!\(guard\.isSuper\(m\)\s*\|\|\s*guard\.isCommittee\(m\)\)/.test(auth)) {
-  fail('auth.login 的 canLeave 判定式与 guard 不一致（应 isSuper || isCommittee）');
-} else ok('auth.login 下发 canLeave = isSuper || isCommittee');
+/* 2026-12-07：判定式收进 common/perms-registry.js，auth.login 只做委派；
+ * 口径等价性由 check-perms-registry.js 的真源回放守（学习委员/班委/辅导员样本）。 */
+if (!/canLeave:\s*perms\.issued\.canLeave/.test(auth)) {
+  fail('auth.login 未由真源下发 canLeave（应来自 duty/leave.register 能力）');
+} else ok('auth.login 由真源下发 canLeave（等价 isSuper || isCommittee）');
 if (!/canLeave\(\)\s*\{[\s\S]*?p\.canLeave/.test(appJs)) fail('app.js 缺 canLeave() 读取 profile.canLeave');
 else ok('app.js 读取 profile.canLeave（前端不自算角色）');
 if (!/canLeave\s*:/.test(rosterJs) || !/canLeave\s*&&/.test(rosterJs)) fail('roster 页没有用 canLeave 控制入口/加载');

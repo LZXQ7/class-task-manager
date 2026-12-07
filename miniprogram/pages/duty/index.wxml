@@ -418,27 +418,34 @@
   <!-- 合并行成员弹层（1.0.4.4 #27）：列出该节课每人一行，点某人分别操作 -->
   <bottom-sheet show="{{groupShow}}" title="{{groupTitle}}" bind:close="onGroupClose">
     <view class="dt-group">
-      <view data-pressable
-        wx:for="{{groupMembers}}"
-        wx:key="id"
-        class="dt-group-row {{item.isMine ? 'mine' : ''}}"
-        hover-class="tap-hover"
-        hover-start-time="0"
-        hover-stay-time="60"
-        data-id="{{item.id}}"
-        bindtap="onGroupPick"
-      >
-        <avatar-tag name="{{item.name}}" text="{{item.seqText}}" no-fallback="{{true}}" size="{{56}}" />
-        <view class="dt-row-info">
-          <view class="dt-row-namerow">
-            <text class="dt-row-name">{{item.name}}</text>
-            <text wx:if="{{item.isClean}}" class="dt-clean-tag">410</text>
+      <!-- 2026-12-05：成员列表独占一个容器，复制按钮移到列表之后（先看人、再复制）。
+           外包容器让 .dt-group-row:last-child 仍指向最后一名成员、不给按钮让出底边框。 -->
+      <view class="dt-group-list">
+        <view data-pressable
+          wx:for="{{groupMembers}}"
+          wx:key="id"
+          class="dt-group-row {{item.isMine ? 'mine' : ''}}"
+          hover-class="tap-hover"
+          hover-start-time="0"
+          hover-stay-time="60"
+          data-id="{{item.id}}"
+          bindtap="onGroupPick"
+        >
+          <avatar-tag name="{{item.name}}" text="{{item.seqText}}" no-fallback="{{true}}" size="{{56}}" />
+          <view class="dt-row-info">
+            <view class="dt-row-namerow">
+              <text class="dt-row-name">{{item.name}}</text>
+              <text wx:if="{{item.isClean}}" class="dt-clean-tag">410</text>
+            </view>
+            <text class="dt-row-sub">{{item.whenText}} · {{item.room || '未填教室'}} · {{item.courseName}}</text>
           </view>
-          <text class="dt-row-sub">{{item.whenText}} · {{item.room || '未填教室'}} · {{item.courseName}}</text>
+          <status-pill status="{{item.status}}" />
+          <text wx:if="{{canSchedule}}" class="dt-row-edit">调整›</text>
         </view>
-        <status-pill status="{{item.status}}" />
-        <text wx:if="{{canSchedule}}" class="dt-row-edit">调整›</text>
       </view>
+      <!-- 2026-12-05：复制入口从列表上方移到成员列表下方；仅班委（canLeave）且有人时可见。
+           点成员进入 duty-sheet 后底部不再有复制按钮（组件侧已移除）。 -->
+      <view wx:if="{{canCopy && groupMembers.length}}" class="dt-group-copy" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable bindtap="onGroupCopy">{{groupCopyBusy ? '复制中…' : '复制值日详情'}}</view>
     </view>
   </bottom-sheet>
 
@@ -833,11 +840,11 @@
   </bottom-sheet>
 
   <!-- ===== 演讲：单场换人 ===== -->
-  <bottom-sheet show="{{spSwapShow}}" title="{{spSwapTarget ? '换演讲人 · ' + spSwapTarget.name : '换演讲人'}}" height="{{1080}}" tabbar="{{false}}" bind:close="onSpSwapClose">
-    <view wx:if="{{!speechRoster.length}}" class="sp-empty-sub">名册为空，无法换人</view>
+  <bottom-sheet show="{{spSwapShow}}" title="{{spSwapTarget ? '换演讲人 · ' + spSwapTarget.name : '换演讲人'}}" height="{{1080}}" tabbar="{{true}}" bind:close="onSpSwapClose">
+    <view wx:if="{{!spSwapCandidates.length}}" class="sp-empty-sub">没有可换入的同学</view>
     <view wx:else class="sp-swap-list">
       <view data-pressable
-        wx:for="{{speechRoster}}" wx:for-item="m" wx:key="id"
+        wx:for="{{spSwapCandidates}}" wx:for-item="m" wx:key="id"
         class="sp-swap-row"
         hover-class="tap-hover"
         hover-start-time="0"

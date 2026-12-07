@@ -169,3 +169,46 @@
 .lv-rj-footer { display: flex; gap: 20rpx; padding: 16rpx 24rpx 8rpx; }
 .lv-rj-cancel, .lv-rj-ok { flex: 1; }
 .lv-rj-ok { background: var(--danger-bg); color: var(--danger); box-shadow: none; }
+
+/* 2026-12-07 方案三：审批 tab 内「待审批 / 已处理」与结果筛选 */
+.lv-subtabs {
+  display: flex;
+  gap: 16rpx;
+  margin: 8rpx 0 20rpx;
+}
+.lv-subtab {
+  min-width: 160rpx;
+  height: 64rpx;
+  line-height: 64rpx;
+  padding: 0 24rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: var(--text-2);
+  background: var(--bg-fill);
+  border-radius: 16rpx;
+}
+.lv-subtab.on {
+  font-weight: 600;
+  color: var(--brand);
+  background: var(--brand-light);
+}
+.lv-filters {
+  display: flex;
+  gap: 16rpx;
+  margin-bottom: 16rpx;
+}
+.lv-filters .lv-chip { flex: 1; min-width: 0; }
+.lv-row-head .lv-status { flex-shrink: 0; margin-left: auto; }
+.lv-review-meta {
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+}
+.lv-review-tip {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+  text-align: center;
+}

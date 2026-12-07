@@ -48,8 +48,6 @@ Component({
     detail: null,
     isAdmin: false,
     isSuper: false,
-    /** 所有班委（超管 | 学生班委，auth.login 下发 canLeave）：可复制值日详情给任课教师（2026-12-02）。只读动作，不做打卡。 */
-    canCopy: false,
     mineActs: false,        // 本人可发起请假 / 换班
     canAct: false,          // 底部操作区是否出现
     /* 换班 / 请假 */
@@ -73,10 +71,9 @@ Component({
       }
     },
     /* 底部操作条有无：三种形态（可操作 / 还原换人 / 调整中）全靠它决定 footer 是否渲染 */
-    'canAct, canCopy, adjusting, detail': function (canAct, canCopy, adjusting, detail) {
-      // canCopy 也要撑起 footer：普通值日（非本人、非超管）本无操作按钮，
-      // 但班委仍要能复制详情，不能因为 canAct=false 就把整个 footer 藏掉。
-      const need = !!(canAct || canCopy || adjusting || (detail && detail.reassign));
+    'canAct, adjusting, detail': function (canAct, adjusting, detail) {
+      // 2026-12-04：复制入口已移到值日页课次成员弹层，组件不再需要复制权限撑 footer。
+      const need = !!(canAct || adjusting || (detail && detail.reassign));
       if (need !== this.data.showFoot) this.setData({ showFoot: need });
     },
     /* WXML 不做逻辑：弹层标题 / 提交按钮文案在这里算好（三元在 WXML 里会超 3 层） */
@@ -125,9 +122,6 @@ Component({
             detail: d,
             isAdmin: !!(app && app.isAdmin && app.isAdmin()),
             isSuper,
-            // 所有班委（超管 | 学生班委）才显示复制按钮；普通成员 / 教职工辅导员看不到。
-            // 用后端 auth.login 权威下发的 canLeave，而不是 canSchedule（只含生活委员，会漏掉班长/学习委员等）。
-            canCopy: !!(app && app.canLeave && app.canLeave()),
             mineActs,
             canAct: mineActs || isSuper,
             startDate: d && d.duty ? d.duty.classDate : '',
@@ -167,43 +161,6 @@ Component({
     },
 
     onClose() { this.triggerEvent('close'); },
-
-    /**
-     * 复制值日详情（2026-12-02 生活委员需求）：拼成四行纯文本发给任课教师。
-     *   上课时间：12.2 第1节
-     *   任课教师：示例老师05
-     *   上课班级：示例专业A1班
-     *   打扫卫生：示例成员52 示例成员54
-     * 日期用 M.D（去掉前导零），节次复用 util.whenText（保洁显示「18点前」）。
-     * 名单 = 本人 + 同节次同伴（detail.peers 已含所有人），按 WXML 展示顺序去重。
-     */
-    onCopyDetail() {
-      const d = this.data.detail;
-      if (!d || !d.duty || !this.data.canCopy) return;
-      const duty = d.duty;
-      // classDate = '2026-12-02' → 12.2
-      const p = String(duty.classDate || '').split('-');
-      const dayText = p.length >= 3
-        ? (Number(p[1]) + '.' + Number(p[2]))
-        : (duty.dateText || String(duty.classDate || ''));
-      const names = [];
-      const seen = {};
-      const push = (n) => {
-        if (n && !seen[n]) { seen[n] = true; names.push(n); }
-      };
-      push(duty.name);
-      (d.peers || []).forEach((x) => push(x.name));
-      const text = [
-        '上课时间：' + dayText + ' ' + (duty.whenText || ''),
-        '任课教师：' + (duty.teacher || '未填'),
-        '上课班级：' + (d.className || '本班'),
-        '打扫卫生：' + names.join(' ')
-      ].join('\n');
-      wx.setClipboardData({
-        data: text,
-        success: () => util.toast('已复制值日详情')
-      });
-    },
 
     /**
      * 双向对调候选（1.0.8.70）：只用页面下发的「本周已排在其它场次」名单。

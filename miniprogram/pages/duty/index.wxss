@@ -190,6 +190,22 @@
 
 /* ---------- 合并行成员弹层（1.0.4.4 #27） ---------- */
 .dt-group { padding: 8rpx 0 24rpx; }
+/* 成员列表容器：把 wx:for 包起来，使 :last-child 仍指向最后一名成员（按钮下移后不被顶掉） */
+.dt-group-list { width: 100%; }
+/* 2026-12-05：「复制值日详情」移到成员列表下方，上下留白与最后一行底边框由
+   .dt-group-list 容器承接（.dt-group-row:last-child 仍指向最后一名成员）。仅班委可见，深色走主题令牌 */
+.dt-group-copy {
+  margin: 16rpx 32rpx 8rpx;
+  height: 80rpx;
+  border-radius: 32rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand-light);
+  color: var(--brand);
+  font-size: 28rpx;
+  font-weight: 600;
+}
 .dt-group-row {
   position: relative;
   min-height: 112rpx;

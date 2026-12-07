@@ -1,0 +1,74 @@
+<!-- 随机排序：顺序排队 / 均衡分组双模式，进度勾选 + 本地暂存 + 带时间戳复制发群 -->
+<view class="page page-fade {{tClass}}">
+  <nav-bar title="随机排序" show-back="{{true}}" bind:back="onBack" />
+
+  <view class="sh-body">
+    <tool-source id="toolSource" classId="{{classId}}" bind:change="onSourceChange" />
+
+    <view class="sh-card card">
+      <view class="sh-sec-t">排序方式</view>
+      <segmented items="{{outputModes}}" value="{{outputMode}}" width="{{622}}" bind:change="onOutputChange" />
+      <block wx:if="{{outputMode === 'group'}}">
+        <view class="sh-sub">分组方式</view>
+        <segmented items="{{groupByItems}}" value="{{groupBy}}" width="{{480}}" bind:change="onGroupByChange" />
+        <view class="sh-value-row">
+          <text class="sh-value-t">{{groupBy === 'count' ? '分成' : '每组'}}</text>
+          <input class="sh-value-input" type="number" value="{{groupValue}}" bindinput="onGroupValueInput" maxlength="3" />
+          <text class="sh-value-t">{{groupBy === 'count' ? '组' : '人'}}</text>
+        </view>
+        <view class="sh-hint">余数均匀摊到前几组，不会留下 1 人孤组</view>
+      </block>
+      <view wx:else class="sh-hint">严格无偏打乱，输出带序号 1..N 的完整次序</view>
+    </view>
+
+    <view class="sh-card card">
+      <view class="sh-sec-t">{{outputMode === 'group' ? '分组结果' : '排队顺序'}}</view>
+      <view wx:if="{{!hasResult}}" class="sh-empty">选好名单，点底部「开始排序」</view>
+      <block wx:if="{{hasResult && outputMode === 'order'}}">
+        <view
+          wx:for="{{rows}}"
+          wx:key="id"
+          data-ri="{{index}}"
+          class="sh-row {{item.done ? 'done' : ''}}"
+          hover-class="press-dim"
+          hover-start-time="0"
+          hover-stay-time="60"
+          bindtap="onRowTap"
+        >
+          <text class="sh-no">{{item.no}}</text>
+          <text class="sh-name">{{item.name}}</text>
+          <text class="sh-flag">{{item.done ? '已完成' : '点击完成'}}</text>
+        </view>
+      </block>
+      <block wx:if="{{hasResult && outputMode === 'group'}}">
+        <view wx:for="{{groups}}" wx:for-item="g" wx:key="title" class="sh-group">
+          <view class="sh-group-t">{{g.title}} · {{g.list.length}} 人</view>
+          <view
+            wx:for="{{g.list}}"
+            wx:for-item="it"
+            wx:for-index="ri"
+            wx:key="id"
+            data-gi="{{index}}"
+            data-ri="{{ri}}"
+            class="sh-row {{it.done ? 'done' : ''}}"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+            bindtap="onRowTap"
+          >
+            <text class="sh-name">{{it.name}}</text>
+            <text class="sh-flag">{{it.done ? '已完成' : '点击完成'}}</text>
+          </view>
+        </view>
+      </block>
+      <view wx:if="{{hasResult}}" class="sh-stamp">生成时间 {{stampText}}</view>
+    </view>
+
+    <view style="height:180rpx"></view>
+  </view>
+
+  <view class="sh-bar">
+    <view class="sh-btn primary" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" bindtap="onShuffle">{{hasResult ? '再排一次' : '开始排序'}}</view>
+    <view class="sh-btn ghost" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" bindtap="onCopy">复制发群</view>
+  </view>
+</view>

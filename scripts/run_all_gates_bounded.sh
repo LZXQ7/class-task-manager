@@ -13,6 +13,9 @@
 #   PER=30 node scripts/run-gates-chunk.js   # 收紧单门禁超时
 export PATH="/c/Program Files/Git/usr/bin:/c/Program Files/Git/bin:$PATH"
 export USERPROFILE="C:\Users\PC"
-cd "C:/Users/PC/WorkBuddy/LZXQ-WorkBuddy" || exit 1
+# ⚠️ 2026-12-07 修正：旧版写死 C:/Users/PC/WorkBuddy/LZXQ-WorkBuddy，
+#    从独立 worktree 跑 check_closeout.sh 时 D4 实际去查 main 工作区（缺本 worktree 的
+#    gitignored 夹具），既查错目录又制造假红。改为按脚本所在位置回到当前仓库根（M1 同源）。
+cd "$(dirname "$0")/.." || exit 1
 
 exec node scripts/run-gates-chunk.js "$@"

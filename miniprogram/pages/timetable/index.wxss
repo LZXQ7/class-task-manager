@@ -455,6 +455,33 @@
 .f-ph { color: var(--text-4); font-size: 28rpx; }
 .f-block { padding: 16rpx 0; border-bottom: 2rpx solid var(--bg-fill); }
 .f-chips { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 12rpx; }
+/* 2026-12-05：两处周次网格共用的快捷胶囊（全选 / 单周 / 双周 / 清空）。
+   紧凑单行可折行，颜色全走主题令牌，不遮底部操作区。 */
+.f-week-quick {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 12rpx;
+}
+.f-week-quick-label {
+  margin-right: 16rpx;
+  font-size: 24rpx;
+  line-height: 56rpx;
+  color: var(--text-3);
+}
+.f-qchip {
+  height: 56rpx;
+  padding: 0 20rpx;
+  margin: 0 12rpx 8rpx 0;
+  border-radius: 28rpx;
+  background: var(--brand-light);
+  color: var(--brand);
+  font-size: 24rpx;
+  line-height: 56rpx;
+  box-sizing: border-box;
+  border: 2rpx solid transparent;
+}
 /* ⚠️ 两条为了让「挤开动画」真的平滑而加的改动：
    ① box-sizing: border-box —— 否则 .on 多出来的 2rpx 边框会把盒子撑大 4rpx，
       选中瞬间整行高度抖一下（边框只能过渡颜色，不能过渡「有没有」）；

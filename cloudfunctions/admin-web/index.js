@@ -31,8 +31,12 @@ const modAccounts = require('./lib/mod-accounts');
 const modRoster = require('./lib/mod-roster');
 const modUsage = require('./lib/mod-usage');
 const modScheduleRules = require('./lib/mod-schedule-rules');
+const modAttendance = require('./lib/mod-attendance');
 const bridge = require('./lib/bridge');
 const perms = require('./lib/perms');
+/* 能力权限唯一真源（2026-12-07）：后台「单独授予权限」区由它动态驱动，
+ * 新增能力只改 common/perms-registry.js，不需要再改后台页面。 */
+const permRegistry = require('./common/perms-registry');
 
 const app = express();
 app.disable('x-powered-by');
@@ -217,6 +221,17 @@ app.get('/api/overview', requirePerm('overview'), (req, res) => handle(res, () =
 
 app.get('/api/audit', requirePerm('audit'), (req, res) => handle(res, () => modConfig.listAudit(req.query)));
 
+/* ---------------- 课堂考勤（只读，2026-12-03） ---------------- */
+app.get('/api/attendance', requirePerm('attendance'), (req, res) => handle(res, () =>
+  modAttendance.listHistory(req.query)));
+app.get('/api/attendance/detail', requirePerm('attendance'), (req, res) => handle(res, () =>
+  modAttendance.detail(req.query)));
+/* 2026-12-04：按成员只读汇总 + 成员异常课次明细（与小程序同口径、纯只读） */
+app.get('/api/attendance/member-stats', requirePerm('attendance'), (req, res) => handle(res, () =>
+  modAttendance.memberStats(req.query)));
+app.get('/api/attendance/member-detail', requirePerm('attendance'), (req, res) => handle(res, () =>
+  modAttendance.memberDetail(req.query)));
+
 /* ---------------- 使用统计（2026-10-16） ---------------- */
 app.get('/api/usage', requirePerm('usage'), (req, res) => handle(res, () => modUsage.usage(req.query)));
 
@@ -272,6 +287,13 @@ app.post('/api/classes/:id/roster', requirePerm('members.import'), (req, res) =>
 app.get('/api/members', requireAnyPerm(['members', 'leave', 'fee', 'duty', 'swap', 'countdown']), (req, res) => handle(res, () => modMember.listMembers(req.query)));
 
 app.get('/api/members/:id', requireAnyPerm(['members', 'leave', 'duty', 'swap']), (req, res) => handle(res, () => modMember.memberDetail(Number(req.params.id))));
+
+/* 单独授权区的能力清单（只读）：由唯一真源下发，前端不再写死权限项。
+ * 尚未建列的能力放在 pending 里只显示禁用说明，避免给出写不进的死开关。 */
+app.get('/api/perm-capabilities', requirePerm('members.view'), (req, res) => handle(res, () => ({
+  capabilities: permRegistry.adminGrantCapabilities(),
+  pending: permRegistry.pendingGrants()
+})));
 
 /* 成员写操作按「操作级权限」分路由（2026-11-16）：
  * 原来全部挂 `members` —— 能进成员页就等于能改资料、能设超管、能删人。

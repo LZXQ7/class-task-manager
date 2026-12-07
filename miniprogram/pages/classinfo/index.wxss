@@ -220,7 +220,75 @@
  * 切班统一走 hero 卡内的 class-picker 下拉，.cs-list / .cs-row / .cs-name 随之删除。
  * 留空段说明「这里曾经有什么」，避免下一个人按旧门禁去找不存在的类。 */
 
-/* ---------------- 倒数日（2026-11-02 新增）：个人本地自定义事件卡 ---------------- */
+/* ---------------- 小工具（2026-12-03）：倒数日卡整体替换为双工具入口 ----------------
+ * 保留玻璃拟态与深浅色令牌；grid 两列等宽，窄屏不溢出。 */
+.ci-tools {
+  margin: 16rpx 32rpx 0;
+  padding: 28rpx 32rpx;
+  background: var(--glass-bg);
+  border: 1rpx solid var(--glass-edge);
+  border-radius: 32rpx;
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ci-tools { background: var(--bg-card, rgba(255, 255, 255, 0.9)); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ci-tools { background: var(--bg-card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+.ci-tools-head {
+  padding-bottom: 20rpx;
+  border-bottom: 2rpx solid var(--line-1);
+}
+.ci-tools-title {
+  font-size: 30rpx;
+  line-height: 42rpx;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.ci-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20rpx;
+  margin-top: 22rpx;
+}
+.ci-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 26rpx 12rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 24rpx;
+}
+.ci-tool-ic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68rpx;
+  height: 68rpx;
+  background: var(--brand-light);
+  border-radius: 22rpx;
+}
+.ci-tool-name {
+  margin-top: 14rpx;
+  font-size: 28rpx;
+  line-height: 40rpx;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.ci-tool-sub {
+  margin-top: 2rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+}
+
+/* ---------------- 倒数日（2026-12-07 方案一）：临近高亮 + 过期沉底折叠 ---------------- */
 .ci-cd {
   margin: 16rpx 32rpx 0;
   padding: 28rpx 32rpx;
@@ -242,7 +310,7 @@
   align-items: center;
   justify-content: space-between;
   padding-bottom: 20rpx;
-  border-bottom: 2rpx solid var(--line-1, var(--line-1));
+  border-bottom: 2rpx solid var(--line-1);
 }
 .ci-cd-title {
   font-size: 30rpx;
@@ -250,19 +318,17 @@
   font-weight: 600;
   color: var(--text-1);
 }
-/* 体验版常驻标识（2026-11-12）：演示态下倒数日展示全部记录（含过期），明确提示用户 */
-.ci-cd-pin { flex: none; margin-left: 12rpx; padding: 2rpx 12rpx; font-size: 20rpx; line-height: 1.4; color: #fff; background: #ff9500; border-radius: 16rpx; }
 .ci-cd-add {
   display: flex;
   align-items: center;
   padding: 6rpx 20rpx;
-  background: var(--brand-light, #F0F5FF);
+  background: var(--brand-light);
   border-radius: 999rpx;
 }
 .ci-cd-add-t {
   font-size: 24rpx;
   line-height: 34rpx;
-  color: var(--brand, #3370FF);
+  color: var(--brand);
 }
 .ci-cd-empty {
   margin-top: 20rpx;
@@ -270,15 +336,12 @@
   line-height: 34rpx;
   color: var(--text-3);
 }
-.ci-cd-list {
-  margin-top: 4rpx;
-}
 .ci-cd-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 18rpx 0;
-  border-top: 1rpx solid var(--bg-fill, var(--bg-fill));
+  border-top: 1rpx solid var(--bg-fill);
 }
 .ci-cd-row:first-child {
   border-top: none;
@@ -289,7 +352,6 @@
   display: flex;
   flex-direction: column;
 }
-/* 2026-11-02：事件名（标题）加粗 + 名字/日期同步放大 */
 .ci-cd-name {
   font-size: 36rpx;
   line-height: 52rpx;
@@ -305,7 +367,6 @@
   line-height: 42rpx;
   color: var(--text-3);
 }
-/* 「x天」粗体 44rpx，垂直居中于整条：视觉上顶到名字行中线、底到日期行中线。 */
 .ci-cd-days {
   flex-shrink: 0;
   margin-left: 16rpx;
@@ -316,16 +377,45 @@
   line-height: 1;
   font-weight: 700;
   white-space: nowrap;
-  color: var(--brand, #3370FF);
+  color: var(--text-1);
 }
+/* 7 天内临近：整行左侧品牌色细边 + 天数品牌色，深浅色共用令牌 */
+.ci-cd-row.near {
+  border-left: 6rpx solid var(--brand);
+  padding-left: 18rpx;
+}
+.ci-cd-days.near {
+  color: var(--brand);
+}
+.ci-cd-row.passed .ci-cd-name,
 .ci-cd-days.passed {
   color: var(--text-3);
   font-weight: 400;
 }
+.ci-cd-exp {
+  margin-top: 8rpx;
+  border-top: 1rpx solid var(--line-1);
+}
+.ci-cd-exp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 0 4rpx;
+}
+.ci-cd-exp-t {
+  font-size: 26rpx;
+  line-height: 36rpx;
+  color: var(--text-3);
+}
+.ci-cd-exp-op {
+  font-size: 24rpx;
+  line-height: 34rpx;
+  color: var(--brand);
+}
 
-/* 倒数日添加弹层表单（2026-11-02） */
+/* 倒数日添加/编辑弹层 */
 .cd-form {
-  padding: 8rpx 32rpx 32rpx;
+  padding: 8rpx 32rpx 8rpx;
 }
 .cd-field {
   margin-top: 24rpx;
@@ -339,7 +429,7 @@
   margin-top: 12rpx;
   height: 72rpx;
   padding: 0 20rpx;
-  background: var(--bg-fill, #F2F3F5);
+  background: var(--bg-fill);
   border-radius: 16rpx;
   font-size: 28rpx;
   color: var(--text-1);
@@ -349,24 +439,22 @@
   height: 72rpx;
   line-height: 72rpx;
   padding: 0 20rpx;
-  background: var(--bg-fill, #F2F3F5);
+  background: var(--bg-fill);
   border-radius: 16rpx;
   font-size: 28rpx;
   color: var(--text-1);
 }
 .cd-picker.placeholder {
-  color: #A8ABB2;
+  color: var(--text-3);
 }
-
-/* 底部操作条：复用全局 .btn / .btn-ghost，这里补 .f-actions 布局与等宽子按钮
-   （app.wxss 未提供，duty 页用 .sl .f-actions 本地定义，本页同样本地定义） */
 .f-actions {
   display: flex;
   gap: 20rpx;
   align-items: stretch;
-  margin-top: 32rpx;
+  padding: 16rpx 32rpx 32rpx;
 }
 .f-cancel,
-.f-save {
+.f-save,
+.f-del {
   flex: 1;
 }

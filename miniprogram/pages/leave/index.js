@@ -132,6 +132,12 @@ Page({
     /* ---- 列表 ---- */
     myList: [],
     pendingList: [],
+    /** 2026-12-07 方案三：审批 tab 内「待审批 / 已处理」子切换 + 结果筛选 */
+    subTab: 'pending',
+    pendingCount: 0,
+    reviewFilter: 'ALL',
+    reviewList: [],
+    reviewShown: [],
     busyId: 0,
     /* 图片临时链接缓存：fileID → 临时 URL，避免每次预览都换 */
     _imgUrlCache: {}
@@ -161,10 +167,13 @@ Page({
 
   onShow() { this.load(); },
 
-  /** 加载两个列表（审批人额外拉待批队列） */
+  /** 加载两个列表（审批人额外拉待批队列 + 已处理回看） */
   load() {
     this._loadMy();
-    if (this.data.canApprove) this._loadPending();
+    if (this.data.canApprove) {
+      this._loadPending();
+      this._loadReviewed();
+    }
   },
 
   _decorate(x) {
@@ -193,10 +202,55 @@ Page({
     api.leavePendingList({}, { toast: false, cache: false })
       .then((r) => {
         const list = ((r && r.list) || []).map((x) => this._decorate(x));
-        this.setData({ pendingList: list });
+        this.setData({ pendingList: list, pendingCount: list.length });
+        this._syncSegText(list.length);
         this._refreshImages('pendingList');
       })
       .catch((err) => { console.error('[leave] 待审批列表刷新失败', err); });
+  },
+
+  /** 顶部分段栏的「审批」实时带待批数（segmented 只认 items[].text，不设角标槽） */
+  _syncSegText(count) {
+    if (!this.data.canApprove) return;
+    const segOpts = (this.data.segOpts || []).map((it) =>
+      it.key === 'approve'
+        ? Object.assign({}, it, { text: count > 0 ? '审批 ' + count : '审批' })
+        : it
+    );
+    this.setData({ segOpts });
+  },
+
+  /** 2026-12-07 方案三：已处理回看（只读，cache:false 防切 tab 看到陈旧缓存） */
+  _loadReviewed() {
+    if (!this.data.canApprove) { this.setData({ reviewList: [], reviewShown: [] }); return; }
+    api.leaveReviewedList({}, { toast: false, cache: false })
+      .then((r) => {
+        const list = ((r && r.list) || []).map((x) => this._decorate(x));
+        this.setData({ reviewList: list });
+        this._applyReviewFilter();
+        this._refreshImages('reviewList');
+      })
+      .catch((err) => { console.error('[leave] 已处理列表刷新失败', err); });
+  },
+
+  _applyReviewFilter() {
+    const f = this.data.reviewFilter;
+    const list = this.data.reviewList || [];
+    this.setData({
+      reviewShown: f === 'ALL' ? list : list.filter((x) => x.status === f)
+    });
+  },
+
+  onSubTab(e) {
+    const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.sub) || '';
+    if (!key || key === this.data.subTab) return;
+    this.setData({ subTab: key });
+  },
+
+  onReviewFilter(e) {
+    const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.filter) || '';
+    if (!key || key === this.data.reviewFilter) return;
+    this.setData({ reviewFilter: key }, () => this._applyReviewFilter());
   },
 
   /**
@@ -214,6 +268,11 @@ Page({
         imgUrl: (x.hasImage && x.image && cache[x.image]) ? cache[x.image] : (x.imgUrl || '')
       }));
       this.setData({ [listName]: next });
+      // 已处理列表的缩略图要同步到筛选后的展示列表，否则点开还是旧的无图对象
+      if (listName === 'reviewList') {
+        const f = this.data.reviewFilter;
+        this.setData({ reviewShown: f === 'ALL' ? next : next.filter((x) => x.status === f) });
+      }
     };
     if (!ids.length) { apply(); return; }
     request.getTempFileURL(ids)
@@ -545,6 +604,8 @@ Page({
         });
         util.toast(agree ? '已通过' : '已驳回');
         this._loadPending();
+        // 2026-12-07 方案三：审批成功后立刻拉新已处理列表，切到「已处理」不会看到陈旧缓存
+        this._loadReviewed();
         // 审批后申请人状态变化在本页不可见，无需动 myList；通知会推给申请人
         // r.already（并发下另一审批人已处理）同样视为成功：卡片已移除、状态由后端裁定。
       })

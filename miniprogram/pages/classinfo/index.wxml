@@ -1,13 +1,11 @@
+<page-meta page-style="{{(cdSheetShow || cdDelShow) ? 'overflow:hidden' : ''}}"></page-meta>
 <!-- 信息（框架图式层级聚合页）：根「班级概况」+ 班级模块子卡 -->
-<!-- 防滚动穿透（与 home / duty 同一套方案）：弹层里的列表滑到下沿后，touchmove 会继续冒泡给
-     page，「在弹层里滑到底 → 后面的页面跟着一起滑」就是这么来的。
-     ⚠️ 新增 / 改名的弹层 show 标志必须同步进下面表达式，否则 scripts/check-scroll-lock.js 会报错。 -->
-<page-meta page-style="{{cdSheetShow ? 'overflow:hidden' : ''}}"></page-meta>
-
+<!-- 2026-12-07 方案一：倒数日卡恢复，本页重新持有 bottom-sheet + dialog，
+     page-meta 滚动锁同时覆盖 cdSheetShow 与 cdDelShow。 -->
 <view class="page ci {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}} {{tClass}}">
 
   <!-- NavBar（Tab 页无返回键，左上角放主题切换按钮） -->
-  <nav-bar id="ciNav" title="信息" sheet-open="{{cdSheetShow}}" />
+  <nav-bar id="ciNav" title="信息" />
 
   <!-- 主内容滚动（spring-scroll 提供边界阻尼回弹；flex:1 填满导航栏以下区域） -->
   <spring-scroll style="display:block;flex:1;min-height:0" class="ci-scroll" id="ciMain">
@@ -64,30 +62,64 @@
     <!-- 层级连线（纯视觉，提示框架图的「根 → 子节点」层级） -->
     <view class="ci-connector"></view>
 
-    <!-- 倒数日（2026-11-03 改云端）：**仅本人**的自定义事件，按日期升序显示「N 天」 -->
-    <view class="ci-cd card st-item st-2">
-      <view class="ci-cd-head">
-        <text class="ci-cd-title">倒数日</text>
-        <view wx:if="{{demo}}" class="ci-cd-pin">体验版常驻</view>
-        <view data-pressable class="ci-cd-add" bindtap="onCdAdd" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
-          <text class="ci-cd-add-t">+ 添加</text>
-        </view>
+    <!-- 小工具（2026-12-03）：原倒数日卡整体替换，左右并排两个独立工具入口。
+         后端倒数日接口与 countdown_event 表保持原样（历史数据零损），只是小程序端入口下线。 -->
+    <view class="ci-tools card st-item st-2">
+      <view class="ci-tools-head">
+        <text class="ci-tools-title">小工具</text>
       </view>
-      <view wx:if="{{countdowns.length === 0}}" class="ci-cd-empty">还没有倒数日，点「添加」记录重要节点</view>
-      <view wx:else class="ci-cd-list">
-        <view data-pressable wx:for="{{countdowns}}" wx:key="id" class="ci-cd-row" data-id="{{item.id}}" bindtap="onCdTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
-          <view class="ci-cd-row-main">
-            <text class="ci-cd-name">{{item.name}}</text>
-            <text class="ci-cd-date">{{item.date}}</text>
-          </view>
-          <view class="ci-cd-days {{item.passed ? 'passed' : ''}}"><text>{{item.dayText}}</text></view>
+      <view class="ci-tools-grid">
+        <view data-pressable data-key="lottery" class="ci-tool" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onToolTap">
+          <view class="ci-tool-ic"><app-icon name="crown" variant="orange" size="{{40}}" /></view>
+          <text class="ci-tool-name">随机抽奖</text>
+          <text class="ci-tool-sub">点名 · 抽签</text>
+        </view>
+        <view data-pressable data-key="shuffle" class="ci-tool" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onToolTap">
+          <view class="ci-tool-ic"><app-icon name="swap" variant="brand" size="{{40}}" /></view>
+          <text class="ci-tool-name">随机排序</text>
+          <text class="ci-tool-sub">顺序 · 分组</text>
         </view>
       </view>
     </view>
 
+    <!-- 倒数日（2026-12-07 方案一恢复）：未到期置顶、7 天内临近高亮；已过期沉底折叠为「已过期 N 条」 -->
+    <view class="ci-cd card st-item st-3">
+      <view class="ci-cd-head">
+        <text class="ci-cd-title">倒数日</text>
+        <view data-pressable class="ci-cd-add" bindtap="onCdAdd" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
+          <text class="ci-cd-add-t">+ 添加</text>
+        </view>
+      </view>
+      <view wx:if="{{!cdActive.length && !cdExpired.length}}" class="ci-cd-empty">还没有倒数日，点「添加」记录重要节点</view>
+      <block wx:else>
+        <view data-pressable wx:for="{{cdActive}}" wx:key="id" class="ci-cd-row {{item.near ? 'near' : ''}}" data-id="{{item.id}}" bindtap="onCdTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
+          <view class="ci-cd-row-main">
+            <text class="ci-cd-name">{{item.name}}</text>
+            <text class="ci-cd-date">{{item.date}}</text>
+          </view>
+          <view class="ci-cd-days {{item.near ? 'near' : ''}}"><text>{{item.dayText}}</text></view>
+        </view>
+        <view wx:if="{{cdExpired.length}}" class="ci-cd-exp">
+          <view data-pressable class="ci-cd-exp-head" bindtap="onCdExpiredToggle" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
+            <text class="ci-cd-exp-t">已过期 {{cdExpired.length}} 条</text>
+            <text class="ci-cd-exp-op">{{cdExpiredOpen ? '收起' : '展开'}}</text>
+          </view>
+          <block wx:if="{{cdExpiredOpen}}">
+            <view data-pressable wx:for="{{cdExpired}}" wx:key="id" class="ci-cd-row passed" data-id="{{item.id}}" bindtap="onCdTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
+              <view class="ci-cd-row-main">
+                <text class="ci-cd-name">{{item.name}}</text>
+                <text class="ci-cd-date">{{item.date}}</text>
+              </view>
+              <view class="ci-cd-days passed"><text>{{item.dayText}}</text></view>
+            </view>
+          </block>
+        </view>
+      </block>
+    </view>
+
     <!-- 子节点：班级模块入口（「课程表」已于 2026-10-28 下线；「作业」于 2026-11-02 移除；通知于 1.0.8.93 恢复） -->
     <view class="ci-list">
-      <view data-pressable class="ci-item card st-item st-3" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onOpen" data-key="roster">
+      <view data-pressable class="ci-item card st-item st-4" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onOpen" data-key="roster">
         <view class="ci-item-ic"><app-icon name="people" variant="brand" size="{{40}}" /></view>
         <view class="ci-item-main">
           <text class="ci-item-name">班级成员</text>
@@ -96,7 +128,7 @@
         <app-icon name="arrow-right" variant="gray" size="{{32}}" />
       </view>
 
-      <view data-pressable class="ci-item card st-item st-4" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onOpen" data-key="notice">
+      <view data-pressable class="ci-item card st-item st-5" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onOpen" data-key="notice">
         <view class="ci-item-ic"><app-icon name="bell" variant="brand" size="{{40}}" /></view>
         <view class="ci-item-main">
           <text class="ci-item-name">通知</text>
@@ -106,7 +138,7 @@
         <app-icon name="arrow-right" variant="gray" size="{{32}}" />
       </view>
 
-      <view data-pressable class="ci-item card st-item st-5" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onOpen" data-key="fee">
+      <view data-pressable class="ci-item card st-item st-6" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onOpen" data-key="fee">
         <view class="ci-item-ic"><app-icon name="tag" variant="brand" size="{{40}}" /></view>
         <view class="ci-item-main">
           <text class="ci-item-name">班费</text>
@@ -116,7 +148,7 @@
       </view>
 
       <!-- 请假 v3（2026-11-01）：普通成员本人申请入口 + 审批人待批入口 -->
-      <view data-pressable wx:if="{{canApply}}" class="ci-item card st-item st-6" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onGoMyLeave">
+      <view data-pressable wx:if="{{canApply}}" class="ci-item card st-item st-7" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onGoMyLeave">
         <view class="ci-item-ic"><app-icon name="calendar" variant="brand" size="{{40}}" /></view>
         <view class="ci-item-main">
           <text class="ci-item-name">我的请假</text>
@@ -142,11 +174,12 @@
 
   <!-- 班级选择弹层已删除（2026-11-14）：切班统一走 Hero 卡内的 class-picker 下拉字段。 -->
 
-  <!-- 倒数日添加弹层（2026-11-03 改云端）：名称 + 日期，存服务端（仅本人可见） -->
+  <!-- 倒数日添加/编辑弹层：编辑态底部多一个删除入口，删除走站内 dialog 二次确认 -->
   <bottom-sheet
     show="{{cdSheetShow}}"
-    title="添加倒数日"
+    title="{{cdEditId ? '编辑倒数日' : '添加倒数日'}}"
     bind:close="onCdSheetClose"
+    footer="{{true}}"
   >
     <view class="cd-form">
       <view class="cd-field">
@@ -159,10 +192,23 @@
           <view class="cd-picker {{cdDate ? '' : 'placeholder'}}">{{cdDate || '选择日期'}}</view>
         </picker>
       </view>
-      <view class="f-actions">
-        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="btn btn-ghost f-cancel" bindtap="onCdSheetClose">取消</view>
-        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="btn f-save" bindtap="onCdSave">保存</view>
-      </view>
+    </view>
+    <view slot="footer" class="f-actions">
+      <view wx:if="{{cdEditId}}" data-pressable class="btn btn-ghost f-del" bindtap="onCdDelete">删除</view>
+      <view data-pressable class="btn btn-ghost f-cancel" bindtap="onCdSheetClose">取消</view>
+      <view data-pressable class="btn f-save" bindtap="onCdSave">保存</view>
     </view>
   </bottom-sheet>
+
+  <dialog
+    show="{{cdDelShow}}"
+    title="删除倒数日？"
+    content="确定删除「{{cdDelName}}」？删除后不可恢复。"
+    cancel-text="取消"
+    confirm-text="删除"
+    confirm-color="#F53F3F"
+    bind:confirm="onCdDelConfirm"
+    bind:close="onCdDelCancel"
+  />
+
 </view>

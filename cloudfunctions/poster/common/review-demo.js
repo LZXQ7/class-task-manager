@@ -105,7 +105,7 @@ const DEMO_WRITE_ACTIONS = [
   'addLeave', 'applyLeave', 'leaveApply', 'leaveImageSet', 'leaveDelete', 'leaveMyCancel', 'leaveMyDelete', 'leaveHistEdit',
   'leaveApprove',                         // 审批通过/驳回 = 写（正则漏判的典型）
   'applySwap', 'cancel', 'cancelLeave', 'confirm',
-  'countdownAdd', 'countdownDelete',
+  'countdownAdd', 'countdownDelete', 'countdownUpdate',
   /* —— 课堂考勤（2026-12-03）：点名会写 attendance 表，演示班同样必须只读 —— */
   'attendanceSave',
   /* —— auth：绑定与开关（演示班不允许改任何身份/后门状态）—— */

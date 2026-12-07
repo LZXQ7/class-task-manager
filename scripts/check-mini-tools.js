@@ -1,0 +1,360 @@
+#!/usr/bin/env node
+/**
+ * 门禁：信息页「小工具」双入口 + 随机抽奖 / 随机排序核心逻辑
+ * ============================================================
+ * 立规背景（2026-12-03）：倒数日卡换成小工具后，风险集中在三处——
+ *   ① 入口接线漏一路（教职工切班 classId 没带过去，名单串班）；
+ *   ② 两页各写一份洗牌/分组（M1 同源多点），一处修了另一处没修；
+ *   ③ 用 Math.random()-0.5 排序造成有偏、均衡分组留下 1 人孤组。
+ *
+ * 判据分两层：
+ *   · 静态：入口 / 共享组件 / 页面消费点 / Fisher-Yates 具体实现结构；
+ *   · 行为：把 random-tools.js 真跑一遍（可注入随机源），回放去重、不放回、
+ *     数字范围校验、均衡分组余数与「每组 N 人」末组孤组回退。
+ * 末尾带变异自证：改坏四处必须各自翻红（M2 假绿防线）。
+ */
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const stripWxml = (s) => s.replace(/<!--[\s\S]*?-->/g, '');
+const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+let bad = 0;
+const ok = (m) => console.log('PASS  ' + m);
+const fail = (m) => { bad++; console.log('FAIL  ' + m); };
+function expect(cond, label, problems) { if (!cond) problems.push(label); }
+
+/** 用可注入的 wx 桩真跑生产源码，拿到导出的纯函数 */
+function loadUtil(src) {
+  const sandbox = {
+    module: { exports: {} },
+    exports: {},
+    console,
+    wx: {
+      getStorageSync: () => null,
+      setStorageSync: () => {},
+      setClipboardData: () => {},
+      vibrateShort: () => {},
+      showToast: () => {}
+    },
+    Date,
+    Math,
+    Number,
+    String,
+    Object,
+    Array
+  };
+  vm.runInNewContext(src, sandbox, { filename: 'random-tools.js' });
+  return sandbox.module.exports;
+}
+
+const S = {
+  util: read('miniprogram/utils/random-tools.js'),
+  appJson: read('miniprogram/app.json'),
+  ciJs: read('miniprogram/pages/classinfo/index.js'),
+  ciWxml: read('miniprogram/pages/classinfo/index.wxml'),
+  srcJs: read('miniprogram/components/tool-source/index.js'),
+  srcWxml: read('miniprogram/components/tool-source/index.wxml'),
+  lotJs: read('miniprogram/pages/tool-lottery/index.js'),
+  lotWxml: read('miniprogram/pages/tool-lottery/index.wxml'),
+  shJs: read('miniprogram/pages/tool-shuffle/index.js'),
+  shWxml: read('miniprogram/pages/tool-shuffle/index.wxml'),
+  lotJson: read('miniprogram/pages/tool-lottery/index.json'),
+  shJson: read('miniprogram/pages/tool-shuffle/index.json'),
+  lotWxss: read('miniprogram/pages/tool-lottery/index.wxss'),
+  srcWxss: read('miniprogram/components/tool-source/index.wxss'),
+  shWxss: read('miniprogram/pages/tool-shuffle/index.wxss')
+};
+
+function methodBlock(src, name) {
+  const m = new RegExp('(?:^|\\n)[ \\t]*' + name + '\\s*\\(').exec(src);
+  if (!m) return '';
+  const open = src.indexOf('{', m.index + m[0].length - 1);
+  if (open < 0) return '';
+  let d = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') d++;
+    else if (src[i] === '}' && --d === 0) return src.slice(open, i + 1);
+  }
+  return '';
+}
+
+/** 按选择器抽 CSS 块（锚点含选择器本身，保证变异只打目标块，不会误命中同款声明） */
+function cssBlock(src, sel) {
+  const m = new RegExp('(?:^|\\n)[ \\t]*' + sel.replace(/\./g, '\\.') + '\\s*\\{').exec(src);
+  if (!m) return '';
+  const open = src.indexOf('{', m.index + m[0].length - 1);
+  if (open < 0) return '';
+  let d = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') d++;
+    else if (src[i] === '}' && --d === 0) return src.slice(open, i + 1);
+  }
+  return '';
+}
+
+/** 断言媒体查询里 .ts-members 的列数（锁「屏宽 → 列数」断点，防假绿） */
+function mediaColumns(src, px, cols) {
+  const re = new RegExp('@media\\s*\\(min-width:\\s*' + px + 'px\\)\\s*\\{[\\s\\S]*?'
+    + '\\.ts-members\\s*\\{[^}]*repeat\\(' + cols + ',\\s*minmax\\(0,\\s*1fr\\)\\)[^}]*\\}');
+  return re.test(src);
+}
+
+function judge(X) {
+  const p = [];
+  const ciJs = stripJs(X.ciJs);
+  const ciWxml = stripWxml(X.ciWxml);
+  const util = X.util;
+  const utilCode = stripJs(util);
+
+  // ① 页面注册与共享组件接线
+  const pages = JSON.parse(X.appJson).pages || [];
+  expect(pages.indexOf('pages/tool-lottery/index') >= 0, 'appPagesLottery', p);
+  expect(pages.indexOf('pages/tool-shuffle/index') >= 0, 'appPagesShuffle', p);
+  expect(/tool-source/.test(X.lotJson) && /tool-source/.test(X.shJson), 'componentRegistered', p);
+  expect(/getItems\(\)/.test(X.lotJs) && /getItems\(\)/.test(X.shJs), 'pagesPullItems', p);
+
+  // ② 信息页入口
+  expect(/小工具/.test(ciWxml), 'ciToolTitle', p);
+  expect(/data-key="lottery"/.test(ciWxml), 'ciLotteryBtn', p);
+  expect(/data-key="shuffle"/.test(ciWxml), 'ciShuffleBtn', p);
+  expect(/onToolTap/.test(ciJs) && /pages\/tool-lottery/.test(ciJs) && /pages\/tool-shuffle/.test(ciJs), 'ciNavWiring', p);
+  expect(/\?classId='/.test(methodBlock(ciJs, 'onToolTap')), 'ciClassIdPassed', p);
+  // 2026-12-07 本人拍板恢复倒数日卡，与「小工具」双入口并存；原「信息页无倒数日 UI」
+  // 判据反转，防止有人再把倒数日卡悄悄下线（旧口径保留作历史，不回改记录）。
+  expect(/cdSheetShow/.test(ciJs) && /onCdAdd/.test(ciJs) && /ci-cd/.test(ciWxml), 'ciCountdownUiRestored', p);
+
+  // ③ Fisher-Yates 结构（禁 sort 有偏写法）
+  expect(/for \(let i = a\.length - 1; i > 0; i--\)/.test(utilCode), 'shuffleLoop', p);
+  expect(/Math\.floor\(random\(\) \* \(i \+ 1\)\)/.test(utilCode), 'shuffleIndex', p);
+  expect(!/sort\(\s*\(\)\s*=>\s*Math\.random\(\)\s*-\s*0\.5/.test(utilCode), 'noBiasedSort', p);
+
+  const rt = loadUtil(util);
+  const items = [1, 2, 3, 4, 5].map(n => ({ id: 'n:' + n, name: String(n) }));
+
+  // ④ 行为回放：无偏洗牌保留全部元素
+  const fixed = rt.shuffle(items, () => 0.99);
+  expect(fixed.length === items.length && items.every(it => fixed.some(x => x.id === it.id)), 'shuffleComplete', p);
+
+  // ⑤ 不放回 + 去重
+  const pick = rt.pick(items, 2, true, ['n:1']);
+  expect(pick.winners.length === 2 && !pick.winners.some(w => w.id === 'n:1'), 'pickNoRepeat', p);
+  expect(pick.remaining === 2 && pick.exhausted === false, 'pickRemaining', p);
+
+  // ⑥ 自定义拆分去重 + 数字范围校验
+  const custom = rt.parseCustom('张三, 李四\n王五，张三');
+  expect(custom.length === 3, 'parseDedupe', p);
+  expect(rt.numberItems(1, 3).items.length === 3, 'numberRange', p);
+  expect(!!rt.numberItems(5, 1).error && !!rt.numberItems(1, 201).error, 'numberGuard', p);
+
+  // ⑦ 均衡分组余数 / 末组孤组回退
+  const byCount = rt.balancedGroups(items.slice(0, 5), 'count', 3).map(g => g.length);
+  expect(byCount.join(',') === '2,2,1', 'balanceCount', p);
+  const items10 = Array.from({ length: 10 }, (_, i) => ({ id: 'n:' + (i + 1), name: String(i + 1) }));
+  const bySize = rt.balancedGroups(items10, 'size', 3).map(g => g.length);
+  expect(bySize.join(',') === '4,3,3', 'balanceNoSingleton', p);
+
+  // ⑧ 成员口径：教职工 X 与临时排除不进候选
+  const members = [
+    { id: 1, name: '甲', groupTag: 'A' },
+    { id: 2, name: '乙', groupTag: 'B' },
+    { id: 3, name: '师', groupTag: 'X' }
+  ];
+  expect(rt.memberItems(members, 'ALL', { 'm:2': true }).length === 1, 'memberFilter', p);
+  // 1.0.9.35：WXML data-id 给的是裸成员 id（excluded[item.id]），原实现只查 'm:' 前缀
+  // ⇒ 卡片置灰但「已选 N 人」不减、被排除者照样进抽奖池。真跑生产函数复现并钉死。
+  expect(/\(rawId && ex\[rawId\]\) \|\| ex\[id\]/.test(utilCode), 'memberExcludeBothKeys', p);
+  expect(rt.memberItems(members, 'ALL', { 2: true }).length === 1, 'memberFilterBareId', p);
+  expect(rt.memberItems(members, 'ALL', { 2: true }).every(x => x.id !== 'm:2'), 'memberFilterBareIdItems', p);
+  expect(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(rt.stampNow(new Date(2026, 11, 3, 9, 5))), 'stampFormat', p);
+
+  // ⑨ 两页消费点
+  expect(/rt\.pick\(/.test(X.lotJs) && /onResetPool/.test(X.lotJs) && /onCopy/.test(X.lotJs), 'lotteryCore', p);
+  expect(/rt\.balancedGroups\(/.test(X.shJs) && /onRowTap/.test(X.shJs) && /onCopy/.test(X.shJs), 'shuffleCore', p);
+  expect(/noRepeat/.test(X.lotWxml) && /switch/.test(X.lotWxml), 'noRepeatSwitch', p);
+  expect(/振|vibrate/.test(X.lotJs + X.shJs + util), 'vibrateFeedback', p);
+
+  // ⑩ 1.0.9.30 四项反馈修复
+  const stage = cssBlock(X.lotWxss, '.lt-stage');
+  expect(/margin:\s*24rpx 32rpx 0/.test(stage) && /padding:\s*28rpx 32rpx/.test(stage), 'stageAlign', p);
+
+  expect(/displayMembers/.test(X.srcJs) && /displayMembers/.test(X.srcWxml), 'displayMembersWired', p);
+  expect(/class="ts-chip-tail">\{\{item\.tail\}\}<\/text>/.test(X.srcWxml)
+    && /class="ts-chip-name">\{\{item\.name\}\}<\/text>/.test(X.srcWxml)
+    && /tail:\s*tailOf\(x\)/.test(X.srcJs), 'memberTail', p);
+  const membersBlock = cssBlock(X.srcWxss, '.ts-members');
+  expect(/display:\s*grid/.test(membersBlock)
+    && /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/.test(membersBlock)
+    && /gap:\s*8rpx/.test(membersBlock)
+    && !/display:\s*flex|flex-wrap/.test(membersBlock)
+    && mediaColumns(X.srcWxss, 480, 5)
+    && mediaColumns(X.srcWxss, 680, 6), 'memberGrid', p);
+  const chipBlock = cssBlock(X.srcWxss, '.ts-chip');
+  expect(/box-sizing:\s*border-box/.test(chipBlock)
+    && /height:\s*76rpx/.test(chipBlock)
+    && /padding:\s*0 4rpx/.test(chipBlock)
+    && /font-size:\s*22rpx/.test(chipBlock)
+    && /justify-content:\s*center/.test(chipBlock)
+    && /overflow:\s*hidden/.test(chipBlock), 'chipBox', p);
+  expect(/flex:\s*0 0 2em/.test(cssBlock(X.srcWxss, '.ts-chip-tail'))
+    && /font-variant-numeric:\s*tabular-nums/.test(cssBlock(X.srcWxss, '.ts-chip-tail')), 'tailFixed', p);
+  expect(/flex:\s*1 1 auto/.test(cssBlock(X.srcWxss, '.ts-chip-name'))
+    && /min-width:\s*0/.test(cssBlock(X.srcWxss, '.ts-chip-name'))
+    && /text-align:\s*center/.test(cssBlock(X.srcWxss, '.ts-chip-name'))
+    && /text-overflow:\s*ellipsis/.test(cssBlock(X.srcWxss, '.ts-chip-name')), 'nameFixed', p);
+  // 锚点必须锁 tailOf 内那一处（新增的序号提取也含 x.studentNo，宽泛词会假绿）
+  expect(/String\(\(x && x\.studentNo\) \|\| ''\)/.test(X.srcJs) && /x\.seq/.test(X.srcJs), 'tailSources', p);
+  expect(/excluded\[item\.id\]/.test(X.srcWxml), 'excludedKept', p);
+
+  // ⑪ 名单按序号统一升序：全体跨组连续（01、02、03…），不再先 A 组后 B 组
+  expect(/function orderedMembers\(/.test(utilCode) && /rt\.orderedMembers\(/.test(X.srcJs), 'memberSeqSortWired', p);
+  expect(/util\.seqOf\(x\.studentNo\)/.test(X.srcJs), 'memberSeqSource', p);
+  const abMembers = [
+    { id: 1, name: 'A01', groupTag: 'A', seq: 1, studentNo: '20260101' },
+    { id: 2, name: 'A03', groupTag: 'A', seq: 3, studentNo: '20260103' },
+    { id: 3, name: 'B02', groupTag: 'B', seq: 2, studentNo: '20260102' },
+    { id: 4, name: 'B04', groupTag: 'B', seq: 4, studentNo: '20260104' }
+  ];
+  const ordered = rt.orderedMembers(abMembers);
+  expect(ordered.map(m => m.seq).join(',') === '1,2,3,4', 'memberSeqOrder', p);
+  expect(ordered.map(m => m.name).join(',') === 'A01,B02,A03,B04', 'memberSeqAll', p);
+  expect(rt.memberItems(ordered, 'ALL', {}).map(x => x.name).join(',') === 'A01,B02,A03,B04', 'memberSeqItemsAll', p);
+  expect(rt.memberItems(ordered, 'A', {}).map(x => x.name).join(',') === 'A01,A03', 'memberSeqGroupA', p);
+  expect(rt.memberItems(ordered, 'B', {}).map(x => x.name).join(',') === 'B02,B04', 'memberSeqGroupB', p);
+  // 隐私闸拿不到序号：安全降级到末尾、不抛错、同序号按 id 稳定
+  const noSeq = rt.orderedMembers([
+    { id: 1, name: '甲01', groupTag: 'A', seq: 1 },
+    { id: 7, name: '无号乙', groupTag: 'A' },
+    { id: 8, name: '无号甲', groupTag: 'A' }
+  ]);
+  expect(noSeq.map(m => m.name).join(',') === '甲01,无号乙,无号甲', 'memberSeqNoSeqSafe', p);
+
+  expect(/countInput/.test(X.lotJs) && /countInput/.test(X.lotWxml), 'countInputWired', p);
+  expect(/type="number"/.test(X.lotWxml) && /bindblur="onCountBlur"/.test(X.lotWxml), 'countInputEvents', p);
+  expect(/_normalizeCount\(/.test(X.lotJs) && /Math\.min\(this\._countMax\(\)/.test(X.lotJs), 'countNormalize', p);
+  expect(/onCountInput/.test(X.lotJs) && /onCountInput/.test(X.lotWxml), 'countInputSync', p);
+
+  expect(!/width="\{\{660\}\}"/.test(X.srcWxml + X.shWxml)
+    && /width="\{\{622\}\}"/.test(X.srcWxml)
+    && /width="\{\{622\}\}"/.test(X.shWxml), 'segWidth', p);
+  expect(/padding:\s*28rpx 32rpx/.test(cssBlock(X.srcWxss, '.ts')), 'tsPadding', p);
+  expect(/margin-bottom/.test(cssBlock(X.shWxss, '.sh-sec-t')), 'shSecGap', p);
+  return p;
+}
+
+console.log('===== check-mini-tools：小工具入口 / 无偏随机 / 均衡分组 =====');
+const problems = judge(S);
+problems.forEach(fail);
+if (!problems.length) ok('全部判据通过（静态 + 行为回放）');
+
+/* ---------- 变异自证：改坏任一处契约必须各自翻红 ---------- */
+console.log('\n── 变异自证');
+let pass = 0, miss = 0;
+function mutate(name, patch, label) {
+  const X = Object.assign({}, S, patch);
+  const p = judge(X);
+  if (p.indexOf(label) >= 0) { pass++; console.log('  ✓ 抓到 → ' + name); }
+  else { miss++; console.log('  ✗ 漏放 → ' + name + '（期望 ' + label + '，实得 ' + p.join(',') + '）'); }
+}
+mutate('洗牌循环改成正序（破坏 Fisher-Yates 结构）',
+  { util: S.util.replace('for (let i = a.length - 1; i > 0; i--)', 'for (let i = 0; i < a.length; i++)') },
+  'shuffleLoop');
+mutate('去掉每组 N 人的孤组回退',
+  { util: S.util.replace('if (rem === 1 && groups > 1) groups -= 1;', '') },
+  'balanceNoSingleton');
+mutate('自定义去重失效',
+  { util: S.util.replace('seen[name] = true;', '') },
+  'parseDedupe');
+mutate('信息页删掉随机排序按钮',
+  { ciWxml: S.ciWxml.replace('data-key="shuffle"', 'data-key="gone"') },
+  'ciShuffleBtn');
+mutate('信息页不再传班级 id',
+  { ciJs: S.ciJs.replace("url + '?classId=' + (Number(this.data.viewClassId) || 0)", 'url') },
+  'ciClassIdPassed');
+mutate('结果卡去掉左右 margin/padding（退回贴边）',
+  { lotWxss: S.lotWxss.replace(/\.lt-stage \{\r?\n  margin: 24rpx 32rpx 0;\r?\n  padding: 28rpx 32rpx;\r?\n  min-height: 300rpx;\r?\n\}/, '.lt-stage {\n  min-height: 300rpx;\n}') },
+  'stageAlign');
+mutate('下方名单退回全量 members（切组不切换）',
+  { srcWxml: S.srcWxml.replace(/displayMembers/g, 'members') },
+  'displayMembersWired');
+mutate('成员 chip 去掉独立尾号元素',
+  { srcWxml: S.srcWxml.replace('<text class="ts-chip-tail">{{item.tail}}</text>', '') },
+  'memberTail');
+mutate('成员列表退回三列（破坏保底 4 列）',
+  { srcWxss: S.srcWxss.replace('grid-template-columns: repeat(4, minmax(0, 1fr))', 'grid-template-columns: repeat(3, minmax(0, 1fr))') },
+  'memberGrid');
+mutate('去掉宽屏 5 列断点（大屏留白）',
+  { srcWxss: S.srcWxss.replace('min-width: 480px', 'min-width: 1480px') },
+  'memberGrid');
+mutate('去掉宽屏 6 列断点（大屏留白）',
+  { srcWxss: S.srcWxss.replace('min-width: 680px', 'min-width: 1680px') },
+  'memberGrid');
+mutate('网格 gap 退回 12rpx（4 列挤压）',
+  { srcWxss: S.srcWxss.replace('gap: 8rpx;', 'gap: 12rpx;') },
+  'memberGrid');
+mutate('chip 去掉统一高度（退回内容撑高）',
+  { srcWxss: S.srcWxss.replace('height: 76rpx;', 'height: auto;') },
+  'chipBox');
+mutate('chip 退回宽内边距（4 列挤压换行）',
+  { srcWxss: S.srcWxss.replace('padding: 0 4rpx;', 'padding: 0 20rpx;') },
+  'chipBox');
+mutate('chip 退回大字号（4 列挤压换行）',
+  { srcWxss: S.srcWxss.replace(/(\.ts-chip \{[\s\S]*?font-size: )22rpx(;)/, '${1}32rpx${2}') },
+  'chipBox');
+mutate('尾号去掉等宽数字锁定',
+  { srcWxss: S.srcWxss.replace('font-variant-numeric: tabular-nums;', '') },
+  'tailFixed');
+mutate('姓名区退回定宽（4 列下挤压/截断 3 字名）',
+  { srcWxss: S.srcWxss.replace('flex: 1 1 auto;', 'flex: 0 1 2em;') },
+  'nameFixed');
+mutate('姓名区去掉安全省略',
+  { srcWxss: S.srcWxss.replace('text-overflow: ellipsis;', '') },
+  'nameFixed');
+mutate('尾号来源去掉 studentNo',
+  { srcJs: S.srcJs.replace("String((x && x.studentNo) || '')", "String((x && x.no) || '')") },
+  'tailSources');
+mutate('被临时排除的人从展示里消失（应置灰保留）',
+  { srcWxml: S.srcWxml.replace(/excluded\[item\.id\] \? 'off' : ''/, "''") },
+  'excludedKept');
+mutate('自定义人数输入框断开接线',
+  { lotWxml: S.lotWxml.replace(/countInput/g, 'countTxt') },
+  'countInputWired');
+mutate('自定义人数输入框去掉失焦校验',
+  { lotWxml: S.lotWxml.replace('bindblur="onCountBlur"', 'bindblur=""') },
+  'countInputEvents');
+mutate('输入时不再同步快捷标签高亮',
+  { lotJs: S.lotJs.replace(/onCountInput/g, 'onCountX') },
+  'countInputSync');
+mutate('开抽/失焦不再归一化人数',
+  { lotJs: S.lotJs.replace(/_normalizeCount/g, '_gone') },
+  'countNormalize');
+mutate('分段宽度退回 660（右侧溢出）',
+  { srcWxml: S.srcWxml.replace('width="{{622}}"', 'width="{{660}}"') },
+  'segWidth');
+mutate('共享卡片内边距退回 24rpx',
+  { srcWxss: S.srcWxss.replace(/\.ts \{\r?\n  margin: 24rpx 32rpx 0;\r?\n  padding: 28rpx 32rpx;\r?\n\}/, '.ts {\n  margin: 24rpx 32rpx 0;\n  padding: 28rpx 24rpx;\n}') },
+  'tsPadding');
+mutate('排序方式标题去掉下方间距',
+  { shWxss: S.shWxss.replace(/\.sh-sec-t \{\r?\n  margin-bottom: 14rpx;\r?\n/, '.sh-sec-t {\n') },
+  'shSecGap');
+mutate('组件不再按序号重排名单（退回后端先 A 后 B）',
+  { srcJs: S.srcJs.replace('const ordered = rt.orderedMembers(rows);', 'const ordered = rows;') },
+  'memberSeqSortWired');
+mutate('组件不再提取学号序号（隐私闸口径丢失）',
+  { srcJs: S.srcJs.replace('util.seqOf(x.studentNo)', '0') },
+  'memberSeqSource');
+mutate('序号反序排列（全体又乱序）',
+  { util: S.util.replace('return a.seq - b.seq;', 'return b.seq - a.seq;') },
+  'memberSeqOrder');
+mutate('无序号成员不再安全降级到末尾',
+  { util: S.util.replace('if (a.seq === 0) return 1;', 'if (a.seq === 0) return -1;') },
+  'memberSeqNoSeqSafe');
+mutate('临时排除退回只认 m: 前缀键（裸 id 失效）',
+  { util: S.util.replace('if ((rawId && ex[rawId]) || ex[id]) return;', 'if (ex[id]) return;') },
+  'memberFilterBareId');
+
+console.log('\n通过=' + pass + ' 漏放=' + miss + ' 主判据失败=' + problems.length);
+process.exit(problems.length || miss ? 1 : 0);

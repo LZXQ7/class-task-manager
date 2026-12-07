@@ -92,6 +92,59 @@
   border: 2rpx solid var(--brand, #3370FF);
   border-radius: 20rpx;
 }
+
+/* ===== 搜索 + 仅看未读（2026-12-06 方案三）=====
+ * 与筛选条同为导航 chrome：不挂 wx:if，loading / failed / 空结果下都常驻。
+ * 字色/底色一律走主题令牌，深色模式随 .t-dark 自动切换。 */
+.nt-searchbar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin: 8rpx 32rpx 12rpx;
+}
+.nt-search-box {
+  flex: 1;
+  min-width: 0;
+  height: 64rpx;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 0 16rpx;
+  background: var(--bg-fill, #F2F3F5);
+  border-radius: var(--r-sm);
+}
+.nt-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 64rpx;
+  margin-left: 10rpx;
+  font-size: 26rpx;
+  color: var(--text-1, #1D2129);
+}
+.nt-search-ph { color: var(--text-3, #86909C); }
+.nt-search-clear {
+  flex-shrink: 0;
+  padding-left: 12rpx;
+  font-size: 24rpx;
+  color: var(--text-2, #4E5969);
+}
+.nt-unread-toggle {
+  flex-shrink: 0;
+  margin-left: 12rpx;
+  height: 64rpx;
+  line-height: 64rpx;
+  padding: 0 18rpx;
+  font-size: 24rpx;
+  color: var(--text-2, #4E5969);
+  background: var(--bg-fill, #F2F3F5);
+  border: 2rpx solid transparent;
+  border-radius: var(--r-sm);
+}
+.nt-unread-toggle.on {
+  color: var(--brand, #3370FF);
+  border-color: var(--brand, #3370FF);
+  font-weight: 600;
+}
 /* 未读圆点：点开卡片头部写 notice_msg_read 后即时消失 */
 .nt-unread-dot {
   flex-shrink: 0;

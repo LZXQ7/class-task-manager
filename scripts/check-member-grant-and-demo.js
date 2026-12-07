@@ -163,7 +163,7 @@ function loadConfig() {
   section('C. addMember：无 grant 时不把单独授权塞进新增');
   const addPatch = {
     classId: 1, name: '新人', studentNo: '000000000099', groupTag: 'A',
-    role: 'MEMBER', status: 'ACTIVE', position: '', feePerms: ['class'], speechPerm: true, shiftPerm: true
+    role: 'MEMBER', status: 'ACTIVE', position: '', feePerms: ['class'], speechPerm: true, shiftPerm: true, approvePerm: true
   };
   const r3 = loadMember({});
   await r3.mod.addMember(Object.assign({}, addPatch), { perms: ['members', 'members.add'], memberId: 1 }, {});
@@ -171,7 +171,8 @@ function loadConfig() {
   check(!!ins3, '无 grant：仍可新增成员');
   check(ins3 && ins3.args.indexOf('["class"]') < 0 && !String(ins3.args).includes('["class"]'),
     '无 grant：INSERT 参数里不带班费授权');
-  check(ins3 && ins3.args[ins3.args.length - 1] === 0, '无 grant：speech_perm 落库为 0');
+  check(ins3 && ins3.args[8] === 0 && ins3.args[9] === 0 && ins3.args[10] === 0,
+    '无 grant：speech_perm / shift_perm / approve_perm 全部落库为 0');
 
   section('D. overview：按 canSeeDemo 过滤演示班');
   const cfg = loadConfig();
@@ -183,13 +184,14 @@ function loadConfig() {
   check(ovCoach.stats.memberCount === 57, '辅导员 stats 口径不变（排除演示班）');
 
   section('E. 前端：按 canGrant 显隐三项');
-  check(/function memberFormHTML\(m, canGrant\)/.test(APP_SRC), 'memberFormHTML 接收 canGrant');
-  check(/var grantFields = canGrant \?/.test(APP_SRC), '三项字段包在 canGrant 分支');
-  check(/function readMemberForm\(dlg, canGrant\)/.test(APP_SRC), 'readMemberForm 接收 canGrant');
+  check(/function memberFormHTML\(m, canGrant, caps\)/.test(APP_SRC), 'memberFormHTML 接收 canGrant + 真源清单');
+  check(/function grantFieldsHTML\(m, canGrant, caps\)/.test(APP_SRC) && /if \(!canGrant\) return/.test(APP_SRC),
+    '单独授权区由真源清单渲染且受 canGrant 控制');
+  check(/function readMemberForm\(dlg, canGrant, caps\)/.test(APP_SRC), 'readMemberForm 接收 canGrant + 真源清单');
   check(/if \(canGrant\) \{[\s\S]{0,400}body\.dutyOff/.test(APP_SRC), '无 grant 不提交 dutyOff');
   check(/var canGrant = canPerm\('members\.grant'\)/.test(APP_SRC), 'openMemberDialog 用 canPerm 取权限');
-  check((APP_SRC.match(/memberFormHTML\([^)]*, canGrant\)/g) || []).length >= 2,
-    '新增 / 编辑两处都传 canGrant');
+  check(/memberFormHTML\(m, canGrant, caps\)/.test(APP_SRC) && /readMemberForm\(dlg, canGrant, caps\)/.test(APP_SRC),
+    '表单渲染与提交都传入真源清单');
   check(/无「单独授权」权限/.test(APP_SRC), '无权限时给出说明文案');
 
   section('F. 变异自证：把关键防护改坏必须被抓红');
@@ -210,6 +212,16 @@ function loadConfig() {
       const bad = await runMemberSrc(src, patchNoGrant, { perms: ['members.edit'] });
       const upd = bad.captured.filter((c) => /^UPDATE member/i.test(c.sql)).pop();
       return upd && upd.sql.indexOf('duty_off') >= 0;
+    }
+  );
+  // F.2 addMember 漏剥离 approvePerm（本次修复的真实越权口）必须被抓红
+  await mut('新增成员时漏剥离 approvePerm',
+    MEMBER_SRC.replace('    delete data.approvePerm;\n', ''),
+    async (src) => {
+      if (src === MEMBER_SRC) return false;
+      const bad = await runAddMemberSrc(src, addPatch, { perms: ['members', 'members.add'], memberId: 1 });
+      const ins = bad.captured.filter((c) => /^INSERT INTO member/i.test(c.sql)).pop();
+      return !!(ins && ins.args[ins.args.length - 1] === 1);
     }
   );
 
@@ -248,5 +260,36 @@ async function runMemberSrc(src, patch, session) {
   vm.runInContext(src, sb, { filename: 'bad.js' });
   // updateMember 内部多次 await pool.query，必须 await 完整跑完才收集得到 UPDATE
   await sb.module.exports.updateMember(5, Object.assign({}, patch), session, {});
+  return { captured };
+}
+
+/** 用指定源码跑 addMember（变异用）：验证无 grant 时 approve_perm 必须落 0 */
+async function runAddMemberSrc(src, patch, session) {
+  const captured = [];
+  const pool = {
+    query(sql, args) {
+      captured.push({ sql: String(sql).replace(/\s+/g, ' ').trim(), args });
+      if (/^\s*SELECT\s+m\.\*/i.test(String(sql))) return Promise.resolve([[{ id: 5, name: '新人', student_no: '000000000099', class_id: 1, role: 'MEMBER', status: 'ACTIVE', group_tag: 'A', position: '' }]]);
+      if (/^\s*SELECT\s+COUNT\(\*\)/i.test(String(sql))) return Promise.resolve([[{ c: 0 }]]);
+      if (/^\s*SELECT\s+id,\s*name\s+FROM\s+`class`/i.test(String(sql))) return Promise.resolve([[{ id: 1, name: '测试班' }]]);
+      if (/^\s*SELECT\s+id\s+FROM\s+member\s+WHERE\s+student_no/i.test(String(sql))) return Promise.resolve([[]]);
+      return Promise.resolve([{ insertId: 5, affectedRows: 1 }]);
+    }
+  };
+  class BizError extends Error { constructor(c, m) { super(m); this.code = c; this.errCode = c; this.errMsg = m; } }
+  const mockRequire = (r) => {
+    if (r === '../common/db') return { getPool: () => pool };
+    if (r === '../common/resp') return { BizError };
+    if (r === './audit') return { logAction: async () => {} };
+    if (r === './perms') return loadPerms();
+    if (r === '../common/test-account') return TEST_ACCOUNT;
+    if (r === '../common/fee-perms') return { FEE_PERM_KEYS: ['class', 'league'], normalizeFeePerms: (x) => x || [], stringifyFeePerms: (x) => JSON.stringify(x || []) };
+    return require(r);
+  };
+  const sb = { module: { exports: {} }, exports: {}, require: mockRequire, console: { error() {}, log() {} }, process, JSON, Array, Object, String, Number, Error, Date, Boolean, Math };
+  sb.exports = sb.module.exports;
+  vm.createContext(sb);
+  vm.runInContext(src, sb, { filename: 'bad-add.js' });
+  await sb.module.exports.addMember(Object.assign({}, patch), session, {});
   return { captured };
 }

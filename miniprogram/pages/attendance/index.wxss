@@ -34,12 +34,46 @@
 .at-sess-g { margin-top: 4rpx; font-size: 21rpx; color: var(--text-3); }
 .at-no-sess { padding: 16rpx 0; font-size: 24rpx; color: var(--text-3); }
 
-/* ---- 筛选 ---- */
-.at-filter {
-  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
-  margin: 28rpx 0 18rpx;
+/* ---- 分组切换（唯一入口在上方选择课次区）+ 派生人数（居中） ---- */
+.at-count-row { display: flex; flex-direction: row; justify-content: center; margin: 28rpx 0 18rpx; }
+.at-count { font-size: 23rpx; color: var(--text-3); text-align: center; }
+
+/* ---- 2026-12-04 实时状态计数栏：四色与图例同源，数从本组全部卡片派生 ---- */
+.at-statbar {
+  display: flex; flex-direction: row; align-items: center;
+  padding: 16rpx 8rpx; border-radius: var(--r-md);
+  background: var(--glass-bg-strong); border: 1rpx solid var(--line-1);
 }
-.at-count { font-size: 23rpx; color: var(--text-3); }
+.at-stat-i { flex: 1; display: flex; flex-direction: column; align-items: center; }
+.at-stat-n { font-size: 30rpx; font-weight: 700; line-height: 38rpx; }
+.at-stat-l { margin-top: 2rpx; font-size: 20rpx; color: var(--text-3); }
+.at-stat-n.ok { color: var(--brand); }
+.at-stat-n.lv { color: var(--warning); }
+.at-stat-n.lt { color: var(--brand); }
+.at-stat-n.ab { color: var(--danger); }
+
+/* ---- 展示层筛选：搜索框 + 仅看异常胶囊（不改保存集合与人数真源） ---- */
+.at-tools { display: flex; flex-direction: row; align-items: center; margin-top: 16rpx; }
+.at-search {
+  flex: 1; height: 68rpx; padding: 0 20rpx;
+  border: 1rpx solid var(--line-1); border-radius: var(--r-md);
+  background: var(--glass-bg-strong); color: var(--text-1); font-size: 25rpx;
+}
+.at-abnormal {
+  margin-left: 16rpx; padding: 14rpx 20rpx;
+  border: 1rpx solid var(--line-1); border-radius: var(--r-pill);
+  background: var(--glass-bg-strong); color: var(--text-2); font-size: 23rpx; white-space: nowrap;
+}
+.at-abnormal.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
+
+/* 历史考勤入口：右上角轻链接，不抢课次选择的视觉权重 */
+.at-history {
+  display: flex; flex-direction: row; align-items: center; justify-content: flex-end;
+  margin-top: 18rpx; padding-top: 16rpx;
+  border-top: 1rpx solid var(--line-1);
+  font-size: 24rpx; color: var(--brand);
+}
+.at-history-arrow { margin-left: 6rpx; font-size: 30rpx; line-height: 24rpx; }
 
 /* ---- 自适应矩形小卡：学号后两位 + 姓名 ----
    flex-wrap + 百分比宽度：一行 4 张，窄屏自动掉到 3 张，卡片仍是等高矩形。 */
@@ -96,7 +130,8 @@
 .at-save.busy { opacity: 0.6; }
 
 /* ---- 点名面板 ---- */
-.at-act { padding: 8rpx 0 24rpx; }
+/* 点名面板：状态标题与选项按钮左右留白，顶部不贴边 */
+.at-act { padding: 16rpx 32rpx 24rpx; }
 .at-act-leave {
   margin-bottom: 22rpx; padding: 14rpx 18rpx; border-radius: var(--r-md);
   background: var(--warning-bg); color: var(--warning-strong);
@@ -130,7 +165,12 @@
 }
 .at-late-unit { font-size: 25rpx; color: var(--text-3); margin-left: 12rpx; }
 .at-hint { margin-top: 14rpx; font-size: 21rpx; color: var(--text-3); line-height: 30rpx; }
-.at-act-footer { display: flex; flex-direction: row; padding: 0 0 8rpx; }
+/* footer 容器 (.sheet-footer) 只给上/左右留白，底部归内容自己；
+   这里补足底部间距并严格适配全面屏手势条安全区。 */
+.at-act-footer {
+  display: flex; flex-direction: row;
+  padding: 8rpx 0 calc(20rpx + env(safe-area-inset-bottom));
+}
 .at-act-cancel, .at-act-ok {
   flex: 1; height: 80rpx; display: flex; align-items: center; justify-content: center;
   border-radius: var(--r-md); font-size: 28rpx; font-weight: 600;

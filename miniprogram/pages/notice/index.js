@@ -56,6 +56,32 @@ const STACK_Z_BASE = 10;
 const STACK_SCALE = 0.04;   // 每深一层缩小 4%
 const STACK_DIM = 0.18;     // 每深一层暗 18%
 
+/**
+ * 2026-12-06 空态文案：在 JS 算好，WXML 只绑定（避免深层嵌套三元触发 wcc 编译错，
+ * 也符合「WXML 不做逻辑」的项目铁律）。优先级：无搜索结果 → 暂无未读 → 分类为空 → 没内容。
+ */
+function emptyTextOf(keyword, onlyUnread, activeFilter, viewClassName) {
+  // 2026-12-07：与 _visible 的关键词口径完全同源（先 String(null→'') 再 trim），
+  // 纯空格不再误报「没有找到相关通知」，空态与列表保持一致。
+  const kw = String(keyword == null ? '' : keyword).trim();
+  if (kw) return { title: '没有找到相关通知', desc: '换个关键词试试，或点「清空」' };
+  if (onlyUnread) return { title: '没有未读通知', desc: '关掉「仅未读」就能看到全部通知' };
+  if (activeFilter !== 'all') return { title: '这个分类还没有通知', desc: '切换上面的分类看看其它通知' };
+  return {
+    title: viewClassName ? '这个班还没有通知' : '还没有通知',
+    desc: viewClassName ? viewClassName + ' 的通知会显示在这里' : '班委发布的通知会出现在这里'
+  };
+}
+
+/**
+ * 2026-12-07 M1 单一真源：一条通知是否算「我的未读」。
+ * 与 utils/notice.unackedCount 的角标口径逐字一致；_visible / _syncCounts / onReadAll 三处同源调用，
+ * 不再各写一份导致「仅看未读」列表与筛选计数对不上（自己发的 / forMe=false 不该出现）。
+ */
+function isUnreadForMe(x) {
+  return !x.acked && !x.isPublisher && x.forMe !== false;
+}
+
 /** 给每条通知补上滑动 / 折叠 / 飞入回收站需要的字段 */
 function withSwipe(list) {
   return (list || []).map(x => Object.assign({}, x, {
@@ -86,6 +112,11 @@ Page({
     activeFilter: 'all',
     filterCounts: { all: 0, shift: 0, fee: 0, leave: 0, notice: 0 },
     unreadCount: 0,
+    /* 2026-12-06 方案三：关键词搜索 + 仅看未读（纯前端，_all 仍是唯一真源） */
+    keyword: '',
+    onlyUnread: false,
+    emptyTitle: '还没有通知',
+    emptyDesc: '班委发布的通知会出现在这里',
     /* 1.0.8.85：左滑删除二次确认。删除是软删（进回收站可恢复），但仍是 destructive
        入口，统一弹确认；确认后才播飞入回收站动画。 */
     delShow: false,
@@ -167,7 +198,8 @@ Page({
     const cached = notice.read(0, vc);
     if (cached) {
       this._all = notice.toItems(cached);
-      this.setData({ loading: false, list: withSwipe(this._visible()) });
+      const cet = emptyTextOf(this.data.keyword, this.data.onlyUnread, this.data.activeFilter, vn);
+      this.setData({ loading: false, emptyTitle: cet.title, emptyDesc: cet.desc, list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) });
       this._syncCounts();
     }
     /* 2026-11-29 方案2：进页面**不再**推进 seen 游标 —— 红点要保留到点开那条通知才消。
@@ -205,13 +237,43 @@ Page({
   /* ---------------- 分类筛选 + 未读消费（2026-11-29 方案2） ---------------- */
 
   /** 当前筛选下可见的项（_all 是未读/分类的唯一真源，data.list 只是它的视图）
-   *  ⚠️ filterKey 必须显式传入：onFilter 里 activeFilter 还没被 setData 生效，
-   *     若这里读 this.data.activeFilter 拿到的是**旧**分类 ⇒ 列表内容与 tab 恒差一档
-   *     （「一会有一会无」真根因，2026-11-29）。缺省回落仅供筛选态已稳定后的调用点用。 */
-  _visible(filterKey) {
-    const f = filterKey || this.data.activeFilter || 'all';
-    const all = this._all || [];
-    return f === 'all' ? all.slice() : all.filter(x => x.kind === f);
+   *  ⚠️ 2026-12-06：filterKey / onlyUnread / keyword 三个筛选值**全显式传入**——
+   *     onFilter / onToggleOnlyUnread / 搜索防抖回调里控件值还没被 setData 生效，
+   *     若在这里读 this.data 会拿到旧态 ⇒ 列表与筛选控件错档（「一会有一会无」同族根因）。
+   *     缺省回落只为旧调用点（onLoad 缓存 / load / onReadAll）兼容，生产写路径一律显式传参。 */
+  _visible(filterKey, onlyUnread, keyword) {
+    const f = (filterKey !== undefined && filterKey !== null) ? filterKey : (this.data.activeFilter || 'all');
+    const ou = onlyUnread !== undefined ? !!onlyUnread : !!this.data.onlyUnread;
+    const kwRaw = keyword !== undefined ? keyword : (this.data.keyword || '');
+    const kw = String(kwRaw == null ? '' : kwRaw).trim().toLowerCase();
+    const keep = this._readKeep || {};
+    let out = (this._all || []).filter(x => (f === 'all' || x.kind === f)
+      && (!ou || isUnreadForMe(x) || keep[x.id]));
+    if (kw) {
+      out = out.filter(x => [x.titleText, x.content, x.publisherName]
+        .some(v => String(v == null ? '' : v).toLowerCase().indexOf(kw) >= 0));
+    }
+    return out;
+  },
+
+  /**
+   * 2026-12-06：切分类 / 切仅未读 / 改关键词的统一落点。
+   * ① 三个筛选值全显式传给 _visible（不清空就错档）；② 清「刚读暂留」名单使已读卡片收敛；
+   * ③ 重置 _passed 并 _restackSoon 重测堆叠；④ withSwipe 收起已左滑项、不重建卡片节点。
+   */
+  _applyFilter(f, ou, kw) {
+    clearTimeout(this._kwTimer);   // 2026-12-07：显式筛选先生效，取消在途防抖，消除 180ms 竞态
+    this._passed = 0;
+    this._readKeep = {};
+    const et = emptyTextOf(kw, ou, f, this.data.viewClassName);
+    this.setData({
+      activeFilter: f,
+      onlyUnread: ou,
+      keyword: kw,
+      emptyTitle: et.title,
+      emptyDesc: et.desc,
+      list: withSwipe(this._visible(f, ou, kw))
+    }, () => this._restackSoon());
   },
 
   /**
@@ -221,7 +283,7 @@ Page({
   _syncCounts() {
     const counts = { all: 0, shift: 0, fee: 0, leave: 0, notice: 0 };
     (this._all || []).forEach((x) => {
-      if (x.isPublisher || x.forMe === false || x.acked) return;
+      if (!isUnreadForMe(x)) return;
       counts.all += 1;
       if (counts[x.kind] === undefined) counts.notice += 1;
       else counts[x.kind] += 1;
@@ -234,10 +296,33 @@ Page({
   onFilter(e) {
     const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'all');
     if (key === this.data.activeFilter) return;
-    this._passed = 0;
-    // 把新 key 显式传给 _visible：setData 是异步生效的，若这里调 this._visible()
-    // 读到的仍是旧 activeFilter ⇒ 列表停在上一分类（tab 变、内容不变 = 一会有一会无）。
-    this.setData({ activeFilter: key, list: withSwipe(this._visible(key)) }, () => this._restackSoon());
+    // 新分类显式下传；另两个筛选值此刻未被改动，直接读 data 即为当前态（setData 异步生效前的正确值）。
+    this._applyFilter(key, this.data.onlyUnread, this.data.keyword);
+  },
+
+  /** 2026-12-06「仅看未读」开关：新值显式下传，不依赖 setData 生效后再读 */
+  onToggleOnlyUnread() {
+    this._applyFilter(this.data.activeFilter, !this.data.onlyUnread, this.data.keyword);
+  },
+
+  /**
+   * 2026-12-06 关键词搜索：输入框即时回显，列表过滤做轻量防抖（180ms），
+   * 避免低端机每敲一个字都重测卡片高度导致抖动。防抖回调用闭包里的新词显式下传，
+   * 不读 this.data.keyword（后者此刻可能仍是旧值）。
+   */
+  onKeyword(e) {
+    const v = String((e && e.detail && e.detail.value) || '');
+    this.setData({ keyword: v });
+    clearTimeout(this._kwTimer);
+    this._kwTimer = setTimeout(() => {
+      this._applyFilter(this.data.activeFilter, this.data.onlyUnread, v);
+    }, 180);
+  },
+
+  /** 一键清空：立即生效，取消在途防抖，防止旧词回写 */
+  onClearKeyword() {
+    clearTimeout(this._kwTimer);
+    this._applyFilter(this.data.activeFilter, this.data.onlyUnread, '');
   },
 
   /**
@@ -260,6 +345,13 @@ Page({
 
   /** 本地同步一条已读：内存缓存 / 全量视图 / 当前列表三处一起改，角标不回跳 */
   _markRead(id) {
+    /* 2026-12-06 仅未读防跳闪：这里只给当前列表就地打补丁（不重新过滤 _visible），
+       卡片留在原位、已读样式即时生效；同时记入暂留名单，避免后续任何一次偶然重筛把它抹掉。
+       名单只在 _applyFilter / load 里清 —— 即用户显式切分类、关开仅未读、改关键词或下拉刷新。 */
+    if (this.data.onlyUnread) {
+      if (!this._readKeep) this._readKeep = {};
+      this._readKeep[id] = 1;
+    }
     notice.patchAcked(id);
     const patchOne = (x) => (x.id === id ? Object.assign({}, x, {
       acked: true, canAck: false,
@@ -279,9 +371,10 @@ Page({
    * 不为「批量」另开后端 action（不新增表/不改云函数，纯前端即可落地）。
    */
   onReadAll() {
+    clearTimeout(this._kwTimer);   // 2026-12-07：一键已读是显式收敛，取消在途防抖
     if (this._readingAll) return;
-    const ids = this._visible()
-      .filter(x => !x.acked && !x.isPublisher && x.forMe !== false && !x.resyncKind && !x.needAck)
+    const ids = this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)
+      .filter(x => isUnreadForMe(x) && !x.resyncKind && !x.needAck)
       .map(x => x.id);
     if (!ids.length) { util.toast('当前没有可一键已读的通知'); return; }
     this._readingAll = true;
@@ -299,7 +392,8 @@ Page({
         const patchOne = (x) => (done[x.id] ? Object.assign({}, x, { acked: true, canAck: false }) : x);
         this._all = (this._all || []).map(patchOne);
         this._passed = 0;
-        this.setData({ list: withSwipe(this._visible()) }, () => this._restackSoon());
+        this._readKeep = {};   // 一键已读是显式收敛动作：暂留名单一起清（仅未读下列表可能清空，开关仍常驻）
+        this.setData({ list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) }, () => this._restackSoon());
         this._syncCounts();
         this._readingAll = false;
         util.toast('已读 ' + ids.length + ' 条');
@@ -358,6 +452,7 @@ Page({
   },
 
   load(done) {
+    clearTimeout(this._kwTimer);   // 2026-12-07：整批重拉取消在途防抖，避免旧词回写覆盖新列表
     // 「有没有内容」必须取**全量真源 _all**，不能取 data.list —— 后者在通知中心升级后
     // 只是「当前分类的可见切片」：切到空分类它就是 0，任何一次 load()（切班 onShow /
     // 一键已读失败重试 / 恢复 / 900ms 重试）都会据此把 loading 打成 true、筛选条消失；
@@ -377,7 +472,9 @@ Page({
         this._syncCounts();
         // 列表整批换掉 → 堆叠从头算（不重置的话，旧的第几层会挂到新列表上）
         this._passed = 0;
-        this.setData({ loading: false, list: withSwipe(this._visible()) }, () => {
+        this._readKeep = {};   // 下拉刷新 / 切班重进 = 显式收敛，暂留的已读卡片在此移除
+        const etLoad = emptyTextOf(this.data.keyword, this.data.onlyUnread, this.data.activeFilter, this.data.viewClassName);
+        this.setData({ loading: false, emptyTitle: etLoad.title, emptyDesc: etLoad.desc, list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) }, () => {
           // 渲染完再量：此时可能已经滚了一段，但首卡还没被钉住（_passed=0）→ 量得到自然位置
           this._measureStack(() => this._applyPile(this._lastScroll || 0));
         });
@@ -817,6 +914,7 @@ Page({
 
   onUnload() {
     theme.unmount(this);   // 深色模式（C-4）：摘掉主题订阅
+    clearTimeout(this._kwTimer);   // 2026-12-07：页面销毁后不再回调 setData
     const t = this._clampTimers || {};
     Object.keys(t).forEach((k) => clearTimeout(t[k]));
     this._clampTimers = {};

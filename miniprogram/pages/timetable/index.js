@@ -33,6 +33,31 @@ const WEEK_RULES = [
   { key: 'ODD', text: '单周' },
   { key: 'EVEN', text: '双周' }
 ];
+
+/**
+ * 周次快捷范围（2026-12-05，纯函数，两处周次网格共用同一真源）。
+ * ALL → 1..totalWeeks；ODD → 1,3,5…；EVEN → 2,4,6…；CLEAR → []。
+ * 只吃参数、不读页面状态：课程表单与临时调课多周次都调它，避免两处口径漂移（M1）。
+ */
+function weekQuickRange(kind, totalWeeks) {
+  const total = Math.max(0, Math.floor(Number(totalWeeks) || 0));
+  const out = [];
+  if (['ALL', 'ODD', 'EVEN'].indexOf(kind) < 0 || !total) return out;
+  for (let w = 1; w <= total; w++) {
+    if (kind === 'ODD' && w % 2 === 0) continue;
+    if (kind === 'EVEN' && w % 2 === 1) continue;
+    out.push(w);
+  }
+  return out;
+}
+
+/** 两处周次网格共用的快捷胶囊（标签只在这里定义一次） */
+const WEEK_QUICK_KINDS = [
+  { key: 'ALL', text: '全选' },
+  { key: 'ODD', text: '单周' },
+  { key: 'EVEN', text: '双周' },
+  { key: 'CLEAR', text: '清空' }
+];
 const DAYS = [
   { key: 1, text: '一' }, { key: 2, text: '二' }, { key: 3, text: '三' },
   { key: 4, text: '四' }, { key: 5, text: '五' },
@@ -142,6 +167,8 @@ Page({
     weekPickerShow: false,
     weekList: [],
     weekBtns: [],
+    /** 2026-12-05：课程表单与临时调课多周次共用的周次快捷胶囊 */
+    weekQuickKinds: WEEK_QUICK_KINDS,
 
     /* 校历（节假日 / 调休 / 调课） */
     calShow: false,
@@ -1933,6 +1960,25 @@ Page({
     const next = i >= 0 ? cur.slice(0, i).concat(cur.slice(i + 1)) : cur.concat([wk]);
     this.setData({ 'form.weeks': next });
     this._syncWeekBtns();
+  },
+
+  /**
+   * 2026-12-05：周次快捷胶囊（全选 / 单周 / 双周 / 清空）。
+   * 两处网格共用 weekQuickRange 纯函数算范围，target 只决定写进哪份表单状态；
+   * 点完仍可继续单周点选微调，保存链路完全不变。
+   */
+  onWeekQuick(e) {
+    const ds = (e.currentTarget && e.currentTarget.dataset) || {};
+    const kind = String(ds.kind || '');
+    const target = String(ds.target || 'form');
+    const weeks = weekQuickRange(kind, this.data.totalWeeks);
+    if (target === 'shift') {
+      this.setData({ shiftWeeks: weeks });
+      this._syncShiftWeekBtns();
+    } else {
+      this.setData({ 'form.weeks': weeks });
+      this._syncWeekBtns();
+    }
   },
 
   onStepper(e) {

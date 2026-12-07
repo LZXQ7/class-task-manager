@@ -88,7 +88,7 @@ function audit(X) {
   /* ③ auth 下发 */
   need(has(X.auth, 'feeRights: {'), 'authIssue');
   const authBlock = X.auth.slice(X.auth.indexOf('feeRights: {'), X.auth.indexOf('feeRights: {') + 1400);
-  need(has(authBlock, "hasFeePerm(m, 'class')") && has(authBlock, "hasFeePerm(m, 'league')"), 'authIssueGrant');
+  need(has(authBlock, "perms.effective['fee.manage_class']") && has(authBlock, "perms.effective['fee.manage_league']"), 'authIssueGrant');
   need(['canManageClass', 'canManageLeague', 'canSetTotalClass', 'canSetTotalLeague']
     .every(k => has(authBlock, k + ':')), 'authIssueFourBits');
   // 「设置总额」两位绝不能挂单独授权（用户口径：只做两项消费登记）
@@ -111,8 +111,9 @@ function audit(X) {
      本条只钉「fee_perms 仍在 INSERT 里且值走 stringifyFeePerms」。 */
   need(has(X.mod, 'fee_perms, speech_perm, shift_perm, approve_perm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     && has(X.mod, 'stringifyFeePerms(data.feePerms)'), 'modInsert');
-  need(has(X.app, 'id="f-perm-class"') && has(X.app, 'id="f-perm-league"'), 'appCheckbox');
-  need(has(X.app, "out.push('class')") && has(X.app, "out.push('league')"), 'appCollect');
+  need(has(X.app, "key: 'fee.manage_class'") && has(X.app, "value: 'class'")
+    && has(X.app, "key: 'fee.manage_league'") && has(X.app, "value: 'league'"), 'appCheckbox');
+  need(has(X.app, 'body.feePerms = feeList.filter') && has(X.app, 'return c.value;'), 'appCollect');
   need(has(X.app, 'permTags(m.feePerms)'), 'appTags');
   need(has(X.css, '.field .chk') && has(X.css, 'input[type=checkbox]'), 'cssChk');
 
@@ -192,7 +193,7 @@ const CASES = [
       'function feeTotalSetter(type, m) {\n  if (hasFeePerm(m, type)) return true;\n  if (guard.isSuper(m)) return true;') }),
     ['feeTotalClean', 'fnTotalNotGranted']],
   ['M3 auth 去掉班费单独授权 → 必须翻红',
-    mutated({ auth: S.auth.replace("|| hasFeePerm(m, 'class'))", ')') }),
+    mutated({ auth: S.auth.replace("canManageClass: perms.effective['fee.manage_class'],", 'canManageClass: false,') }),
     ['authIssueGrant']],
   ['M4 前端不采用下发位 → 必须翻红',
     mutated({ util: S.util.replace('const issued = m.feeRights;', 'const issued = null;') }),

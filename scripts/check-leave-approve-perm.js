@@ -64,7 +64,7 @@ function audit(s) {
   if (!/module\.exports\s*=\s*\{[\s\S]*?hasApprovePerm[\s\S]*?isLeaveApprover/.test(s.guard)) out.push('guard 导出不全');
 
   // ③ 下发
-  if (!has(s.auth, 'guard.isViceMonitor(m) || guard.hasApprovePerm(m)')) out.push('auth.login 未实时下发 canApprove（含单独授权）');
+  if (!has(s.auth, 'canApprove: perms.issued.canApprove')) out.push('auth.login 未由真源下发 canApprove（含单独授权）');
 
   // ④ 后台读写
   if (!has(s.mod, 'approvePerm: Number(r.approve_perm) === 1')) out.push('后台列表未回显 approvePerm');
@@ -74,9 +74,9 @@ function audit(s) {
   if (!/INSERT INTO member[^;]*shift_perm, approve_perm\) VALUES \(\?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?\)/.test(s.mod)) out.push('后台 INSERT 未带 approve_perm');
 
   // ⑤ 后台 UI
-  if (!has(s.app, 'id="f-perm-approve"')) out.push('成员编辑缺「可审批请假」勾选框');
+  if (!has(s.app, "key: 'leave.approve'") || !has(s.app, "field: 'approvePerm'")) out.push('后台能力清单缺「可审批请假」单独授权项');
   if (!has(s.app, '+审批请假')) out.push('成员列表缺 +审批请假 标签');
-  if (!has(s.app, 'body.approvePerm =')) out.push('成员编辑未提交 approvePerm');
+  if (!has(s.app, 'body[c.field] = !!el.checked')) out.push('成员编辑未提交真源渲染的授权项');
 
   // ⑥ 小程序只读下发的 canApprove，不本地推导职位
   if (!has(s.mpapp, 'canApprove()') || !has(s.mpapp, 'p && p.canApprove')) out.push('小程序 app.canApprove 未读 profile.canApprove');
@@ -127,10 +127,10 @@ function audit(s) {
   // 变异自证
   const muts = [
     ['guard.isLeaveApprover 去掉单独授权', () => ({ ...SRC, guard: SRC.guard.replace(' || hasApprovePerm(member)', '') })],
-    ['auth.login 不下发单独授权位', () => ({ ...SRC, auth: SRC.auth.replace(' || guard.hasApprovePerm(m)', '') })],
+    ['auth.login 不下发单独授权位', () => ({ ...SRC, auth: SRC.auth.replace('canApprove: perms.issued.canApprove,', 'canApprove: false,') })],
     ['后台 UPDATE 漏写 approve_perm', () => ({ ...SRC, mod: SRC.mod.replace("if (patch.approvePerm !== undefined) put('approve_perm', patch.approvePerm ? 1 : 0);\n", '') })],
     ['后台失去 members.grant 未剥离', () => ({ ...SRC, mod: SRC.mod.replace('    delete patch.approvePerm;\n', '') })],
-    ['成员编辑缺勾选框', () => ({ ...SRC, app: SRC.app.replace('id="f-perm-approve"', 'id="f-perm-x"') })],
+    ['成员编辑缺勾选框', () => ({ ...SRC, app: SRC.app.replace("key: 'leave.approve', label: '可审批请假'", "key: 'x.approve', label: '可审批请假'") })],
     ['小程序审批入口退回本地推导', () => ({ ...SRC, mpleave: SRC.mpleave.replace('app.canApprove && app.canApprove()', 'true') })]
   ];
   muts.forEach(([name, build]) => {

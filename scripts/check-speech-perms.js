@@ -97,7 +97,7 @@ function audit(s) {
   if (!/guard\.canSpeech\(ctx\.member\)/.test(list)) out.push('speechList 未按 canSpeech 下发（学习委员看不到名册/换人）');
 
   /* ---- ③ 能力位与前端入口 ---- */
-  if (!/canSpeech:\s*!!guard\.canSpeech\(m\)/.test(s.auth)) out.push('auth.login 未下发 canSpeech');
+  if (!/canSpeech:\s*perms\.issued\.canSpeech/.test(s.auth)) out.push('auth.login 未由真源下发 canSpeech');
   if (!/canSpeech\(\)\s*\{/.test(s.app)) out.push('app.js 缺 canSpeech()');
   if (!/canSpeech:\s*!!\(app && app\.canSpeech && app\.canSpeech\(\)\)/.test(s.dutyJ)) {
     out.push('值日页未把 canSpeech 放进 data（入口显隐没依据）');
@@ -124,8 +124,9 @@ function audit(s) {
   }
   if (!/put\('speech_perm'/.test(s.modMember)) out.push('后台 UPDATE 未写 speech_perm');
   if (!/INSERT INTO member[^;]*speech_perm/.test(s.modMember)) out.push('后台 INSERT 未带 speech_perm');
-  if (!/id="f-perm-speech"/.test(s.appJs)) out.push('后台成员编辑弹层缺「可排课前演讲」勾选框');
-  if (!/f-perm-speech'[\s\S]{0,80}?\.checked/.test(s.appJs)) out.push('后台 readMemberForm 未读取该勾选框');
+  if (!/key: 'speech\.schedule'[\s\S]{0,120}?field: 'speechPerm'/.test(s.appJs)) out.push('后台能力清单缺「可排课前演讲」单独授权项');
+  if (!/id="f-grant-' \+ esc\(c\.field\)/.test(s.appJs)) out.push('后台成员编辑弹层未由真源渲染勾选框');
+  if (!/body\[c\.field\] = !!el\.checked/.test(s.appJs)) out.push('后台 readMemberForm 未读取真源渲染的勾选框');
   if (!/ALTER TABLE member[\s\S]{0,200}?speech_perm/.test(s.sql)) out.push('缺 member.speech_perm 迁移脚本');
 
   /* ---- ⑤ common 副本一致性（改 guard 不同步 = 各函数行为不一致） ---- */
@@ -185,8 +186,8 @@ mutant('变异3：派发器不校验 speechAuth', {
 }, '派发器未接线 speechAuth');
 
 mutant('变异4：auth 不下发 canSpeech', {
-  auth: GOOD.auth.replace('canSpeech: !!guard.canSpeech(m),', '')
-}, 'auth.login 未下发 canSpeech');
+  auth: GOOD.auth.replace('canSpeech: perms.issued.canSpeech,', '')
+}, 'auth.login 未由真源下发 canSpeech');
 
 mutant('变异5：演讲一键生成入口退回 canSchedule', {
   dutyW: GOOD.dutyW.replace(
@@ -194,9 +195,9 @@ mutant('变异5：演讲一键生成入口退回 canSchedule', {
     'wx:if="{{canSchedule}}" class="dt-admin-btn ghost" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onSpGenOpen"')
 }, '演讲按钮 onSpGenOpen 未按 canSpeech 显隐');
 
-mutant('变异6：后台删掉勾选框', {
-  appJs: GOOD.appJs.replace('id="f-perm-speech"', 'id="f-perm-speech-x"')
-}, '缺「可排课前演讲」勾选框');
+mutant('变异6：后台能力清单删掉演讲单授项', {
+  appJs: GOOD.appJs.replace("key: 'speech.schedule', label: '可排课前演讲'", "key: 'x.schedule', label: '可排课前演讲'")
+}, '后台能力清单缺「可排课前演讲」单独授权项');
 
 mutant('变异7：后台 UPDATE 漏写 speech_perm', {
   modMember: GOOD.modMember.replace("if (patch.speechPerm !== undefined) put('speech_perm', patch.speechPerm ? 1 : 0);", '')

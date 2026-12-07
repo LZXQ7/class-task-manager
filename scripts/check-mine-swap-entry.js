@@ -43,7 +43,9 @@ function audit(S) {
   const approveTag = tagWith(w, 'bindtap="openApps"');
   need('approveCanSchedule', /wx:if="\{\{canSchedule\}\}"/.test(approveTag));
   need('noSuperRow', !/wx:if="\{\{isSuper\}\}"[^>]*bindtap="openApps"/.test(w));
-  need('outerCanSchedule', /wx:if="\{\{isAdmin \|\| canSchedule \|\| switched \|\| \(profile && !isCounselor\)\}\}" class="card mn-card st-item st-3"/.test(w));
+  /* 2026-12-07：外层补 canSpeech 兜底（学习委员只排演讲也要进管理卡），
+   * 判据同时接受「含 canSpeech」与旧形态，但内层逐按钮权限仍由其它判据钉死。 */
+  need('outerCanSchedule', /wx:if="\{\{isAdmin \|\| canSchedule \|\| canSpeech \|\| switched \|\| \(profile && !isCounselor\)\}\}" class="card mn-card st-item st-3"/.test(w));
 
   /* ② 申请人入口：两个视角互斥、共用既有处理函数 */
   need('twoEntries', count(w, /bindtap="openApps"/g) === 2);
@@ -85,7 +87,7 @@ const MUT = [
   { name: '普通成员「我的换班申请」入口被删', probe: 'mineEntry',
     from: '<text class="mn-row-text">我的换班申请</text>', to: '<text class="mn-row-text">说明</text>' },
   { name: '外层卡片退回 isAdmin（生活委员看不到入口）', probe: 'outerCanSchedule',
-    from: 'wx:if="{{isAdmin || canSchedule || switched || (profile && !isCounselor)}}" class="card mn-card st-item st-3"',
+    from: 'wx:if="{{isAdmin || canSchedule || canSpeech || switched || (profile && !isCounselor)}}" class="card mn-card st-item st-3"',
     to: 'wx:if="{{isAdmin || switched}}" class="card mn-card st-item st-3"' },
   { name: '弹层「我的申请」标题退回旧位置', probe: 'mineHeader',
     from: '<view wx:if="{{apps.length}}" class="ap-sect">我的申请</view>', to: '<view class="ap-sect">申请</view>' },
@@ -94,7 +96,7 @@ const MUT = [
   { name: '撤销入口被删（普通成员提交后无法撤回）', probe: 'cancelAction',
     from: 'bindtap="onSwapCancel"', to: 'bindtap="onNothing"' },
   { name: '辅导员空卡又冒出来', probe: 'counselorNoCard',
-    from: 'wx:if="{{isAdmin || canSchedule || switched || (profile && !isCounselor)}}" class="card mn-card st-item st-3"',
+    from: 'wx:if="{{isAdmin || canSchedule || canSpeech || switched || (profile && !isCounselor)}}" class="card mn-card st-item st-3"',
     to: 'wx:if="{{isAdmin || switched}}" class="card mn-card st-item st-3"' }
 ];
 MUT.forEach((mu) => {

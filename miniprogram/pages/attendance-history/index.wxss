@@ -1,0 +1,68 @@
+/* 历史考勤（只读）：与课堂考勤页同一套令牌，深浅色共用；
+   根节点底色由 .t-light / .t-dark 真源提供，这里不写 background。 */
+
+.hs-body { padding: 16rpx 32rpx 0; }
+.hs-sec-t { font-size: 25rpx; font-weight: 600; color: var(--text-2); }
+
+/* ---- 筛选 ---- */
+.hs-filter { padding: 12rpx 24rpx 16rpx; }
+.hs-filter-row {
+  display: flex; flex-direction: row; align-items: center;
+  min-height: 72rpx;
+}
+.hs-seg { margin-left: auto; }
+/* 2026-12-04：双视角行 + 本周/本月/本学期快捷胶囊 */
+.hs-mode-row { min-height: 56rpx; }
+.hs-quick { display: flex; flex-direction: row; margin: 4rpx 0 12rpx; }
+.hs-quick-p {
+  margin-right: 14rpx; padding: 10rpx 22rpx;
+  border: 1rpx solid var(--line-1); border-radius: var(--r-pill);
+  background: var(--glass-bg-strong); color: var(--text-2); font-size: 23rpx;
+}
+.hs-quick-p.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
+.hs-date {
+  margin-left: auto; padding: 10rpx 18rpx;
+  border: 1rpx solid var(--line-1); border-radius: var(--r-md);
+  background: var(--glass-bg-strong); color: var(--text-1); font-size: 24rpx;
+}
+
+/* ---- 区间汇总 ---- */
+.hs-stat { display: flex; flex-direction: row; margin-top: 20rpx; padding: 20rpx 0; }
+.hs-stat-i { flex: 1; display: flex; flex-direction: column; align-items: center; }
+.hs-stat-n { font-size: 34rpx; font-weight: 700; line-height: 44rpx; }
+.hs-stat-l { margin-top: 4rpx; font-size: 21rpx; color: var(--text-3); }
+.hs-stat-n.ok, .hs-num.ok { color: var(--brand); }
+.hs-stat-n.lv, .hs-num.lv { color: var(--warning); }
+.hs-stat-n.lt, .hs-num.lt { color: var(--brand); }
+.hs-stat-n.ab, .hs-num.ab { color: var(--danger); }
+
+/* ---- 场次列表 ---- */
+.hs-list { margin-top: 20rpx; }
+.hs-row { padding: 20rpx 24rpx; margin-bottom: 16rpx; }
+.hs-row-head { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+.hs-row-date { font-size: 24rpx; color: var(--text-3); }
+.hs-row-scope { font-size: 21rpx; color: var(--text-3); }
+.hs-row-title { margin-top: 8rpx; font-size: 28rpx; font-weight: 600; color: var(--text-1); line-height: 38rpx; }
+.hs-row-nums { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 12rpx; }
+.hs-num { margin-right: 24rpx; font-size: 22rpx; }
+
+/* ---- 行内明细 ---- */
+.hs-detail {
+  margin-top: 16rpx; padding: 16rpx 18rpx;
+  border-radius: var(--r-md); background: var(--glass-bg-strong);
+}
+.hs-detail-t { font-size: 22rpx; color: var(--text-2); margin-bottom: 10rpx; }
+.hs-detail-row { display: flex; flex-direction: row; align-items: center; padding: 10rpx 0; border-top: 1rpx solid var(--line-1); }
+.hs-d-no { width: 56rpx; font-size: 23rpx; font-weight: 700; color: var(--text-3); }
+.hs-d-name { font-size: 26rpx; color: var(--text-1); }
+.hs-d-tag { margin-left: auto; padding: 2rpx 12rpx; border-radius: var(--r-pill); font-size: 20rpx; }
+.hs-d-tag.normal { background: var(--brand-light); color: var(--brand); }
+.hs-d-tag.leave { background: var(--warning-bg); color: var(--warning-strong); }
+.hs-d-tag.late { background: var(--brand-light); color: var(--brand); }
+.hs-d-tag.absent { background: var(--danger-bg); color: var(--danger); }
+.hs-d-extra { margin-left: 12rpx; font-size: 20rpx; color: var(--text-3); }
+.hs-d-empty { padding: 12rpx 0; font-size: 22rpx; color: var(--text-3); }
+/* 按成员展开的异常课次：日期 / 节次 / 课程 / 状态标签（类名走小写 statusKey，配色与上方同款） */
+.hs-d-date { min-width: 150rpx; font-size: 21rpx; color: var(--text-3); }
+.hs-d-period { margin-left: 8rpx; font-size: 20rpx; color: var(--text-3); }
+.hs-d-name { margin-left: 12rpx; font-size: 24rpx; color: var(--text-1); }

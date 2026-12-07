@@ -56,19 +56,19 @@ function eq(actual, expected, msg) {
 const src = fs.readFileSync(SRC, 'utf8');
 const T = require(SRC);
 
-// 真实样本（脱敏）：青果「我的课表」页，见 outputs/fixtures/timetable/
+// 真实样本（脱敏）：青果「我的课表」页，见 scripts/fixtures/timetable/
 const REAL_HTML = fs.readFileSync(
-  path.join(ROOT, 'outputs', 'fixtures', 'timetable', 'kingosoft-mykbt-sample.html'), 'utf8');
+  path.join(ROOT, 'scripts', 'fixtures', 'timetable', 'kingosoft-mykbt-sample.html'), 'utf8');
 
 // 真实样本（脱敏）：青果「主控 → 公共查询 → 全校课表(按班级)」的打印版
 const PRINT_HTML = fs.readFileSync(
-  path.join(ROOT, 'outputs', 'fixtures', 'timetable', 'kingosoft-class-print-sample.html'), 'utf8');
+  path.join(ROOT, 'scripts', 'fixtures', 'timetable', 'kingosoft-class-print-sample.html'), 'utf8');
 
 // 真实样本（脱敏）：青果「我的课表」页 B 组版 —— 含「同一门课由两位老师分段上」
 // （微课设计与制作：示例老师02 1-8 周 + 示例老师04 9-16 周），页面「课程门数」仍记 12。
 // 用来锁「按课程名去重对账」：换老师不能误报「漏课」。
 const BGROUP_HTML = fs.readFileSync(
-  path.join(ROOT, 'outputs', 'fixtures', 'timetable', 'kingosoft-mykbt-sample-b.html'), 'utf8');
+  path.join(ROOT, 'scripts', 'fixtures', 'timetable', 'kingosoft-mykbt-sample-b.html'), 'utf8');
 
 /* ============ 夹具 ============ */
 
@@ -247,7 +247,7 @@ console.log('\n[9] 垃圾输入必须抛可理解的错');
 
 console.log('\n[9b] 外层框架页（iframe 外壳）必须给出可执行指引');
 {
-  // 真实样本见 outputs/fixtures/timetable/kingosoft-desk-shell-sample.html
+  // 真实样本见 scripts/fixtures/timetable/kingosoft-desk-shell-sample.html
   const SHELL = '<!DOCTYPE html><html><head><title>KINGOSOFT高校教学综合管理服务平台</title>' +
     '<meta charset="gbk"></head><body class="blue"><article>' +
     '<div class="row index-right-panel"><iframe width="100%" id="frmDesk" name="frmDesk" src=""></iframe></div>' +
@@ -260,7 +260,7 @@ console.log('\n[9b] 外层框架页（iframe 外壳）必须给出可执行指�
   ok(/contentDocument/.test(e), '指引里给出可直接复制的控制台命令，实际=' + e);
 }
 
-console.log('\n[11] 真实样本回归（outputs/fixtures/timetable/kingosoft-mykbt-sample.html）');
+console.log('\n[11] 真实样本回归（scripts/fixtures/timetable/kingosoft-mykbt-sample.html）');
 {
   const r = T.parse(REAL_HTML);
   eq(r.layout, 'grid', '真实页识别为网格版面');

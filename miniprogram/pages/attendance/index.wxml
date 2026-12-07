@@ -1,10 +1,10 @@
 <!-- 课堂考勤（2026-12-03）：选日期 → 选课次 → 点成员卡片标旷课/迟到 → 保存。
      ⚠️ 弹层打开时必须锁页面滚动（page-meta 第一个节点、覆盖全部 show 标志），
         否则 bottom-sheet 内滑到底会带着背后的名单一起滑。 -->
-<page-meta page-style="{{sheetShow ? 'overflow:hidden' : ''}}"></page-meta>
+<page-meta page-style="{{(sheetShow || guardShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
 <view class="page page-fade {{tClass}}">
-  <nav-bar title="{{navTitle}}" show-back="{{true}}" sheet-open="{{sheetShow}}" bind:back="onBack" />
+  <nav-bar title="{{navTitle}}" show-back="{{true}}" sheet-open="{{sheetShow || guardShow}}" bind:back="onBack" />
 
   <view class="at-body">
 
@@ -23,7 +23,7 @@
         <text class="at-sec-t">选择课次</text>
         <text class="at-day-hint">周{{weekdayText}}</text>
         <view class="at-sess-filter">
-          <segmented items="{{filters}}" value="{{sessionFilter}}" width="{{240}}" bind:change="onSessionFilterChange" />
+          <segmented items="{{filters}}" value="{{groupFilter}}" width="{{240}}" bind:change="onGroupFilterChange" />
         </view>
       </view>
       <view wx:if="{{sessions.length}}" class="at-sessions">
@@ -42,12 +42,42 @@
         </view>
       </view>
       <view wx:else class="at-no-sess">周{{weekdayText}}没有课次，可切换日期或筛选查看</view>
+      <!-- 历史考勤入口（只读）：与点名入口分离，避免两个 bottom-sheet 共用 sheetShow -->
+      <view class="at-history" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" bindtap="onHistoryOpen">
+        <text>历史考勤</text><text class="at-history-arrow">›</text>
+      </view>
     </view>
 
-    <!-- A/B 筛选：展示层，不写库；保存覆盖课次适用组全部成员 -->
-    <view class="at-filter">
-      <segmented items="{{filters}}" value="{{filter}}" width="{{420}}" bind:change="onFilterChange" />
+    <!-- 唯一分组入口在上方「选择课次」区；这里只展示派生计数（居中），不再有第二处切换 -->
+    <view class="at-count-row">
       <text class="at-count">应点 {{scopeCount}} 人</text>
+    </view>
+
+    <!-- 2026-12-04 实时状态计数：从本组全部卡片派生，搜索/仅看异常不改变这些数（人数真源） -->
+    <view class="at-statbar">
+      <view class="at-stat-i"><text class="at-stat-n ok">{{statusCounts.normal}}</text><text class="at-stat-l">正常</text></view>
+      <view class="at-stat-i"><text class="at-stat-n lv">{{statusCounts.leave}}</text><text class="at-stat-l">请假</text></view>
+      <view class="at-stat-i"><text class="at-stat-n lt">{{statusCounts.late}}</text><text class="at-stat-l">迟到</text></view>
+      <view class="at-stat-i"><text class="at-stat-n ab">{{statusCounts.absent}}</text><text class="at-stat-l">旷课</text></view>
+    </view>
+
+    <!-- 展示层筛选：学号尾号 / 姓名搜索 + 仅看异常。只作用于 viewMembers，保存仍覆盖本组全员 -->
+    <view class="at-tools">
+      <input
+        class="at-search"
+        type="text"
+        value="{{searchKey}}"
+        placeholder="搜学号尾号 / 姓名"
+        placeholder-class="f-ph"
+        bindinput="onSearchInput"
+      />
+      <view
+        class="at-abnormal {{onlyAbnormal ? 'on' : ''}}"
+        catchtap="onOnlyAbnormalTap"
+        hover-class="press-shrink"
+        hover-start-time="0"
+        hover-stay-time="60"
+      >仅看异常</view>
     </view>
 
     <skeleton wx:if="{{loading}}" type="list" rows="{{6}}" />
@@ -99,7 +129,7 @@
       hover-start-time="0"
       hover-stay-time="60"
       bindtap="onSaveAll"
-    >{{saving ? '保存中…' : '保存考勤'}}</view>
+    >{{saving ? '保存中…' : (dirtyCount ? '保存考勤（' + dirtyCount + ' 处未保存）' : '保存考勤')}}</view>
   </view>
 
   <!-- 点名面板：轻量 bottom-sheet，状态三选一 + 迟到分钟档位 -->
@@ -125,7 +155,7 @@
       </view>
 
       <block wx:if="{{actStatus === 'LATE'}}">
-        <view class="at-sec-t">迟到分钟（常用档位）</view>
+        <view class="at-sec-t">迟到分钟（选填，可不填）</view>
         <view class="at-late">
           <view
             wx:for="{{latePresets}}"
@@ -143,7 +173,7 @@
           <input class="at-late-input" type="number" value="{{actLateCustom}}" placeholder="分钟数" placeholder-class="f-ph" bindinput="onLateInput" />
           <text class="at-late-unit">分</text>
         </view>
-        <view class="at-hint">分钟数取 1~120，留空则用上面选中的档位</view>
+        <view class="at-hint">选填：不填只记「迟到」；填了取 1~120，再点已选档位可取消</view>
       </block>
     </view>
 
@@ -152,4 +182,20 @@
       <view class="at-act-ok" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" bindtap="onActSave">标记</view>
     </view>
   </bottom-sheet>
+
+  <!-- 2026-12-04 离开守卫：切课 / 切日期 / 切组 / 返回前有未保存点名时二次确认。
+       独立 guardShow，不复用点名 sheetShow；站内 dialog，禁用原生 wx.showModal（深色白板）。 -->
+  <dialog
+    show="{{guardShow}}"
+    title="{{guardTitle}}"
+    content="{{guardContent}}"
+    icon="warn"
+    icon-variant="orange"
+    cancel-text="继续点名"
+    confirm-text="{{guardConfirmText}}"
+    confirm-color="#F53F3F"
+    bind:confirm="onGuardConfirm"
+    bind:cancel="onGuardCancel"
+    bind:close="onGuardCancel"
+  />
 </view>

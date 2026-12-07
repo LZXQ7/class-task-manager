@@ -1,0 +1,258 @@
+/**
+ * 小工具共享纯函数（随机抽奖 / 随机排序）
+ * ============================================================
+ * 两个工具页唯一的算法与文本真源。所有派生结果都在 JS 侧算好再 setData ——
+ * WXML 不能调函数（项目铁律），也不允许两页各写一份洗牌/分组（M1 同源多点）。
+ *
+ * 不变量：
+ *   · shuffle 用 Fisher-Yates，接受可注入随机源 rnd（门禁做行为回放）；
+ *     绝不使用 arr.sort(() => Math.random() - 0.5) 这种有偏写法。
+ *   · 数据源只产出 [{id, name}]：id 带前缀，避免班级成员/数字/自定义三类串号。
+ *   · storage 只存自定义文本与最近一次结果；结果按 classId 校验后才恢复（M5）。
+ */
+const STORE_CUSTOM = 'tool_custom_items_v1';
+const STORE_LOTTERY = 'tool_lottery_last_v1';
+const STORE_SHUFFLE = 'tool_shuffle_last_v1';
+const MAX_ITEMS = 200;
+
+function pad2(n) {
+  const v = Number(n) || 0;
+  return v < 10 ? '0' + v : String(v);
+}
+
+/** 精确到分钟的时间戳（本地时区，现场公示用） */
+function stampNow(date) {
+  const d = date || new Date();
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
+    + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+
+/** Fisher-Yates 无偏洗牌：返回新数组，不改入参；rnd 可注入做确定性回放 */
+function shuffle(input, rnd) {
+  const random = typeof rnd === 'function' ? rnd : Math.random;
+  const a = (input || []).slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    const tmp = a[i];
+    a[i] = a[j];
+    a[j] = tmp;
+  }
+  return a;
+}
+
+/** 班级成员 → 候选项（只读名单口径：过滤教职工 X 组与临时排除项） */
+function memberItems(members, group, excluded) {
+  const out = [];
+  const ex = excluded || {};
+  (members || []).forEach((m) => {
+    if (!m || m.groupTag === 'X') return;
+    const tag = String(m.groupTag || '');
+    if (group && group !== 'ALL' && tag !== group) return;
+    const rawId = m.id != null ? String(m.id) : '';
+    const id = 'm:' + (rawId || m.name);
+    // 排除键名双读兼容：tool-source 的 WXML 用裸成员 id 置灰（excluded[item.id]），
+    // 早期这里只查 'm:' 前缀 ⇒ 两端永远对不上，卡片变灰但人照样被抽中/排入分组。
+    // 只放宽「读」，输出 id 仍保持 'm:' 前缀，抽奖池 / sorted / 本地缓存 key 格式零变化。
+    if ((rawId && ex[rawId]) || ex[id]) return;
+    out.push({ id, name: String(m.name || '') });
+  });
+  return out.filter(it => it.name).slice(0, MAX_ITEMS);
+}
+
+/** 班级名单按学号序号升序（与成员页/考勤页同源口径）。
+ *  · 入参成员应已带数值 seq：优先有效 x.seq，否则由调用方用 util.seqOf(x.studentNo) 补齐；
+ *  · 序号相同用 studentNo / id 兜底，序号缺失（隐私闸拿不到，seq=0/NaN）安全降级到末尾，不报错；
+ *  · 返回新数组不改入参。洗牌/抽取不依赖入参顺序，此处只决定展示与候选的初始顺序。 */
+function orderedMembers(members) {
+  return (members || []).map((m, i) => {
+    const raw = m && m.seq != null ? Number(m.seq) : NaN;
+    const seq = Number.isFinite(raw) && raw > 0 ? raw : 0;
+    return { m, i, seq };
+  }).sort((a, b) => {
+    if (a.seq !== b.seq) {
+      if (a.seq === 0) return 1;
+      if (b.seq === 0) return -1;
+      return a.seq - b.seq;
+    }
+    const an = String((a.m && a.m.studentNo) || '');
+    const bn = String((b.m && b.m.studentNo) || '');
+    if (an !== bn) return an < bn ? -1 : 1;
+    const ai = Number((a.m && a.m.id) || 0);
+    const bi = Number((b.m && b.m.id) || 0);
+    if (ai !== bi) return ai - bi;
+    return a.i - b.i;
+  }).map(x => x.m);
+}
+
+/** 数字范围 → 候选项（含合法性与上限校验） */
+function numberItems(start, end) {
+  const a = Number(start);
+  const b = Number(end);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isInteger(a) || !Number.isInteger(b)) {
+    return { items: [], error: '请输入整数号码' };
+  }
+  if (a < 1 || b < 1 || a > 9999 || b > 9999) return { items: [], error: '号码需在 1 ~ 9999 之间' };
+  if (a > b) return { items: [], error: '起始号不能大于结束号' };
+  if (b - a + 1 > MAX_ITEMS) return { items: [], error: '一次最多 ' + MAX_ITEMS + ' 个号码' };
+  const items = [];
+  for (let n = a; n <= b; n++) items.push({ id: 'n:' + n, name: String(n) });
+  return { items, error: '' };
+}
+
+/** 自定义文本：换行 / 中英文逗号 / 顿号 / 空白拆项，去空去重 */
+function parseCustom(text) {
+  const parts = String(text || '').split(/[\n\r,，、\s]+/);
+  const seen = {};
+  const items = [];
+  parts.forEach((raw) => {
+    const name = String(raw || '').trim();
+    if (!name || seen[name] || items.length >= MAX_ITEMS) return;
+    seen[name] = true;
+    items.push({ id: 'c:' + name, name });
+  });
+  return items;
+}
+
+/** 不放回抽取：从候选池里剔除已中奖 id，再做无偏抽取 */
+function pick(items, count, withoutRepeat, drawnIds) {
+  const drawn = {};
+  (drawnIds || []).forEach((id) => { drawn[id] = true; });
+  const pool = withoutRepeat
+    ? (items || []).filter(it => !drawn[it.id])
+    : (items || []).slice();
+  const n = Math.max(0, Math.min(Math.floor(Number(count) || 0), pool.length));
+  const shuffled = shuffle(pool);
+  return {
+    winners: shuffled.slice(0, n),
+    remaining: pool.length - n,
+    exhausted: withoutRepeat && pool.length - n === 0
+  };
+}
+
+/**
+ * 均衡分组：先无偏洗牌再摊派。
+ * mode='count' → 分成 N 组，余数摊到前几组；
+ * mode='size'  → 每组 N 人，若末组只剩 1 人且组数>1，回退一组重摊，避免末尾孤组。
+ */
+function balancedGroups(items, mode, value) {
+  const pool = shuffle(items || []);
+  const total = pool.length;
+  if (!total) return [];
+  let groups;
+  if (mode === 'size') {
+    let size = Math.floor(Number(value) || 1);
+    if (size < 1) size = 1;
+    if (size > total) size = total;
+    groups = Math.ceil(total / size);
+    const rem = total % size;
+    if (rem === 1 && groups > 1) groups -= 1;
+  } else {
+    groups = Math.floor(Number(value) || 1);
+    if (groups < 1) groups = 1;
+    if (groups > total) groups = total;
+  }
+  const base = Math.floor(total / groups);
+  const rem = total % groups;
+  const out = [];
+  let at = 0;
+  for (let g = 0; g < groups; g++) {
+    const size = base + (g < rem ? 1 : 0);
+    out.push(pool.slice(at, at + size));
+    at += size;
+  }
+  return out;
+}
+
+/* ---------------- storage：只存派生结果，失败要留痕（M3 禁止空 catch） ---------------- */
+function readStore(key) {
+  try {
+    const raw = wx.getStorageSync(key);
+    return raw && typeof raw === 'object' ? raw : null;
+  } catch (e) {
+    console.error('[random-tools] 读本地缓存失败', key, e && e.message ? e.message : e);
+    return null;
+  }
+}
+
+function writeStore(key, value) {
+  try {
+    wx.setStorageSync(key, value);
+  } catch (e) {
+    console.error('[random-tools] 写本地缓存失败', key, e && e.message ? e.message : e);
+  }
+}
+
+function readCustom() {
+  const v = readStore(STORE_CUSTOM);
+  return v && typeof v.text === 'string' ? v.text : '';
+}
+
+function saveCustom(text) {
+  writeStore(STORE_CUSTOM, { text: String(text || '').slice(0, 4000) });
+}
+
+/** 结果按 classId 校验：切班/切号不串上一次的奖池与进度 */
+function readLast(key, classId) {
+  const v = readStore(key);
+  if (!v || Number(v.classId || 0) !== Number(classId || 0)) return null;
+  return v;
+}
+
+function writeLast(key, classId, payload) {
+  writeStore(key, Object.assign({ classId: Number(classId) || 0 }, payload || {}));
+}
+
+function lotteryText(title, winners, stamp) {
+  const lines = ['【' + (title || '随机抽奖') + '】', '时间：' + (stamp || stampNow())];
+  winners.forEach((it, i) => lines.push((i + 1) + '. ' + (it && it.name ? it.name : '')));
+  return lines.join('\n');
+}
+
+function shuffleText(title, mode, groups, stamp) {
+  const lines = ['【' + (title || '随机排序') + '】', '时间：' + (stamp || stampNow())];
+  (groups || []).forEach((g, gi) => {
+    lines.push(mode === 'group' ? ('第' + (gi + 1) + '组：') : '顺序：');
+    (g.list || []).forEach((it, i) => {
+      lines.push((mode === 'order' ? (i + 1) + '. ' : '· ') + (it && it.name ? it.name : '')
+        + (it && it.done ? '（已完成）' : ''));
+    });
+  });
+  return lines.join('\n');
+}
+
+function copyText(text) {
+  wx.setClipboardData({
+    data: String(text || ''),
+    fail: (e) => {
+      console.error('[random-tools] 复制失败', e && e.errMsg ? e.errMsg : e);
+      wx.showToast({ title: '复制失败，请重试', icon: 'none' });
+    }
+  });
+}
+
+function vibrate() {
+  if (typeof wx.vibrateShort === 'function') wx.vibrateShort({ type: 'light' });
+}
+
+module.exports = {
+  STORE_LOTTERY,
+  STORE_SHUFFLE,
+  MAX_ITEMS,
+  pad2,
+  stampNow,
+  shuffle,
+  memberItems,
+  orderedMembers,
+  numberItems,
+  parseCustom,
+  pick,
+  balancedGroups,
+  readCustom,
+  saveCustom,
+  readLast,
+  writeLast,
+  lotteryText,
+  shuffleText,
+  copyText,
+  vibrate
+};

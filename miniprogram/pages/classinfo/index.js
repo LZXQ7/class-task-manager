@@ -27,8 +27,6 @@ Page({
     /* 首帧主题：同步注入，不等 onLoad 的异步 setData（深色模式不闪浅色） */
     tClass: theme.rootClass(),
     statusBarHeight: 20,
-    // 体验模式标记（与登录 demo 同源）：true 时倒数日区展示「体验版常驻」标识（2026-11-12）。
-    demo: false,
     /** Tab 入场动画序号：0 = 还没进过（播完整版），之后在 1 / 2 之间轮换（轻量版） */
     animSeq: 0,
     /** 入场动画就绪标记：false = 根节点挂 pa-hold（块透明），等首屏身份 + 数据就绪再统一开播 */
@@ -82,19 +80,25 @@ Page({
     nameFont: 44,
     /* 班级选择弹层的 classSheetShow / clsSheetH 已于 2026-11-14 随 bottom-sheet 删除 ——
      * 切班统一走 class-picker 下拉（组件内部管开合，页面不再持状态）。 */
-    /** 倒数日列表（2026-11-03 改云端）：**仅本人**的事件，后端按 member_id 隔离，按日期升序 */
-    countdowns: [],
-    /** 倒数日添加弹层 */
+    /* 2026-12-07 方案一：倒数日卡恢复（12-03 曾被「小工具」替换，本人拍板恢复并补编辑/分层）。
+     * 后端倒数日接口与 countdown_event 表原样保留，只在本页做展示层分组。 */
+    countdowns: [],        // 全量（含过期），仅供编辑/删除按 id 查找
+    cdActive: [],          // diff >= 0，按日期升序；near=true 表示 7 天内临近
+    cdExpired: [],         // diff < 0，按日期倒序沉底
+    cdExpiredOpen: false,  // 过期折叠：仅页内态，不落 storage，切号/重进不残留（M5）
     cdSheetShow: false,
+    cdEditId: 0,           // 0=新增，>0=编辑
     cdName: '',
-    cdDate: ''
+    cdDate: '',
+    cdDelShow: false,
+    cdDelId: 0,
+    cdDelName: ''
   },
 
   onLoad() {
     const app = getApp();
     theme.mount(this);   // 深色模式：挂 t-light / t-dark 到本页根节点
     this.setData({ statusBarHeight: (app && app.globalData && app.globalData.statusBarHeight) || 20 });
-    this.setData({ demo: !!(app && app.globalData && app.globalData.demo) });
   },
 
   onUnload() {
@@ -362,32 +366,37 @@ Page({
       });
   },
 
-  /* ---------------- 倒数日（2026-11-03 改云端）：个人自定义事件，按人隔离 ---------------- */
+  /* ---------------- 倒数日（2026-12-07 方案一）：展示层分层 + 单弹层编辑/删除 ---------------- */
   /**
-   * 读取**自己的**倒数日（后端按 member_id 隔离，拿不到别人的），并算「还剩 N 天」文案。
-   *
-   * 天数优先用后端返回的 `days`（后端按北京时间日期算，不受手机时区影响）；
-   * 后端没给（老数据 / 字段缺失）时才本地兜底算一次。
+   * 拉取自己的倒数日并按 diff 分层。分层只改展示数组，不动 countdownList 的 days
+   * 语义与 req-cache 白名单（M5）；cache:false 保证编辑/删除后立刻看到最新态（M3）。
    */
   loadCountdowns() {
     return this._fetchCountdowns().then((list) => {
-      this.setData({ countdowns: this._enrichCd(list) });
-      // 1.0.8.19~1.0.8.21 的旧数据存在本地，这里做一次性搬迁（成功即清 key，失败下次再试）
-      this._migrateLocalCd();
-      return list;
+      const enriched = this._enrichCd(list);
+      this.setData({
+        countdowns: enriched,
+        cdActive: enriched.filter((c) => c.diff >= 0),
+        cdExpired: enriched.filter((c) => c.diff < 0).reverse()
+      });
+      return enriched;
     });
   },
 
   _fetchCountdowns() {
-    return api.countdownList({}, { toast: false })
+    return api.countdownList({}, { toast: false, cache: false })
       .then((d) => ((d && d.list) || []))
       .catch((e) => {
-        // 拉不到不清空已有列表：网络抖动时把上次的内容留在界面上，比空着更不容易误解成「被删了」
+        // 拉不到不清空已有列表：网络抖动时保留上次内容，比空着更不容易误解成「被删了」
         console.error('[classinfo] 拉取倒数日失败', e && e.stack ? e.stack : e);
         return this.data.countdowns || [];
       });
   },
 
+  /**
+   * 纯展示层派生：未到期（diff>=0）置顶且 7 天内临近高亮；已过期（diff<0）沉底折叠。
+   * 天数优先用后端按北京日期算的 days，缺失时才本地兜底，避免手机时区漂移。
+   */
   _enrichCd(list) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -404,57 +413,30 @@ Page({
         if (diff > 0) dayText = diff + '天';
         else if (diff === 0) dayText = '今天';
         else dayText = '已过 ' + (-diff) + ' 天';
-        return Object.assign({}, it, { dayText, passed: diff < 0 });
+        return Object.assign({}, it, {
+          diff,
+          dayText,
+          near: diff >= 0 && diff <= 7,
+          passed: diff < 0
+        });
       });
   },
 
-  /**
-   * 一次性迁移：把旧版本存在 wx.storage 的倒数日搬到云端。
-   *
-   * 迁移成功的判据是**全部条目都上传成功** —— 只要有一条失败就保留本地 key，
-   * 下次 onShow 再试，绝不做「删了本地却没上传」这种静默丢数据的事。
-   * `_cdMigrating` 是内存锁：onShow 重复触发时不会并发跑两遍上传。
-   */
-  _migrateLocalCd() {
-    if (this._cdMigrating) return;
-    let local = [];
-    try {
-      const raw = wx.getStorageSync('countdown_events_v1');
-      if (Array.isArray(raw) && raw.length) local = raw;
-    } catch (e) {
-      return;
-    }
-    if (!local.length) return;
-    this._cdMigrating = true;
-    const tasks = local
-      .map((it) => ({
-        name: String((it && it.name) || '').trim().slice(0, 30),
-        date: String((it && it.date) || '').slice(0, 10)
-      }))
-      .filter((it) => it.name && /^\d{4}-\d{2}-\d{2}$/.test(it.date));
-    const upload = tasks.length
-      ? tasks.reduce(
-          (p, it) => p.then(() => api.countdownAdd(it, { toast: false })),
-          Promise.resolve()
-        )
-      : Promise.resolve();
-    upload
-      .then(() => {
-        wx.removeStorageSync('countdown_events_v1');
-        this._cdMigrating = false;
-        console.log('[classinfo] 倒数日本地数据已迁云端，共', tasks.length, '条');
-        if (tasks.length) this.loadCountdowns();
-      })
-      .catch((e) => {
-        this._cdMigrating = false;
-        // 保留本地 key，下次 onShow 重试；不弹 toast 打扰用户（他们并不知道有迁移这回事）
-        console.error('[classinfo] 倒数日迁移失败，保留本地待重试', e && e.stack ? e.stack : e);
-      });
-  },
-
-  /** 打开添加弹层并清空表单 */
   onCdAdd() {
-    this.setData({ cdSheetShow: true, cdName: '', cdDate: '' });
+    this.setData({ cdSheetShow: true, cdEditId: 0, cdName: '', cdDate: '' });
+  },
+
+  /** 单击即编辑：从全量列表按 id 回带原名原日期，不新增二级页 */
+  onCdTap(e) {
+    const id = Number(e.currentTarget.dataset.id) || 0;
+    if (!id) return;
+    const item = (this.data.countdowns || []).filter((c) => Number(c.id) === id)[0];
+    if (!item) return;
+    this.setData({ cdSheetShow: true, cdEditId: id, cdName: item.name || '', cdDate: item.date || '' });
+  },
+
+  onCdExpiredToggle() {
+    this.setData({ cdExpiredOpen: !this.data.cdExpiredOpen });
   },
 
   onCdNameInput(e) {
@@ -470,7 +452,7 @@ Page({
     this.setData({ cdSheetShow: false });
   },
 
-  /** 保存到云端（个人）；后端对「同人同名同日期」幂等，连点不会重复 */
+  /** 保存：编辑走独立 countdownUpdate（绝不能拆成先删后增），新增仍走幂等 countdownAdd */
   onCdSave() {
     const name = (this.data.cdName || '').trim();
     const date = this.data.cdDate;
@@ -478,40 +460,62 @@ Page({
     if (!date) { wx.showToast({ title: '请选择目标日期', icon: 'none' }); return; }
     if (this._cdSaving) return;
     this._cdSaving = true;
-    api.countdownAdd({ name, date }, { toast: false })
-      .then((r) => {
-        this._cdSaving = false;
-        this.setData({ cdSheetShow: false });
+    const editing = Number(this.data.cdEditId) || 0;
+    const payload = editing ? { id: editing, name, date } : { name, date };
+    const call = editing
+      ? api.countdownUpdate(payload, { toast: false })
+      : api.countdownAdd(payload, { toast: false });
+    call.then((r) => {
+      this._cdSaving = false;
+      this.setData({ cdSheetShow: false });
+      this.loadCountdowns();
+      wx.showToast({ title: editing ? '已修改' : (r && r.existed ? '已经有这一个了' : '已添加'), icon: 'none' });
+    }).catch((e) => {
+      this._cdSaving = false;
+      console.error('[classinfo] 保存倒数日失败', e && e.stack ? e.stack : e);
+      wx.showToast({ title: (e && e.errMsg) || '保存失败，请重试', icon: 'none' });
+    });
+  },
+
+  /** 编辑态底部删除：站内 dialog 二次确认，彻底弃用原生 wx.showModal（深色模式白板） */
+  onCdDelete() {
+    const id = Number(this.data.cdEditId) || 0;
+    const item = (this.data.countdowns || []).filter((c) => Number(c.id) === id)[0];
+    if (!id || !item) return;
+    this.setData({ cdDelShow: true, cdDelId: id, cdDelName: item.name || '' });
+  },
+
+  onCdDelCancel() {
+    this.setData({ cdDelShow: false, cdDelId: 0, cdDelName: '' });
+  },
+
+  onCdDelConfirm() {
+    const id = Number(this.data.cdDelId) || 0;
+    if (!id || this._cdDeleting) return;
+    this._cdDeleting = true;
+    api.countdownDelete({ id }, { toast: false })
+      .then(() => {
+        this._cdDeleting = false;
+        this.setData({ cdDelShow: false, cdDelId: 0, cdDelName: '', cdSheetShow: false, cdEditId: 0 });
         this.loadCountdowns();
-        wx.showToast({ title: r && r.existed ? '已经有这一个了' : '已添加', icon: 'none' });
+        wx.showToast({ title: '已删除', icon: 'none' });
       })
       .catch((e) => {
-        this._cdSaving = false;
-        console.error('[classinfo] 保存倒数日失败', e && e.stack ? e.stack : e);
-        wx.showToast({ title: '保存失败，请重试', icon: 'none' });
+        this._cdDeleting = false;
+        console.error('[classinfo] 删除倒数日失败', e && e.stack ? e.stack : e);
+        wx.showToast({ title: (e && e.errMsg) || '删除失败，请重试', icon: 'none' });
       });
   },
 
-  /** 点列表项 → 确认后删除（后端会再校验归属，删别人的直接 40003） */
-  onCdTap(e) {
-    const id = Number(e.currentTarget.dataset.id) || 0;
-    if (!id) return;
-    const item = (this.data.countdowns || []).filter((c) => String(c.id) === String(id))[0];
-    if (!item) return;
-    wx.showModal({
-      title: '删除倒数日',
-      content: '确定删除「' + item.name + '」？',
-      confirmColor: '#F53F3F',
-      success: (r) => {
-        if (!r.confirm) return;
-        api.countdownDelete({ id }, { toast: false })
-          .then(() => this.loadCountdowns())
-          .catch((err) => {
-            console.error('[classinfo] 删除倒数日失败', err && err.stack ? err.stack : err);
-            wx.showToast({ title: '删除失败，请重试', icon: 'none' });
-          });
-      }
-    });
+  /**
+   * 小工具入口：两个独立工具页都带当前查看班级，保证教职工切班后名单一致。
+   */
+  onToolTap(e) {
+    const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '';
+    const url = key === 'lottery' ? '/pages/tool-lottery/index'
+      : (key === 'shuffle' ? '/pages/tool-shuffle/index' : '');
+    if (!url) return;
+    wx.navigateTo({ url: url + '?classId=' + (Number(this.data.viewClassId) || 0), fail: () => {} });
   },
 
   /**

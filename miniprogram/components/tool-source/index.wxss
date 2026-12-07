@@ -1,0 +1,149 @@
+/* 小工具共享数据源（深浅色统一走令牌，组件内禁止 .t-dark 后代选择器） */
+.ts {
+  margin: 24rpx 32rpx 0;
+  padding: 28rpx 32rpx;
+}
+.ts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+}
+.ts-title {
+  font-size: 28rpx;
+  line-height: 40rpx;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.ts-count {
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--brand);
+}
+.ts-sub {
+  margin-top: 18rpx;
+}
+.ts-hint {
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+}
+.ts-err {
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--danger);
+}
+.ts-members {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8rpx;
+  margin-top: 16rpx;
+}
+/* 屏宽自适应：保底 4 列（窄屏/标准屏），宽屏/折叠展开按断点增列铺满，避免大块留白 */
+@media (min-width: 480px) {
+  .ts-members {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (min-width: 680px) {
+  .ts-members {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+.ts-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 76rpx;
+  padding: 0 4rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-1);
+  overflow: hidden;
+}
+.ts-chip-tail {
+  flex: 0 0 2em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--text-3);
+}
+.ts-chip-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ts-chip.off {
+  opacity: 0.38;
+}
+.ts-range {
+  display: flex;
+  align-items: flex-end;
+  margin-top: 20rpx;
+}
+.ts-field {
+  flex: 1;
+  min-width: 0;
+}
+.ts-label {
+  display: block;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+}
+.ts-input {
+  width: 100%;
+  height: 68rpx;
+  margin-top: 8rpx;
+  padding: 0 18rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 18rpx;
+  font-size: 30rpx;
+  color: var(--text-1);
+}
+.ts-range-dash {
+  width: 48rpx;
+  text-align: center;
+  font-size: 30rpx;
+  line-height: 68rpx;
+  color: var(--text-3);
+}
+.ts-textarea {
+  width: 100%;
+  min-height: 170rpx;
+  margin-top: 14rpx;
+  padding: 16rpx 18rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 18rpx;
+  font-size: 26rpx;
+  line-height: 38rpx;
+  color: var(--text-1);
+}
+.ts-ph {
+  color: var(--text-4);
+}
+.ts-tpls {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 14rpx;
+}
+.ts-tpl {
+  margin: 0 12rpx 12rpx 0;
+  padding: 8rpx 16rpx;
+  background: var(--brand-light);
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--brand);
+}

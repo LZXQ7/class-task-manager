@@ -44,8 +44,8 @@ function audit(S) {
   need('guardApprover', /isViceMonitor\(member\) \|\| hasApprovePerm\(member\)/.test(S.guard));
 
   /* ② 下发：auth.login 每次把 canApprove 写进 profile */
-  const authLine = (S.auth.match(/canApprove:\s*!!\([^\n]*\)/) || [''])[0];
-  need('authCanApprove', /guard\.hasApprovePerm\(m\)/.test(authLine));
+  const authLine = (S.auth.match(/canApprove:\s*perms\.issued\.canApprove[^\n]*/) || [''])[0];
+  need('authCanApprove', /canApprove:\s*perms\.issued\.canApprove/.test(authLine));
 
   /* ③ 队列：adjust.leavePendingList 用同一审批人守卫、只认自申请 PENDING */
   const qi = S.adjust.indexOf('  leavePendingList: {');
@@ -100,7 +100,7 @@ let pass = 0, fail = 0;
 function chk(c, n) { if (c) { pass++; console.log('  ✓ 抓到 → ' + n); } else { fail++; console.log('  ✗ 漏放 → ' + n); } }
 const M = [
   ['内核去掉单独授权位', s => ({ ...s, guard: s.guard.replace(' || hasApprovePerm(member)', '') }), 'guardApprover'],
-  ['auth 不下发 canApprove', s => ({ ...s, auth: s.auth.replace(' || guard.hasApprovePerm(m)', '') }), 'authCanApprove'],
+  ['auth 不下发 canApprove', s => ({ ...s, auth: s.auth.replace('canApprove: perms.issued.canApprove,', 'canApprove: false,') }), 'authCanApprove'],
   ['队列改回手工职位白名单', s => ({ ...s, adjust: s.adjust.replace('if (!guard.isLeaveApprover(me)) throw new BizError(40003, \'仅班长、副班长或超管可查看审批队列\');', 'if (me.position !== \'副班长\') throw new BizError(40003);') }), 'queueGuard'],
   ['队列混入班委代登记（非待审批）', s => ({ ...s, adjust: s.adjust.replace("l.status = 'PENDING' AND l.source = 'apply'", "l.status IN ('PENDING','APPROVED')") }), 'queueScope'],
   ['首页门控写死 true', s => ({ ...s, homeJs: s.homeJs.replace("const canApprove = !!(app && typeof app.canApprove === 'function' && app.canApprove());", 'const canApprove = true;') }), 'homeGate'],

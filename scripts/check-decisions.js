@@ -163,7 +163,9 @@ const M = [
   // 变异样本须选「确定不在任何真实记录触发文件里」的虚构路径：曾用真实 app.js，
   // 一旦当日记录覆盖了它，audit 正确判已覆盖 ⇒ 自证误报漏放（测试数据污染）。
   { name: '改了后台呈现文件但无记录覆盖', patch: { changedFiles: ['cloudfunctions/admin-web/public/_probe_uncovered.js'], added: {} }, judge: b => b.some(x => /covered::cloudfunctions\/admin-web\/public\/_probe_uncovered\.js/.test(x)) },
-  { name: '改了页面 js 的导航 API 但无记录覆盖', patch: { changedFiles: ['miniprogram/pages/mine/index.js'], added: { 'miniprogram/pages/mine/index.js': 'wx.navigateTo({url:...})' } }, judge: b => b.some(x => /covered::miniprogram\/pages\/mine\/index\.js/.test(x)) },
+  // 2026-12-04：mine/index.js 已被当日更新日志口径记录覆盖，真实路径会让探针假绿（M2 变异样本污染）。
+  // 换虚构路径，确保「页面 js 导航 API 无记录」这条自证在任何真实记录下都成立。
+  { name: '改了页面 js 的导航 API 但无记录覆盖', patch: { changedFiles: ['miniprogram/pages/_probe_nav/index.js'], added: { 'miniprogram/pages/_probe_nav/index.js': 'wx.navigateTo({url:...})' } }, judge: b => b.some(x => /covered::miniprogram\/pages\/_probe_nav\/index\.js/.test(x)) },
   // 第一性原理实例：新建页面（未跟踪呈现文件）无记录必须翻红——这是本次本质修复的回归测试
   { name: '新建未跟踪 wxml 页面无记录覆盖', patch: { changedFiles: ['miniprogram/pages/newfeature/index.wxml'], added: {} }, judge: b => b.some(x => /covered::miniprogram\/pages\/newfeature\/index\.wxml/.test(x)) },
   { name: '新建未跟踪 js 含导航 API 无记录覆盖（判定残留回归）', patch: { changedFiles: ['miniprogram/pages/newfeature/index.js'], added: { 'miniprogram/pages/newfeature/index.js': 'wx.navigateTo({url:...})' } }, judge: b => b.some(x => /covered::miniprogram\/pages\/newfeature\/index\.js/.test(x)) },

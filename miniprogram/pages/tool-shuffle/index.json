@@ -1,0 +1,9 @@
+{
+  "navigationStyle": "custom",
+  "usingComponents": {
+    "app-icon": "../../components/app-icon/index",
+    "nav-bar": "../../components/nav-bar/index",
+    "segmented": "../../components/segmented/index",
+    "tool-source": "../../components/tool-source/index"
+  }
+}

@@ -6,6 +6,7 @@
  */
 const api = require('../../utils/api');
 const util = require('../../utils/util');
+const dutyCopy = require('../../utils/duty-copy');
 const pageAnim = require('../../utils/page-anim');
 const mem = require('../../utils/mem');
 const swipe = require('../../utils/swipe');
@@ -263,6 +264,10 @@ Page({
     groupShow: false,
     groupMembers: [],
     groupTitle: '',
+    /** 2026-12-04：课次成员弹层「复制值日详情」的只读加载态（防连点，失败可重试） */
+    groupCopyBusy: false,
+    /** 复制权限：超管 | 全体学生班委（auth.login 下发 canLeave）；普通成员与辅导员不可见 */
+    canCopy: false,
     busy: false,
 
     /* 加值日生（v0.7.16 需求③，仅超管）：选课次 → 选人 → scheduleAddManual */
@@ -366,6 +371,7 @@ Page({
     /* 演讲换人弹层 */
     spSwapShow: false,
     spSwapTarget: null,
+    spSwapCandidates: [],      // 换人候选（只过滤展示；本人与同场次已在名单的同学不出现）
     /* 演讲点人名动作菜单（1.0.8.67→1.0.8.69 加双向对调）：取消该场 / 换人 / 双向对调；不用原生 showActionSheet 以守深色 */
     spActionShow: false,
     spActionTarget: null,
@@ -416,6 +422,8 @@ Page({
         // 需求 D：排班域入口（清空 / 一键生成 / 发布 / 调整 / 加人）改为
         // 「超管或本班生活委员」—— 判定来自后端 guard，前端不自己比 position
         canSchedule: !!(app && app.canSchedule && app.canSchedule()),
+        // 2026-12-04：复制值日详情入口在课次成员弹层，沿用 all-committee 口径（与 duty-sheet 原实现一致）
+        canCopy: !!(app && app.canLeave && app.canLeave()),
         // 课前演讲排班（2026-11-17）：学习委员 / 后台单独授予的人也能排 ——
         // 与 canSchedule 分开，值日按钮仍只认 canSchedule。
         canSpeech: !!(app && app.canSpeech && app.canSpeech()),
@@ -1134,7 +1142,19 @@ Page({
     const t = this.data.spActionTarget;
     if (!t) return;
     // 关动作菜单、开换人名册（沿用原换人弹层）
-    this.setData({ spActionShow: false, spSwapShow: true, spSwapTarget: t });
+    this.setData({ spActionShow: false, spSwapShow: true, spSwapTarget: t, spSwapCandidates: this._spSwapCandidates(t.id) });
+  },
+  /** 换人候选防呆：隐藏本人与同场次（同日同时段）已在名单里的同学。
+   *  只过滤弹层展示，不动名册/名单数据；后端预检仍是最终防线。 */
+  _spSwapCandidates(rowId) {
+    const occupied = {};
+    (this.data.speechDays || []).forEach((d) => {
+      ['am', 'pm'].forEach((slot) => {
+        const people = d[slot] || [];
+        if (people.some(p => p.id === rowId)) people.forEach(p => { occupied[p.memberId] = true; });
+      });
+    });
+    return (this.data.speechRoster || []).filter(m => !occupied[m.id]);
   },
   /* 双向对调（1.0.8.69）：列本周已排在其它场次的人，选谁就跟谁换 */
   onSpActionExchange() {
@@ -1180,14 +1200,18 @@ Page({
     });
   },
   /* ---- 演讲：单场换人（完全自由） ---- */
-  onSpSwapClose() { this.setData({ spSwapShow: false }); },
+  onSpSwapClose() { this._spSwapBusy = false; this.setData({ spSwapShow: false }); },
   onSpSwapPick(e) {
+    /* 连点防重入：一次换人只发一次请求，避免并发撞唯一键/产生多余历史行 */
+    if (this._spSwapBusy) return;
     const mid = Number(e.currentTarget.dataset.mid);
     const t = this.data.spSwapTarget;
     if (!mid || !t) return;
+    this._spSwapBusy = true;
     api.speechReassign({ id: t.id, memberId: mid }, { toast: false }).then(() => {
+      this._spSwapBusy = false;
       this.setData({ spSwapShow: false }); util.toast('已换人'); this.loadSpeech();
-    }).catch((e) => util.toast((e && e.errMsg) || '换人失败'));
+    }).catch((e) => { this._spSwapBusy = false; util.toast((e && e.errMsg) || '换人失败'); });
   },
 
   /** 真正换周（动画 out 段结束后才被回调） */
@@ -1230,9 +1254,13 @@ Page({
     const row = this._findRow(id);
     if (!row) return;
     // 从「已结束」弹层里点进来时先收起它，避免两个弹层叠着（本来就已经关着时是 no-op）
-    // 合并行（>1 人）：先弹「本课次成员」列表，再点具体某人进 duty-sheet
-    if (row.members && row.members.length > 1) {
-      this.setData({ endedSheetShow: false, groupShow: true, groupMembers: row.members, groupTitle: row.groupTitle || '' });
+    // 合并行（>1 人）：先弹「本课次成员」列表，再点具体某人进 duty-sheet。
+    // 2026-12-04 本人答复：值日课次均为多人；单人课次是选修课，由同学自行添加、
+    // 不同步、无卫生安排，不属于值日。故不为「单人值日」单开分支，1 人（异常 /
+    // 历史数据）直进 duty-sheet，成员详情弹层也不恢复复制按钮。
+    const members = row.members || [];
+    if (members.length > 1) {
+      this.setData({ endedSheetShow: false, groupShow: true, groupMembers: members, groupTitle: row.groupTitle || '', groupCopyBusy: false });
       return;
     }
     // 单行（1 人）或按人子行：直接开 duty-sheet
@@ -1252,6 +1280,33 @@ Page({
     return found;
   },
   onGroupClose() { this.setData({ groupShow: false }); },
+
+  /**
+   * 课次成员弹层「复制值日详情」（2026-12-04 入口迁移）：只给班委显示。
+   * 班级名不在 schedule.listWeek 返回值里，复用现有只读 duty.detail 取权威字段，
+   * 文案与名单拼装交给 utils/duty-copy 唯一真源，与已移除的组件实现逐字一致。
+   */
+  onGroupCopy() {
+    if (this.data.groupCopyBusy) return;
+    const members = this.data.groupMembers || [];
+    if (!members.length || !this.data.canCopy) return;
+    this.setData({ groupCopyBusy: true });
+    api.dutyDetail({ dutyId: members[0].id }, { toast: false })
+      .then((d) => {
+        dutyCopy.copyDetail({
+          duty: (d && d.duty) || members[0],
+          peers: members,
+          className: d && d.className
+        });
+        this.setData({ groupCopyBusy: false });
+      })
+      .catch((e) => {
+        // M3：接口失败不再静默吞掉——留日志 + 可见提示，同时释放防连点开关
+        console.error('[duty] 复制值日详情取详情失败', e && (e.errMsg || e.stack) ? (e.errMsg || e.stack) : e);
+        util.toast('复制失败，请重试');
+        this.setData({ groupCopyBusy: false });
+      });
+  },
 
   /* ---------------- 「已结束」（2026-10-04 需求） ----------------
    * 本周里早于今天的日子不进「按日」主列表，收进这里；今天及以后照常显示。

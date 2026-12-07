@@ -64,6 +64,11 @@
     return Array.prototype.slice.call((root || document).querySelectorAll(sel));
   };
 
+  /* 2026-12-04 请假类型中文映射：与小程序 home/index.js 的 LEAVE_TYPE、历史考勤同口径。
+     后台明细此前直接回 l.reason 英文码（PUBLIC/SICK/...），这里统一转中文。 */
+  var AT_LEAVE_TYPE = { PUBLIC: '公假', SICK: '病假', PERSONAL: '事假', OTHER: '其他' };
+  function atLeaveText(reason) { return AT_LEAVE_TYPE[reason] || '请假'; }
+
   /* 设备形态真源：index.html 在 <head> 按 UA 注入的 <html> class（2026-11-11 用户要求）。
      ⚠️ 不用 innerWidth / matchMedia —— 手机端 / 电脑端版式必须跟设备 UA 走，
      不能跟窗口大小走；admin.css 的手机版规则全部挂在 .ua-mobile 下，与此同源。 */
@@ -339,7 +344,7 @@
    *    `config`（系统配置）与 `class`（账号班级）同属「班级/系统管理」，共用一个权限。
    */
   /* 导航顺序口径（2026-11-16 用户要求）：**标题字数越少越靠上，同字数保持原相对顺序**。
-   * 即 2 字（概览/成员/请假/班费/通知）→ 3 字（倒数日/课程表）→ 4 字（值日记录/换班申请/
+   * 即 2 字（概览/成员/请假/班费/通知/考勤）→ 3 字（倒数日/课程表）→ 4 字（值日记录/换班申请/
    * 账号班级/系统配置/排班规则/使用统计/课前演讲/操作审计/后台账号）。「值日记录/换班申请」自然
    * 落在「课程表」下面。⚠️ 只调整声明顺序，key 是 localStorage 里的 state.view，不可改。
    * 改顺序须同步 lib/perms.js 的 VIEWS 数组 + index.html 注释 + check-admin-nav-order。 */
@@ -349,6 +354,7 @@
     leave:     { title: '请假',     perm: 'leave',     render: renderLeave },
     fee:       { title: '班费',     perm: 'fee',       render: renderFee },
     notice:    { title: '通知',     perm: 'notice',    render: renderNotice },
+    attendance:{ title: '考勤',     perm: 'attendance',render: renderAttendance },
     countdown: { title: '倒数日',   perm: 'countdown', render: renderCountdown },
     timetable: { title: '课程表',   perm: 'course',    render: renderTimetable },
     duty:      { title: '值日记录', perm: 'duty',      render: renderDuty },
@@ -401,7 +407,7 @@
    *   日常 8 项（2/2/2/2/3/3/4/4）→ 管理 4 项（4/4/4/4）→ 审计 2 项（4/4）
    */
   var NAV_GROUPS = [
-    { label: '日常', views: ['overview', 'member', 'leave', 'fee', 'notice', 'countdown', 'timetable', 'duty', 'swap'] },
+    { label: '日常', views: ['overview', 'member', 'leave', 'fee', 'notice', 'attendance', 'countdown', 'timetable', 'duty', 'swap'] },
     { label: '管理', views: ['class', 'config', 'rules', 'usage', 'speech'] },
     { label: '审计与账号', views: ['audit', 'accounts'] }
   ];
@@ -2143,6 +2149,202 @@
     load();
   }
 
+  /* ---------------- 课堂考勤（只读，2026-12-03 / 12-04 按成员扩展） ----------------
+   * 与小程序「历史考勤」同源：按课次 × 上课日看汇总，或按成员看区间聚合；点行看明细。
+   * 后台只读，不提供改状态/删记录入口；权限由 lib/perms.js 的 attendance 页签控制。 */
+  function renderAttendance(host) {
+    if (!state.classId) { host.innerHTML = errHtml({ errMsg: '请先在右上角选择班级' }); return; }
+    if (!state.atDateFrom) {
+      var to = new Date();
+      var from = new Date(to.getTime() - 60 * 86400000);
+      state.atDateTo = to.toISOString().slice(0, 10);
+      state.atDateFrom = from.toISOString().slice(0, 10);
+    }
+    state.atGroup = state.atGroup || 'ALL';
+    state.atSessionId = state.atSessionId || 0;
+    state.atView = state.atView || 'session'; // session = 按课次；member = 按成员
+
+    function attPeriod(p) {
+      var names = ['', '上午第一大节', '上午第二大节', '下午第一大节', '下午第二大节', '晚上第一大节'];
+      var n = Number(p) || 0;
+      return names[n] || ('第' + n + '大节');
+    }
+
+    function toolbarHtml() {
+      return '<div class="toolbar">' +
+        '<div class="toolbar-left">' +
+        '<div class="seg" role="group" aria-label="考勤视角">' +
+        '<button type="button" class="seg-btn' + (state.atView === 'session' ? ' active' : '') +
+        '" data-at-view="session">按课次</button>' +
+        '<button type="button" class="seg-btn' + (state.atView === 'member' ? ' active' : '') +
+        '" data-at-view="member">按成员</button>' +
+        '</div>' +
+        '<label class="inline-field">起始 <input type="date" id="at-from" value="' + esc(state.atDateFrom) + '"></label>' +
+        '<label class="inline-field">截止 <input type="date" id="at-to" value="' + esc(state.atDateTo) + '"></label>' +
+        '<label class="inline-field">分组 <select id="at-group">' +
+        '<option value="ALL"' + (state.atGroup === 'ALL' ? ' selected' : '') + '>全体</option>' +
+        '<option value="A"' + (state.atGroup === 'A' ? ' selected' : '') + '>A 组</option>' +
+        '<option value="B"' + (state.atGroup === 'B' ? ' selected' : '') + '>B 组</option>' +
+        '</select></label>' +
+        (state.atView === 'session'
+          ? '<label class="inline-field">课次 ID <input type="number" id="at-sid" min="0" value="' + state.atSessionId + '"></label>'
+          : '') +
+        '</div>' +
+        '<div class="toolbar-right"><button class="btn" id="at-refresh">刷新</button></div>' +
+        '</div>';
+    }
+
+    function qsOf() {
+      return 'classId=' + state.classId +
+        '&dateFrom=' + encodeURIComponent(state.atDateFrom) +
+        '&dateTo=' + encodeURIComponent(state.atDateTo) +
+        '&group=' + encodeURIComponent(state.atGroup) +
+        '&sessionId=' + state.atSessionId;
+    }
+
+    function load() {
+      if (state.atView === 'member') { loadMember(); return; }
+      api('/api/attendance?' + qsOf()).then(function (d) {
+        if (!d.ok) { host.innerHTML = errHtml(d); return; }
+        var v = d.data;
+        var rows = v.items || [];
+        var body = rows.length ? rows.map(function (r) {
+          var key = r.sessionId + '@' + r.classDate;
+          return '<tr class="clickable" data-key="' + esc(key) + '">' +
+            '<td>' + esc(r.classDate) + '</td>' +
+            '<td>' + esc(attPeriod(r.period)) + '</td>' +
+            '<td>' + esc(r.courseName || '未命名课程') + '</td>' +
+            '<td>' + esc(r.scope === 'A' ? 'A 组' : (r.scope === 'B' ? 'B 组' : '全班')) + '</td>' +
+            '<td>' + r.normal + '</td><td>' + r.late + '</td><td>' + r.absent + '</td>' +
+            '<td class="muted-note">' + r.marked + '</td></tr>';
+        }).join('') : '<tr><td colspan="8">' + emptyHtml({
+          t: '暂无考勤记录',
+          d: '小程序端点名保存后，记录会显示在这里'
+        }) + '</td></tr>';
+
+        host.innerHTML = toolbarHtml() +
+          '<div class="card">' +
+          '<div class="card-hd">课堂考勤 · 共 ' + rows.length + ' 场' +
+          '<span class="muted-note">（出勤 ' + v.stat.normal + ' · 迟到 ' + v.stat.late +
+          ' · 旷课 ' + v.stat.absent + '；后台只读）</span></div>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr>' +
+          '<th>上课日期</th><th>节次</th><th>课程</th><th>适用组</th><th>正常</th><th>迟到</th><th>旷课</th><th>已点</th>' +
+          '</tr></thead><tbody>' + body + '</tbody></table></div></div>' +
+          '<div id="at-detail" class="card" hidden></div>';
+        bind();
+      });
+    }
+
+    /** 2026-12-04 按成员：与小程序 adjust.attendanceMemberStats 同口径、纯只读 */
+    function loadMember() {
+      api('/api/attendance/member-stats?' + qsOf()).then(function (d) {
+        if (!d.ok) { host.innerHTML = errHtml(d); return; }
+        var v = d.data;
+        var rows = v.list || [];
+        var body = rows.length ? rows.map(function (r) {
+          return '<tr class="clickable" data-member="' + esc(Number(r.memberId) || 0) + '">' +
+            '<td>' + esc(r.studentNo) + '</td><td>' + esc(r.name) + '</td>' +
+            '<td>' + esc(r.groupTag || '—') + '</td>' +
+            '<td>' + (Number(r.absent) || 0) + '</td><td>' + (Number(r.late) || 0) + '</td>' +
+            '<td>' + (Number(r.lateMinutes) || 0) + '</td><td>' + (Number(r.leave) || 0) + '</td>' +
+            '<td class="muted-note">' + (Number(r.anomaly) || 0) + '</td></tr>';
+        }).join('') : '<tr><td colspan="8">' + emptyHtml({
+          t: '暂无成员记录', d: '换日期区间或分组试试'
+        }) + '</td></tr>';
+        host.innerHTML = toolbarHtml() +
+          '<div class="card">' +
+          '<div class="card-hd">按成员汇总 · 共 ' + rows.length + ' 人' +
+          '<span class="muted-note">（旷课 ' + v.stat.absent + ' 次 · 迟到 ' + v.stat.late +
+          ' 次 · 累计迟到 ' + v.stat.lateMinutes + ' 分 · 请假 ' + v.stat.leave +
+          ' 条；四列分列不混加，后台只读）</span></div>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr>' +
+          '<th>学号</th><th>姓名</th><th>分组</th><th>旷课次</th><th>迟到次</th><th>累计迟到分</th><th>请假条</th><th>异常合计</th>' +
+          '</tr></thead><tbody>' + body + '</tbody></table></div></div>' +
+          '<div id="at-member-detail" class="card" hidden></div>';
+        bind();
+      });
+    }
+
+    function loadDetail(key) {
+      var parts = String(key).split('@');
+      var qs = 'classId=' + state.classId + '&date=' + encodeURIComponent(parts[1]) +
+        '&sessionId=' + encodeURIComponent(parts[0]) + '&group=' + encodeURIComponent(state.atGroup);
+      api('/api/attendance/detail?' + qs).then(function (d) {
+        var box = $('#at-detail', host);
+        if (!box) return;
+        if (!d.ok) { box.innerHTML = errHtml(d); box.hidden = false; return; }
+        var v = d.data;
+        var rows = v.items || [];
+        // 请假原因枚举统一中文映射（与小程序 LEAVE_TYPE 同源），未知值兜底「请假」
+        var leaveReason = { PUBLIC: '公假', SICK: '病假', PERSONAL: '事假', OTHER: '其他' };
+        var body = rows.length ? rows.map(function (r) {
+          // 2026-12-04 协查缺陷④：请假 reason 英文码转中文；迟到仅 >0 才拼分钟（不出现「迟到 0 分」）
+          var tag = r.status === 'LEAVE' ? (leaveReason[r.reason] || '请假') :
+            (r.status === 'LATE'
+              ? (Number(r.lateMinutes) > 0 ? ('迟到 ' + r.lateMinutes + ' 分') : '迟到')
+              : (r.status === 'ABSENT' ? '旷课' : '正常'));
+          return '<tr><td>' + esc(r.studentNo) + '</td><td>' + esc(r.name) + '</td>' +
+            '<td>' + esc(r.groupTag || '—') + '</td><td>' + esc(tag) + '</td></tr>';
+        }).join('') : '<tr><td colspan="4">' + emptyHtml({ t: '该场没有记录' }) + '</td></tr>';
+        // 后端 detail 只回 date，不回 classDate —— 这里两者兼容，补上明细标题里的日期。
+        var day = v.date || v.classDate || '';
+        box.innerHTML = '<div class="card-hd">' + esc(day) + ' · ' + esc(attPeriod(v.period)) +
+          ' · ' + esc(v.courseName || '未命名课程') + ' · 成员明细</div>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>学号</th><th>姓名</th><th>分组</th><th>状态</th></tr></thead>' +
+          '<tbody>' + body + '</tbody></table></div>';
+        box.hidden = false;
+      });
+    }
+
+    /** 2026-12-04：成员异常课次明细（只查一个人，后台只读） */
+    function loadMemberDetail(memberId) {
+      var qs = 'classId=' + state.classId + '&memberId=' + encodeURIComponent(memberId) +
+        '&dateFrom=' + encodeURIComponent(state.atDateFrom) +
+        '&dateTo=' + encodeURIComponent(state.atDateTo);
+      api('/api/attendance/member-detail?' + qs).then(function (d) {
+        var box = $('#at-member-detail', host);
+        if (!box) return;
+        if (!d.ok) { box.innerHTML = errHtml(d); box.hidden = false; return; }
+        var v = d.data;
+        var rows = v.list || [];
+        var body = rows.length ? rows.map(function (r) {
+          var tag = r.status === 'LEAVE' ? atLeaveText(r.reason) :
+            (r.status === 'LATE'
+              ? (Number(r.lateMinutes) > 0 ? ('迟到 ' + r.lateMinutes + ' 分') : '迟到')
+              : (r.status === 'ABSENT' ? '旷课' : '正常'));
+          var day = r.date + (r.endDate && r.endDate !== r.date ? ('~' + r.endDate) : '');
+          return '<tr><td>' + esc(day) + '</td><td>' + esc(attPeriod(r.period)) + '</td>' +
+            '<td>' + esc(r.courseName || '请假') + '</td><td>' + esc(tag) + '</td></tr>';
+        }).join('') : '<tr><td colspan="4">' + emptyHtml({ t: '该时段没有异常记录' }) + '</td></tr>';
+        box.innerHTML = '<div class="card-hd">异常课次明细 · 共 ' + rows.length + ' 条' +
+          '<span class="muted-note">（旷课 / 迟到 / 请假分列；后台只读）</span></div>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr>' +
+          '<th>日期</th><th>节次</th><th>课程 / 请假</th><th>状态</th></tr></thead>' +
+          '<tbody>' + body + '</tbody></table></div>';
+        box.hidden = false;
+      });
+    }
+
+    function bind() {
+      var from = $('#at-from', host); if (from) from.onchange = function () { state.atDateFrom = from.value; load(); };
+      var to = $('#at-to', host); if (to) to.onchange = function () { state.atDateTo = to.value; load(); };
+      var g = $('#at-group', host); if (g) g.onchange = function () { state.atGroup = g.value; load(); };
+      var sid = $('#at-sid', host); if (sid) sid.onchange = function () { state.atSessionId = Number(sid.value) || 0; load(); };
+      var rf = $('#at-refresh', host); if (rf) rf.onclick = function () { load(); };
+      $$('[data-at-view]', host).forEach(function (b) {
+        b.onclick = function () {
+          state.atView = b.getAttribute('data-at-view');
+          load();
+        };
+      });
+      $$('tr.clickable', host).forEach(function (tr) {
+        if (state.atView === 'member') tr.onclick = function () { loadMemberDetail(tr.getAttribute('data-member')); };
+        else tr.onclick = function () { loadDetail(tr.getAttribute('data-key')); };
+      });
+    }
+    load();
+  }
+
   /* ---------------- 课前演讲（只读 + 后台发布/撤回，2026-11-28） ---------------- */
 
   function renderSpeech(host) {
@@ -3548,40 +3750,68 @@
     return '<span class="tag tag-off">停用</span>';
   }
 
+  /* 单独授权项（2026-12-07）：由后端唯一真源 /api/perm-capabilities 下发，
+   * 前端不再写死「哪几项可单独授予」。下面的默认值只在接口异常时兜底，
+   * 内容与真源逐项一致，由 scripts/check-perms-registry.js 看守（防漂移）。 */
+  var DEFAULT_PERM_CAPS = [
+    { key: 'speech.schedule', label: '可排课前演讲', group: '排班', field: 'speechPerm', value: null,
+      hint: '学习委员、生活委员、超管本就自带；勾上等于额外授予某人，不撤销任何职位权限。' },
+    { key: 'course.shift', label: '可临时调课', group: '课表', field: 'shiftPerm', value: null,
+      hint: '超管与班委本就能调课，无需勾选；此项用于单独授权其他成员。保存后重新进入小程序即生效。' },
+    { key: 'leave.approve', label: '可审批请假', group: '请假', field: 'approvePerm', value: null,
+      hint: '班长 / 副班长 / 超管本就自带；勾上等于额外授权某人审批本班请假，重新进入小程序即生效。' },
+    { key: 'fee.manage_class', label: '可登记班费消费', group: '班费消费登记', field: 'feePerms', value: 'class', hint: '' },
+    { key: 'fee.manage_league', label: '可登记团费消费', group: '班费消费登记', field: 'feePerms', value: 'league', hint: '' }
+  ];
+  var DEFAULT_PENDING = [
+    { key: 'duty.schedule', label: '可值日排班', note: '值日排班单授需新增授权列，当前未启用；请先确认迁移方案' }
+  ];
+  var permCapCache = null;
+  function loadPermCapabilities() {
+    if (permCapCache) return Promise.resolve(permCapCache);
+    return api('/api/perm-capabilities').then(function (r) {
+      permCapCache = (r && r.ok && r.data)
+        ? { capabilities: r.data.capabilities || [], pending: r.data.pending || [] }
+        : { capabilities: DEFAULT_PERM_CAPS, pending: DEFAULT_PENDING };
+      return permCapCache;
+    }).catch(function () {
+      permCapCache = { capabilities: DEFAULT_PERM_CAPS, pending: DEFAULT_PENDING };
+      return permCapCache;
+    });
+  }
+
   function openMemberDialog(id) {
     var isNew = !id;
     var canGrant = canPerm('members.grant');
     var dlg = document.createElement('div');
     dlg.className = 'dlg-mask';
     dlg.innerHTML = '<div class="dlg"><div class="dlg-hd">' + (isNew ? '新增成员' : '编辑成员') + '</div>' +
-      '<div class="dlg-bd">' + (isNew ? memberFormHTML(null, canGrant) : '<div class="loading">读取中…</div>') + '</div>' +
+      '<div class="dlg-bd"><div class="loading">读取中…</div></div>' +
       '<div class="dlg-ft"><button class="btn" id="dlg-cancel">取消</button>' +
       (isNew ? '<button class="btn btn-primary" id="dlg-ok">创建</button>' : '') +
       '</div></div>';
     document.body.appendChild(dlg);
     $('#dlg-cancel', dlg).onclick = function () { dlg.remove(); };
-    if (isNew) {
-      $('#dlg-ok', dlg).onclick = function () {
-        var body = readMemberForm(dlg, canGrant);
-        api('/api/members', { method: 'POST', body: body }).then(function (r) {
+    var jobs = [loadPermCapabilities()];
+    if (!isNew) jobs.push(api('/api/members/' + id));
+    Promise.all(jobs).then(function (res) {
+      var caps = res[0];
+      var m = isNew ? null : (res[1] && res[1].ok ? res[1].data : null);
+      if (!isNew && !m) { dlg.remove(); toast('读取成员失败', 'err'); return; }
+      $('.dlg-bd', dlg).innerHTML = memberFormHTML(m, canGrant, caps);
+      var submit = function () {
+        api(isNew ? '/api/members' : '/api/members/' + id,
+          { method: 'POST', body: readMemberForm(dlg, canGrant, caps) }).then(function (r) {
           if (!r.ok) { toast(r.errMsg, 'err'); return; }
-          dlg.remove(); toast('已创建', 'ok'); reload();
+          dlg.remove(); toast(isNew ? '已创建' : '已保存', 'ok'); reload();
         });
       };
-      return;
-    }
-    api('/api/members/' + id).then(function (r) {
-      if (!r.ok) { dlg.remove(); toast(r.errMsg, 'err'); return; }
-      $('.dlg-bd', dlg).innerHTML = memberFormHTML(r.data, canGrant);
-      var ok = document.createElement('button');
-      ok.className = 'btn btn-primary'; ok.textContent = '保存';
-      ok.onclick = function () {
-        api('/api/members/' + id, { method: 'POST', body: readMemberForm(dlg, canGrant) }).then(function (res) {
-          if (!res.ok) { toast(res.errMsg, 'err'); return; }
-          dlg.remove(); toast('已保存', 'ok'); reload();
-        });
-      };
-      $('.dlg-ft', dlg).appendChild(ok);
+      if (isNew) $('#dlg-ok', dlg).onclick = submit;
+      else {
+        var ok = document.createElement('button');
+        ok.className = 'btn btn-primary'; ok.textContent = '保存'; ok.onclick = submit;
+        $('.dlg-ft', dlg).appendChild(ok);
+      }
     });
   }
 
@@ -3598,48 +3828,45 @@
     }).join('');
   }
 
-  function memberFormHTML(m, canGrant) {
+  /** 单独授权区（2026-12-07）：由真源下发的 caps 动态渲染；新增能力只改后端真源。 */
+  function grantFieldsHTML(m, canGrant, caps) {
+    if (!canGrant) return '<div class="field"><span class="field-label">单独授权</span>' +
+      '<div class="hint">当前账号无「单独授权」权限，不能修改任何单独授予项。</div></div>';
+    caps = caps || { capabilities: DEFAULT_PERM_CAPS, pending: DEFAULT_PENDING };
+    var list = caps.capabilities || [];
+    var feeList = list.filter(function (c) { return c.field === 'feePerms'; });
+    var boolList = list.filter(function (c) { return c.field !== 'feePerms'; });
+    // ⚠️ 不能用 fld() 包多个 checkbox —— 外层是 <label>，点任意位置会误触第一个框。
+    var html = fld('不参与值日轮换（只影响卫生）', '<select id="f-dutyoff">' +
+      '<option value="0"' + (!m.dutyOff ? ' selected' : '') + '>否</option>' +
+      '<option value="1"' + (m.dutyOff ? ' selected' : '') + '>是（不影响课前演讲）</option></select>');
+    if (feeList.length) {
+      html += '<div class="field"><span class="field-label">单独授予权限（班费）</span>';
+      feeList.forEach(function (c) {
+        html += '<label class="chk"><input type="checkbox" id="f-fee-' + esc(c.value) + '"' +
+          (hasPerm(m.feePerms, c.value) ? ' checked' : '') + '> ' + esc(c.label) + '</label>';
+      });
+      html += '<div class="hint">在职位权限之外额外授予，不会撤销任何职位自带权限；「设置总额」仍按职位。' +
+        '登记权限同时允许补充凭证与删除记录。</div></div>';
+    }
+    boolList.forEach(function (c) {
+      html += '<div class="field"><span class="field-label">单独授予权限（' + esc(c.group || '其他') + '）</span>' +
+        '<label class="chk"><input type="checkbox" id="f-grant-' + esc(c.field) + '"' +
+        (m[c.field] ? ' checked' : '') + '> ' + esc(c.label) + '</label>' +
+        (c.hint ? '<div class="hint">' + esc(c.hint) + '</div>' : '') + '</div>';
+    });
+    // 尚未建列的能力只显示禁用说明（不给会写失败的死开关），启用需先加列并经本人拍板。
+    (caps.pending || []).forEach(function (p) {
+      html += '<div class="field"><span class="field-label">单独授予权限（' + esc(p.label) + '）</span>' +
+        '<label class="chk"><input type="checkbox" disabled> ' + esc(p.label) + '（未启用）</label>' +
+        '<div class="hint">' + esc(p.note || '') + '</div></div>';
+    });
+    return html;
+  }
+
+  function memberFormHTML(m, canGrant, caps) {
     m = m || {};
-    // 三项「单独设置」会给成员本人带来实际权限，按 members.grant 单独控制显隐
-    //   （2026-11-18 用户要求：admin 可决定其他后台账号能否设置这些）。
-    //   无权限账号：字段不渲染，后端也会忽略这三项，双闸防伪造提交。
-    var grantFields = canGrant ? (
-      fld('不参与值日轮换（只影响卫生）', '<select id="f-dutyoff">' +
-        '<option value="0"' + (!m.dutyOff ? ' selected' : '') + '>否</option>' +
-        '<option value="1"' + (m.dutyOff ? ' selected' : '') + '>是（不影响课前演讲）</option></select>') +
-      // 单独授予（2026-11-08）：只额外给，不撤销职位自带权限；设置总额不在此列。
-      // ⚠️ 不能用 fld() 包多个 checkbox —— 外层是 <label>，点任意位置会误触第一个框。
-      '<div class="field"><span class="field-label">单独授予权限（班费）</span>' +
-      '<label class="chk"><input type="checkbox" id="f-perm-class"' +
-        (hasPerm(m.feePerms, 'class') ? ' checked' : '') + '> 可登记班费消费</label>' +
-      '<label class="chk"><input type="checkbox" id="f-perm-league"' +
-        (hasPerm(m.feePerms, 'league') ? ' checked' : '') + '> 可登记团费消费</label>' +
-      '<div class="hint">在职位权限之外额外授予，不会撤销任何职位自带权限；「设置总额」仍按职位。' +
-      '登记权限同时允许补充凭证与删除记录。</div></div>' +
-      // 课前演讲排班权（2026-11-17 用户要求）：与班费同一套「只额外授予」口径。
-      // 学习委员/生活委员/超管本就自带，这里给「额外某个成员」用。
-      '<div class="field"><span class="field-label">单独授予权限（课前演讲）</span>' +
-      '<label class="chk"><input type="checkbox" id="f-perm-speech"' +
-        (m.speechPerm ? ' checked' : '') + '> 可排课前演讲</label>' +
-      '<div class="hint">学习委员、生活委员、超管本就自带该权限，无需勾选；' +
-      '勾上等于额外授予某人，不撤销任何职位权限。值日排班仍归生活委员，此项只影响课前演讲。' +
-      '</div></div>' +
-      // 临时调课权（2026-11-28）：后台勾上 → auth.login 下次下发 canShift →
-      // 小程序课表页出现「临时调课」按钮，不需要重新发版/审核。
-      '<div class="field"><span class="field-label">单独授予权限（临时调课）</span>' +
-      '<label class="chk"><input type="checkbox" id="f-perm-shift"' +
-        (m.shiftPerm ? ' checked' : '') + '> 可临时调课</label>' +
-      '<div class="hint">超管与班委本就能调课，无需勾选；此项用于单独授权其他成员。' +
-      '保存后对方重新进入小程序即生效，无需发版。</div></div>' +
-      // 请假审批权（2026-12-02）：勾上 → auth.login 下次下发 canApprove →
-      // 小程序「信息/请假」页出现审批入口，可审本班请假，无需发版/审核。
-      '<div class="field"><span class="field-label">单独授予权限（请假审批）</span>' +
-      '<label class="chk"><input type="checkbox" id="f-perm-approve"' +
-        (m.approvePerm ? ' checked' : '') + '> 可审批请假</label>' +
-      '<div class="hint">班长 / 副班长 / 超管本就自带审批权，无需勾选；此项用于单独授权其他成员审批本班请假。' +
-      '保存后对方重新进入小程序即生效，无需发版。</div></div>'
-    ) : '<div class="field"><span class="field-label">单独授权</span>' +
-      '<div class="hint">当前账号无「单独授权」权限，不能修改不排值日 / 班费消费授权 / 课前演讲授权 / 临时调课授权 / 请假审批授权。</div></div>';
+    var grantFields = grantFieldsHTML(m, canGrant, caps);
     return fld('姓名', '<input type="text" id="f-name" value="' + esc(m.name || '') + '">') +
       fld('学号', '<input type="text" id="f-no" value="' + esc(m.studentNo || '') + '"' + (m.id ? '' : '') + '>') +
       fld('分组', '<select id="f-group">' +
@@ -3658,7 +3885,7 @@
         }).join('') + '</select>') +
       grantFields;
   }
-  function readMemberForm(dlg, canGrant) {
+  function readMemberForm(dlg, canGrant, caps) {
     var body = {
       name: $('#f-name', dlg).value.trim(),
       studentNo: $('#f-no', dlg).value.trim(),
@@ -3667,29 +3894,25 @@
       position: $('#f-position', dlg).value.trim(),
       status: $('#f-status', dlg).value
     };
-    // 三项单独设置只有「单独授权」权限才提交（无权限时字段根本没渲染）。
+    // 单独授权项只有「单独授权」权限才提交（无权限时字段根本没渲染）。
     // 后端还有一道 canGrant 校验，前端这里只是不送，双闸防伪造。
     if (canGrant) {
+      caps = caps || { capabilities: DEFAULT_PERM_CAPS, pending: DEFAULT_PENDING };
+      var list = caps.capabilities || [];
       var duty = $('#f-dutyoff', dlg);
       body.dutyOff = !!(duty && duty.value === '1');
-      body.speechPerm = (function () {
-        var c = $('#f-perm-speech', dlg);
-        return !!(c && c.checked);
-      })();
-      body.shiftPerm = (function () {
-        var c = $('#f-perm-shift', dlg);
-        return !!(c && c.checked);
-      })();
-      body.approvePerm = (function () {
-        var c = $('#f-perm-approve', dlg);
-        return !!(c && c.checked);
-      })();
-      body.feePerms = (function () {
-        var out = [];
-        var a = $('#f-perm-class', dlg); if (a && a.checked) out.push('class');
-        var b = $('#f-perm-league', dlg); if (b && b.checked) out.push('league');
-        return out;
-      })();
+      list.forEach(function (c) {
+        if (c.field === 'feePerms') return;
+        var el = $('#f-grant-' + c.field, dlg);
+        if (el) body[c.field] = !!el.checked;
+      });
+      var feeList = list.filter(function (c) { return c.field === 'feePerms'; });
+      if (feeList.length) {
+        body.feePerms = feeList.filter(function (c) {
+          var el = $('#f-fee-' + c.value, dlg);
+          return !!(el && el.checked);
+        }).map(function (c) { return c.value; });
+      }
     }
     return body;
   }

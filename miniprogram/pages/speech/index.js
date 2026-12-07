@@ -16,6 +16,10 @@ const util = require('../../utils/util');
 const mem = require('../../utils/mem');
 const swipe = require('../../utils/swipe');
 const theme = require('../../utils/theme');
+const gaps = require('../../utils/schedule-gaps');
+
+/* 2026-12-07 方案二：已排同学的动作项（统一站内 bottom-sheet，替代原生 ActionSheet） */
+const ACT_ITEMS = ['换人', '双向对调', '取消演讲'];
 
 Page({
   data: {
@@ -34,6 +38,17 @@ Page({
     weekList: [],
     published: false,
 
+    /** 2026-12-07 方案二：当周缺口快筛（纯展示层，不影响保存/发布的全量口径） */
+    daysRaw: [],
+    unfilledCount: 0,
+    onlyUnfilled: false,
+    /** 已排同学统一动作表（替代原生 wx.showActionSheet） */
+    actSheetShow: false,
+    actItems: ACT_ITEMS,
+    actName: '',
+    actDate: '',
+    actSid: 0,
+    actSpeechId: 0,
     days: [],
     roster: [],
     stats: { total: 0, people: 0, sessions: 0 },
@@ -112,10 +127,27 @@ Page({
       loading: false,
       failed: false,
       published: !!(r && r.published),
-      days: this._decorateDays((r && r.days) || []),
+      daysRaw: (r && r.days) || [],
       roster: (r && r.roster) || [],
       stats: (r && r.stats) || { total: 0, people: 0, sessions: 0 }
     });
+    this._applyView();
+  },
+
+  /** 缺口快筛只作用于展示视图：daysRaw 始终是后端全量，发布/保存口径不变 */
+  _applyView() {
+    const g = gaps.deriveGaps(this.data.daysRaw, 'speech');
+    let shown = g.activeDays;
+    if (this.data.onlyUnfilled) {
+      shown = shown
+        .map(d => Object.assign({}, d, { sessions: (d.sessions || []).filter(s => s.unfilled) }))
+        .filter(d => d.sessions.length);
+    }
+    this.setData({ days: this._decorateDays(shown), unfilledCount: g.unfilledCount });
+  },
+
+  onToggleUnfilled() {
+    this.setData({ onlyUnfilled: !this.data.onlyUnfilled }, () => this._applyView());
   },
 
   _decorateDays(days) {
@@ -161,6 +193,7 @@ Page({
   onSwipeStart(e) { swipe.begin(this, e); },
   onSwipeEnd(e) {
     if (this.data.pickerShow) return;
+    if (this.data.actSheetShow || this.data.weekPickerShow) return;
     const dir = swipe.end(this, e);
     if (dir === 'prev') this._shiftWeek(-1);
     else if (dir === 'next') this._shiftWeek(1);
@@ -172,19 +205,38 @@ Page({
     this._openPicker('ADD', ds.date, Number(ds.sid), 0);
   },
 
+  /* 2026-12-07 方案二：点已排同学 → 统一站内 bottom-sheet（深色模式不白板、样式可控） */
   onMemberTap(e) {
     const ds = e.currentTarget.dataset;
     const speechId = Number(ds.sid2);
-    const that = this;
-    wx.showActionSheet({
-      itemList: ['换人', '双向对调', '取消演讲'],
-      success: (res) => {
-        if (res.tapIndex === 0) that._openPicker('REASSIGN', ds.date, Number(ds.sid), speechId);
-        else if (res.tapIndex === 1) that._openPicker('SWAP', ds.date, Number(ds.sid), speechId);
-        else if (res.tapIndex === 2) that._removeSpeech(speechId);
-      },
-      fail: () => {}
+    if (!speechId) return;
+    this.setData({
+      actSheetShow: true,
+      actName: String(ds.name || ''),
+      actDate: ds.date || '',
+      actSid: Number(ds.sid) || 0,
+      actSpeechId: speechId
     });
+  },
+
+  onActSheetClose() { this.setData({ actSheetShow: false }); },
+
+  onActReassign() {
+    const d = this.data;
+    this.setData({ actSheetShow: false });
+    this._openPicker('REASSIGN', d.actDate, d.actSid, d.actSpeechId);
+  },
+
+  onActSwap() {
+    const d = this.data;
+    this.setData({ actSheetShow: false });
+    this._openPicker('SWAP', d.actDate, d.actSid, d.actSpeechId);
+  },
+
+  onActRemove() {
+    const id = Number(this.data.actSpeechId) || 0;
+    this.setData({ actSheetShow: false });
+    if (id) this._removeSpeech(id);
   },
 
   _openPicker(mode, date, sessionId, speechId) {
@@ -239,13 +291,18 @@ Page({
     });
 
     this.pickerAll = all;
-    const acItems = all.map(r => ({
+    /* 2026-12-07 方案二：与 manual 共用同一份纯函数算软提示，本周未排前置、不置灰不阻断 */
+    const hints = gaps.loadHints(this.data.daysRaw, date);
+    const acItems = gaps.sortByLoad(all.map(r => ({
       id: r.id,
       name: r.name,
-      sub: (r.seq ? String(r.seq) + ' 号 · ' : '') + (r.groupTag || '') + ' 组' +
+      sub: gaps.hintSub(
+        (r.seq ? String(r.seq) + ' 号 · ' : '') + (r.groupTag || '') + ' 组' +
         (r.badge ? ' · ' + r.badge : ''),
+        hints[r.id]
+      ),
       disabled: r.disabled
-    }));
+    })), hints);
     this.setData({
       pickerShow: true,
       pickerMode: mode,

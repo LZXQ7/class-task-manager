@@ -1,0 +1,128 @@
+/* 随机排序：深浅色统一令牌，结果行点击后灰显划线 */
+.sh-body {
+  min-height: 100vh;
+  padding-bottom: 24rpx;
+}
+.sh-card {
+  margin: 24rpx 32rpx 0;
+  padding: 28rpx 32rpx;
+}
+.sh-sec-t {
+  margin-bottom: 14rpx;
+  font-size: 26rpx;
+  line-height: 36rpx;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.sh-sub {
+  margin-top: 20rpx;
+  font-size: 24rpx;
+  line-height: 34rpx;
+  color: var(--text-3);
+}
+.sh-value-row {
+  display: flex;
+  align-items: center;
+  margin-top: 16rpx;
+}
+.sh-value-t {
+  font-size: 26rpx;
+  color: var(--text-2);
+}
+.sh-value-input {
+  width: 140rpx;
+  height: 64rpx;
+  margin: 0 16rpx;
+  padding: 0 16rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 16rpx;
+  text-align: center;
+  font-size: 30rpx;
+  color: var(--text-1);
+}
+.sh-hint {
+  margin-top: 14rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+}
+.sh-empty {
+  padding: 72rpx 0;
+  text-align: center;
+  font-size: 26rpx;
+  color: var(--text-3);
+}
+.sh-group {
+  margin-top: 20rpx;
+}
+.sh-group-t {
+  padding: 8rpx 0;
+  font-size: 24rpx;
+  line-height: 34rpx;
+  font-weight: 600;
+  color: var(--brand);
+}
+.sh-row {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid var(--line-1);
+}
+.sh-no {
+  width: 56rpx;
+  font-size: 24rpx;
+  color: var(--text-3);
+}
+.sh-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 30rpx;
+  line-height: 42rpx;
+  color: var(--text-1);
+}
+.sh-flag {
+  font-size: 22rpx;
+  color: var(--text-3);
+}
+.sh-row.done .sh-name {
+  color: var(--text-4);
+  text-decoration: line-through;
+}
+.sh-row.done .sh-flag {
+  color: var(--success);
+}
+.sh-stamp {
+  margin-top: 16rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+}
+.sh-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 16rpx;
+  padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom));
+  background: var(--bg-page);
+  border-top: 1rpx solid var(--line-1);
+}
+.sh-btn {
+  flex: 1;
+  min-width: 0;
+  height: 80rpx;
+  line-height: 80rpx;
+  text-align: center;
+  border-radius: 24rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+.sh-btn.primary {
+  background: var(--brand);
+  color: var(--text-white);
+}
+.sh-btn.ghost {
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  color: var(--text-2);
+}

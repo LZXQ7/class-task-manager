@@ -88,7 +88,7 @@
   <!-- 管理卡（2026-12-02 换班入口闭环）：外层从 isAdmin 放宽到 canSchedule + 非辅导员普通成员，
        否则生活委员（role 可能仍是 MEMBER）看不到自己该审批的入口；辅导员无管理行时整卡不渲染。
        档位仍是 st-3，st-1~st-5 连续不变（check-tab-enter）。 -->
-  <view wx:if="{{isAdmin || canSchedule || switched || (profile && !isCounselor)}}" class="card mn-card st-item st-3">
+  <view wx:if="{{isAdmin || canSchedule || canSpeech || switched || (profile && !isCounselor)}}" class="card mn-card st-item st-3">
     <!-- 换班确认权在生活委员（2026-12-02 修 M1 同源漏改）：原先写死 isSuper，
          非超管生活委员看不到自己该拍板的申请；改为与 onShow 已下发的 canSchedule 同源。 -->
     <view data-pressable wx:if="{{canSchedule}}" class="mn-row" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="openApps">
@@ -113,9 +113,10 @@
     <!-- 「更多」（2026-10-14 需求①）：低频的管理 / 设置类入口收进这里，让「我的」页保持干净。
          原本平铺在本卡的 4 项（切换测试账号 / 班级绑定入口 / 手动排班 / AI 排班设置）
          加上从首页班费弹层迁来的「班费总额 / 团费总额」都在弹层里，权限与行为**完全不变**。
-         ⚠️ 可见性 = showMore（任一相关能力的持有者），不是 isAdmin ——
-            生活委员（canSchedule）、班长兼团支书（团费设置权）都要能看到，
-            而普通班委（无上述任一能力）不该看到一个空的弹层。
+         ⚠️ 可见性 = showMore = 弹层内实际可见行的并集（2026-12-07 修正）：
+            isSuper / canSchedule（值日+AI）/ canSpeech（演讲）/ showFeeTotalRow（总额）。
+            不能用消费登记权 hasAny 代理，否则只有登记权的人会点开空抽屉；
+            也不能漏 canSpeech，否则学习委员看不到演讲排班。
          ⚠️ 弹层内的各行再按原权限二次控制，别指望外层兜底。 -->
     <view data-pressable wx:if="{{showMore}}" class="mn-row" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onMoreOpen">
       <app-icon name="more" variant="gray" size="{{40}}" />

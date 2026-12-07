@@ -1,0 +1,217 @@
+/**
+ * 随机抽奖（2026-12-03 小工具）
+ * ------------------------------------------------------------
+ * 三合一数据源由共享组件 tool-source 提供；洗牌 / 不放回 / 复制文本全部走
+ * utils/random-tools.js 的唯一真源。展示层用「高速滚动 + 指数减速定格」，
+ * 不用大转盘（人多会糊、且要 canvas），3~100 人都看得清。
+ *
+ * ⚠️ 开抽前从组件实例同步取 items，避免 change 事件与点击同帧拿到旧数组；
+ * ⚠️ 动画 timer 在 onUnload 收口，切页后不继续 setData（M3 静默失败）。
+ */
+const theme = require('../../utils/theme');
+const rt = require('../../utils/random-tools');
+
+const COUNT_OPTS = [1, 2, 3, 5];
+const SLOW_DOWN = [90, 120, 170, 240, 330, 460];
+
+Page({
+  data: {
+    tClass: theme.rootClass(),
+    statusBarHeight: 20,
+    classId: 0,
+    sourceLabel: '',
+    sourceItems: [],
+    countOpts: COUNT_OPTS,
+    drawCount: 1,
+    countInput: '1',
+    noRepeat: true,
+    rolling: false,
+    rollName: '准备开始',
+    result: [],
+    history: [],
+    drawnIds: [],
+    remaining: 0,
+    stampText: '',
+    hasResult: false
+  },
+
+  onLoad(options) {
+    theme.mount(this);
+    const app = getApp();
+    const id = Number((options || {}).classId) || 0;
+    this.setData({
+      classId: id,
+      statusBarHeight: (app && app.globalData && app.globalData.statusBarHeight) || 20
+    });
+    const last = rt.readLast(rt.STORE_LOTTERY, id);
+    if (last) {
+      this.setData({
+        result: last.result || [],
+        history: last.history || [],
+        drawnIds: last.drawnIds || [],
+        remaining: Number(last.remaining) || 0,
+        stampText: last.stampText || '',
+        hasResult: !!(last.result && last.result.length)
+      });
+    }
+  },
+
+  onUnload() {
+    theme.unmount(this);
+    this._stopRoll();
+  },
+
+  onBack() {
+    wx.navigateBack();
+  },
+
+  onSourceChange(e) {
+    const d = e && e.detail ? e.detail : {};
+    this.setData({ sourceItems: d.items || [], sourceLabel: d.label || '' });
+    const key = String(d.mode || '') + '|' + String(d.label || '');
+    // 数据源一变，上一份奖池/中奖记录立即失效：不让 A 班的已抽名单串到 B 班（M5）
+    if (this._sourceKey && this._sourceKey !== key) {
+      this.setData({ result: [], history: [], drawnIds: [], remaining: 0, stampText: '', hasResult: false });
+    }
+    this._sourceKey = key;
+  },
+
+  /** 人数上限：与 − / ＋ 步进按钮同一口径，避免两套上限（M1） */
+  _countMax() {
+    return Math.min(20, Math.max(1, (this.data.sourceItems || []).length));
+  },
+
+  /** 编辑态字符串 → 权威整数：删空 / NaN / 超额一律收敛到 1 ~ max，并回写输入框文本 */
+  _normalizeCount(raw) {
+    const max = this._countMax();
+    let n = parseInt(String(raw == null ? '' : raw).trim(), 10);
+    if (!Number.isFinite(n) || n < 1) n = Number(this.data.drawCount) || 1;
+    n = Math.min(max, Math.max(1, n));
+    return { count: n, text: String(n) };
+  },
+
+  onCountTap(e) {
+    const n = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.n) || 0);
+    if (n > 0) this.setData({ drawCount: n, countInput: String(n) });
+  },
+
+  onStep(e) {
+    const dir = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.dir) || 0);
+    const next = Math.min(this._countMax(), Math.max(1, this.data.drawCount + dir));
+    this.setData({ drawCount: next, countInput: String(next) });
+  },
+
+  /** 输入时只保存原始文本供「删空重填」，合法值同步权威 drawCount 让快捷标签高亮跟随 */
+  onCountInput(e) {
+    const raw = (e && e.detail && e.detail.value != null) ? String(e.detail.value) : '';
+    const patch = { countInput: raw };
+    const n = Number(raw);
+    if (Number.isInteger(n) && n >= 1) patch.drawCount = Math.min(this._countMax(), n);
+    this.setData(patch);
+  },
+
+  onCountBlur(e) {
+    const raw = (e && e.detail && e.detail.value != null) ? e.detail.value : this.data.countInput;
+    const v = this._normalizeCount(raw);
+    this.setData({ drawCount: v.count, countInput: v.text });
+  },
+
+  onNoRepeatChange(e) {
+    this.setData({ noRepeat: !!(e && e.detail && e.detail.value) });
+  },
+
+  _stopRoll() {
+    if (this._rollTimer) {
+      clearInterval(this._rollTimer);
+      this._rollTimer = null;
+    }
+    (this._timers || []).forEach(t => clearTimeout(t));
+    this._timers = [];
+  },
+
+  onDraw() {
+    if (this.data.rolling) return;
+    const inst = this.selectComponent('#toolSource');
+    const items = (inst && inst.getItems()) || this.data.sourceItems || [];
+    if (!items.length) {
+      wx.showToast({ title: '请先选好参与名单', icon: 'none' });
+      return;
+    }
+    // 直接点「开始抽取」不经过 blur 也要兜住 0 / NaN / 超额（M3 静默失败防线）
+    const v = this._normalizeCount(this.data.countInput);
+    if (v.count !== this.data.drawCount || v.text !== this.data.countInput) {
+      this.setData({ drawCount: v.count, countInput: v.text });
+    }
+    const drawn = {};
+    this.data.drawnIds.forEach(id => { drawn[id] = true; });
+    const pool = this.data.noRepeat ? items.filter(it => !drawn[it.id]) : items.slice();
+    if (!pool.length) {
+      wx.showToast({ title: '奖池已抽完，请先重置', icon: 'none' });
+      return;
+    }
+    this._stopRoll();
+    this.setData({ rolling: true, rollName: pool[0].name, hasResult: false });
+    this._rollTimer = setInterval(() => {
+      const p = pool.length ? pool : items;
+      this.setData({ rollName: p[Math.floor(Math.random() * p.length)].name });
+    }, 60);
+    this._timers = [];
+    let i = 0;
+    const step = () => {
+      if (i >= SLOW_DOWN.length) {
+        this._stopRoll();
+        this._finishDraw(items);
+        return;
+      }
+      this._timers.push(setTimeout(step, SLOW_DOWN[i++]));
+    };
+    this._timers.push(setTimeout(step, 800));
+  },
+
+  _finishDraw(items) {
+    const r = rt.pick(items, this.data.drawCount, this.data.noRepeat, this.data.drawnIds);
+    if (!r.winners.length) {
+      this.setData({ rolling: false });
+      return;
+    }
+    const stamp = rt.stampNow();
+    const drawnIds = this.data.noRepeat ? this.data.drawnIds.concat(r.winners.map(w => w.id)) : this.data.drawnIds;
+    const history = r.winners.map(w => ({ id: w.id, name: w.name, stamp })).concat(this.data.history || []);
+    this.setData({
+      rolling: false,
+      result: r.winners,
+      history,
+      drawnIds,
+      remaining: r.remaining,
+      stampText: stamp,
+      hasResult: true
+    }, () => {
+      rt.vibrate();
+      rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {
+        result: this.data.result,
+        history: this.data.history,
+        drawnIds: this.data.drawnIds,
+        remaining: this.data.remaining,
+        stampText: this.data.stampText,
+        sourceLabel: this.data.sourceLabel
+      });
+    });
+  },
+
+  onResetPool() {
+    if (this.data.rolling) return;
+    this.setData({ result: [], history: [], drawnIds: [], remaining: 0, stampText: '', hasResult: false });
+    rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {
+      result: [], history: [], drawnIds: [], remaining: 0, stampText: '', sourceLabel: this.data.sourceLabel
+    });
+    wx.showToast({ title: '奖池已重置', icon: 'none' });
+  },
+
+  onCopy() {
+    if (!this.data.result.length) {
+      wx.showToast({ title: '还没有抽奖结果', icon: 'none' });
+      return;
+    }
+    rt.copyText(rt.lotteryText('随机抽奖结果', this.data.result, this.data.stampText));
+  }
+});

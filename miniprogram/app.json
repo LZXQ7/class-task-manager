@@ -5,6 +5,8 @@
     "pages/duty/index",
     "pages/mine/index",
     "pages/classinfo/index",
+    "pages/tool-lottery/index",
+    "pages/tool-shuffle/index",
     "pages/fee/index",
     "pages/bind/index",
     "pages/manual/index",
@@ -14,6 +16,7 @@
     "pages/webview/index",
     "pages/roster/index",
     "pages/attendance/index",
+    "pages/attendance-history/index",
     "pages/classes/index",
     "pages/leave/index"
   ],

@@ -282,7 +282,9 @@ assertTrue(!/mb-tag[^>]*\{\{item\.bound/.test(rosWxml),
   '绑定状态没有塞进右侧 mb-tag 标签区（避免挤窄「学号 · 值日 N 次」）');
 assertTrue(/\.mb-bind\s*\{/.test(rosWxss), '.mb-bind 样式已定义');
 assertTrue(/boundCount/.test(rosJs), 'roster/index.js 统计了已绑定人数');
-assertTrue(/if \(!kw\) patch\.boundCount/.test(rosJs), '只在未搜索时统计已绑定人数（搜索结果不能当全班）');
+// 2026-12-05：统计块改为花括号形式（同一 if 内并列算 boundCount / unboundCount），
+// 判据钉同一不变量「只在 !kw 时统计」，不因写法变化而放松。
+assertTrue(/if \(!kw\)\s*\{?\s*patch\.boundCount/.test(rosJs), '只在未搜索时统计已绑定人数（搜索结果不能当全班）');
 assertTrue(/boundCount/.test(rosWxml) && /memberStats\.total/.test(rosWxml), '弹层里显示了已绑定 / 总人数');
 assertTrue(/role: r\.role, status: r\.status, bound: !!r\.openid/.test(read('cloudfunctions/member/index.js')),
   'member.list(public=manage) 仍回传 bound 字段');

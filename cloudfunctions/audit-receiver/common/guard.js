@@ -8,6 +8,10 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 
 const { getPool } = require('./db');
 const { BizError } = require('./resp');
+/* 能力权限唯一真源（2026-12-07）：本文件继续提供**基础谓词**，
+ * 「哪个能力由哪些谓词组成」只在 perms-registry.js 声明一处（M1）。 */
+const permsRegistry = require('./perms-registry');
+const { hasFeePerm } = require('./fee-perms');
 
 const ADMIN_ROLES = ['ADMIN', 'MONITOR'];
 
@@ -415,4 +419,41 @@ async function resolveClassId(pool, ctx, payload) {
   return own;
 }
 
-module.exports = { getContext, requireBind, requireAdmin, isAdmin, isSuper, requireSuper, classIdOf, isCounselor, staffClassIds, resolveClassId, isDemoMember, demoClassIds, ADMIN_ROLES, isDutyAdmin, isMonitor, isViceMonitor, requireTimetablePublish, requireScheduleAuth, requireRosterEdit, requirePositionGrant, isGrantedPosition, POSITION_DUTY_ADMIN, POSITION_MONITOR, POSITION_VICE_MONITOR, isCommittee, requireCommittee, hasShiftPerm, canShift, requireShiftAuth, requireLeaveRegister, requireLeaveView, hasApprovePerm, isLeaveApprover, POSITION_STUDY, isStudyAdmin, hasSpeechPerm, canSpeech, requireSpeechAuth };
+/* ---------------- 能力真源接线（2026-12-07） ----------------
+ * 基础谓词保持原实现不变（门禁钉着它们），这里把它们按名字注入真源，
+ * 由真源统一推导 effective / entry / issued 三组能力位。
+ * 新功能接入：guard.hasPerm(ctx.member, '能力key') 或 guard.requirePerm(ctx, '能力key')。
+ */
+const PREDICATES = {
+  isSuper: isSuper,
+  isDutyAdmin: isDutyAdmin,
+  isMonitor: isMonitor,
+  isViceMonitor: isViceMonitor,
+  isStudyAdmin: isStudyAdmin,
+  isCommittee: isCommittee,
+  isCounselor: isCounselor,
+  speechPerm: hasSpeechPerm,
+  shiftPerm: hasShiftPerm,
+  approvePerm: hasApprovePerm,
+  'fee.class': function (m) { return hasFeePerm(m, 'class'); },
+  'fee.league': function (m) { return hasFeePerm(m, 'league'); }
+};
+
+/** 用唯一真源推导全部能力位（auth.login 一次下发，前端只读） */
+function computePerms(member) {
+  return permsRegistry.computePerms(member, PREDICATES);
+}
+
+/** 单一能力判定：新功能的后端守卫一律走这里，不再各写一份谓词组合 */
+function hasPerm(member, key) {
+  return !!computePerms(member).effective[key];
+}
+
+/** 通用能力守卫：等价 requireXxx，但按能力 key 表达，错误文案取真源中文名 */
+function requirePerm(ctx, key) {
+  const m = requireBind(ctx);
+  if (hasPerm(m, key)) return m;
+  throw new BizError(40003, '没有「' + (permsRegistry.LABELS[key] || key) + '」权限');
+}
+
+module.exports = { getContext, requireBind, requireAdmin, isAdmin, isSuper, requireSuper, classIdOf, isCounselor, staffClassIds, resolveClassId, isDemoMember, demoClassIds, ADMIN_ROLES, isDutyAdmin, isMonitor, isViceMonitor, requireTimetablePublish, requireScheduleAuth, requireRosterEdit, requirePositionGrant, isGrantedPosition, POSITION_DUTY_ADMIN, POSITION_MONITOR, POSITION_VICE_MONITOR, isCommittee, requireCommittee, hasShiftPerm, canShift, requireShiftAuth, requireLeaveRegister, requireLeaveView, hasApprovePerm, isLeaveApprover, POSITION_STUDY, isStudyAdmin, hasSpeechPerm, canSpeech, requireSpeechAuth, computePerms, hasPerm, requirePerm, CAPABILITIES: permsRegistry.CAPABILITIES, adminGrantCapabilities: permsRegistry.adminGrantCapabilities, pendingGrants: permsRegistry.pendingGrants };

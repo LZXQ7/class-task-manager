@@ -320,6 +320,9 @@ async function addMember(data, session, req) {
     delete data.feePerms;
     delete data.speechPerm;
     delete data.shiftPerm;
+    // 与 updateMember 同源：漏掉这一项，无单独授权权的后台账号可借「新增成员」
+    // 顺手写入 approve_perm（等价于给自己塞一个审批人），是真实越权口。
+    delete data.approvePerm;
   }
   const classId = Number(data.classId);
   if (!classId) throw new BizError(40001, '请选择班级');

@@ -1,0 +1,78 @@
+<!-- 随机抽奖：三合一数据源 + 无偏抽取 + 不放回 + 一键复制发群 -->
+<view class="page page-fade {{tClass}}">
+  <nav-bar title="随机抽奖" show-back="{{true}}" bind:back="onBack" />
+
+  <view class="lt-body">
+    <tool-source id="toolSource" classId="{{classId}}" bind:change="onSourceChange" />
+
+    <view class="lt-card card">
+      <view class="lt-sec-t">抽取设置</view>
+      <view class="lt-counts">
+        <view
+          wx:for="{{countOpts}}"
+          wx:key="*this"
+          data-n="{{item}}"
+          class="lt-count {{drawCount === item ? 'on' : ''}}"
+          hover-class="press-dim"
+          hover-start-time="0"
+          hover-stay-time="60"
+          bindtap="onCountTap"
+        >{{item}} 人</view>
+      </view>
+      <view class="lt-step">
+        <view class="lt-step-btn" data-dir="{{-1}}" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onStep">−</view>
+        <text class="lt-step-txt">当前 {{drawCount}} 人</text>
+        <view class="lt-step-btn" data-dir="{{1}}" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onStep">＋</view>
+      </view>
+      <view class="lt-count-input-row">
+        <text class="lt-count-input-t">自定义人数</text>
+        <input class="lt-count-input" type="number" value="{{countInput}}" bindinput="onCountInput" bindblur="onCountBlur" maxlength="3" placeholder="1" />
+        <text class="lt-count-input-u">人</text>
+      </view>
+      <view class="lt-switch-row">
+        <view class="lt-switch-l">
+          <text class="lt-switch-t">不重复抽取（不放回）</text>
+          <text class="lt-switch-h">抽过的人不再进奖池</text>
+        </view>
+        <switch checked="{{noRepeat}}" bindchange="onNoRepeatChange" color="var(--brand)" />
+      </view>
+      <view class="lt-remain">剩余候选 {{remaining}} 人 · 本轮已抽 {{history.length}} 人</view>
+    </view>
+
+    <view class="lt-stage card">
+      <view class="lt-sec-t">抽奖结果</view>
+      <view wx:if="{{rolling}}" class="lt-rolling">
+        <text class="lt-roll-name">{{rollName}}</text>
+        <text class="lt-roll-hint">滚动定格中…</text>
+      </view>
+      <view wx:elif="{{hasResult}}" class="lt-winners">
+        <view
+          wx:for="{{result}}"
+          wx:key="id"
+          class="lt-winner"
+        >
+          <text class="lt-winner-no">{{index + 1}}</text>
+          <text class="lt-winner-name">{{item.name}}</text>
+        </view>
+        <view class="lt-stamp">生成时间 {{stampText}}</view>
+      </view>
+      <view wx:else class="lt-empty">选好名单，点底部「开始抽取」</view>
+    </view>
+
+    <view wx:if="{{history.length}}" class="lt-card card">
+      <view class="lt-sec-t">本轮已中奖</view>
+      <view wx:for="{{history}}" wx:key="id" class="lt-hist-row">
+        <text class="lt-hist-name">{{item.name}}</text>
+        <text class="lt-hist-time">{{item.stamp}}</text>
+      </view>
+    </view>
+
+    <view style="height:180rpx"></view>
+  </view>
+
+  <view class="lt-bar">
+    <view class="lt-btn ghost" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" bindtap="onResetPool">重置奖池</view>
+    <view class="lt-btn primary" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" bindtap="onDraw">{{rolling ? '抽取中…' : '开始抽取'}}</view>
+    <view class="lt-btn ghost" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" bindtap="onCopy">复制结果</view>
+  </view>
+</view>

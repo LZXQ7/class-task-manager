@@ -52,9 +52,11 @@ console.log('── ① 三域能力位（auth.login 下发，前端不再自算
  */
 function judgeCap(src) {
   const out = [];
-  if (!/canSchedule:\s*!!\(guard\.isSuper\(m\) \|\| guard\.isDutyAdmin\(m\)\)/.test(src)) out.push('cap-schedule');
-  if (!/canRosterEdit:\s*!!\(guard\.isSuper\(m\) \|\| guard\.isCounselor\(m\) \|\| guard\.isMonitor\(m\)\)/.test(src)) out.push('cap-roster');
-  if (!/canGrantPosition:\s*!!guard\.isSuper\(m\)/.test(src)) out.push('cap-grant');
+  /* 2026-12-07：判定式只在 common/perms-registry.js 一处，auth.login 只做下发委派。
+   * 门禁改钉「委派到真源」+ 真源矩阵回放（见 check-perms-registry.js），不再逐字钉表达式。 */
+  if (!/canSchedule:\s*perms\.issued\.canSchedule/.test(src)) out.push('cap-schedule');
+  if (!/canRosterEdit:\s*perms\.issued\.canRosterEdit/.test(src)) out.push('cap-roster');
+  if (!/canGrantPosition:\s*perms\.issued\.canGrantPosition/.test(src)) out.push('cap-grant');
   return out;
 }
 const capFails = judgeCap(AUTH);
@@ -234,12 +236,12 @@ const mut = (src, from, to) => {
   return i < 0 ? null : src.slice(0, i) + to + src.slice(i + from.length);
 };
 const CASES = [
-  ['cap-schedule', 'canSchedule 去掉生活委员（下放被撤销）',
-    judgeCap, mut(AUTH, 'canSchedule: !!(guard.isSuper(m) || guard.isDutyAdmin(m)),', 'canSchedule: !!guard.isSuper(m),')],
-  ['cap-roster', 'canRosterEdit 去掉班长',
-    judgeCap, mut(AUTH, 'canRosterEdit: !!(guard.isSuper(m) || guard.isCounselor(m) || guard.isMonitor(m)),', 'canRosterEdit: !!guard.isSuper(m),')],
-  ['cap-grant', '职位授予权放宽给辅导员',
-    judgeCap, mut(AUTH, 'canGrantPosition: !!guard.isSuper(m),', 'canGrantPosition: !!(guard.isSuper(m) || guard.isCounselor(m)),')],
+  ['cap-schedule', 'canSchedule 不再由真源下发（下放被撤销）',
+    judgeCap, mut(AUTH, 'canSchedule: perms.issued.canSchedule,', 'canSchedule: false,')],
+  ['cap-roster', 'canRosterEdit 不再由真源下发',
+    judgeCap, mut(AUTH, 'canRosterEdit: perms.issued.canRosterEdit,', 'canRosterEdit: false,')],
+  ['cap-grant', 'canGrantPosition 不再由真源下发',
+    judgeCap, mut(AUTH, 'canGrantPosition: perms.issued.canGrantPosition,', 'canGrantPosition: true,')],
   ['dispatch', '派发器不再校验 scheduleAuth（声明了也不拦）',
     judgeDispatch, mut(SCH, 'if (route.auth && route.auth.scheduleAuth) guard.requireScheduleAuth(ctx);', 'if (route.auth && route.auth.scheduleAuth) void 0;')],
   ['scope-guard', '删掉 applyImport 的跨班兜底',

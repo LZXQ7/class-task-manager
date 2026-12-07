@@ -19,6 +19,8 @@ const F = {
   api: 'miniprogram/utils/api.js',
   manual: 'miniprogram/pages/manual/index.js',
   speech: 'miniprogram/pages/speech/index.js',
+  manualWxml: 'miniprogram/pages/manual/index.wxml',
+  speechWxml: 'miniprogram/pages/speech/index.wxml',
   duty: 'miniprogram/pages/duty/index.js',
   dutyWxml: 'miniprogram/pages/duty/index.wxml',
   demo: 'cloudfunctions/common/review-demo.js'
@@ -78,8 +80,14 @@ console.log('\n── ⑥ 演示班只读白名单');
 check(/'dutySwap'/.test(S.demo) && /'speechSwap'/.test(S.demo), '两个新写 action 进 DEMO_WRITE_ACTIONS');
 
 console.log('\n── ⑥b 三处菜单对调项 + 取消文案（只取消本场、不影响一键排班）');
-check(/itemList:\s*\['换人',\s*'双向对调',\s*'移除值日'\]/.test(S.manual), '值日排班页菜单含「双向对调」');
-check(/itemList:\s*\['换人',\s*'双向对调',\s*'取消演讲'\]/.test(S.speech), '演讲排班页菜单含「双向对调」');
+// 2026-12-07 方案二：原生 wx.showActionSheet 改为统一站内 bottom-sheet，
+// 判据改钉「三项动作常量仍在 + 三个 handler + wxml 绑定」（不削弱，且新增两页同构检查）。
+check(/const ACT_ITEMS\s*=\s*\['换人',\s*'双向对调',\s*'移除值日'\]/.test(S.manual)
+  && /onActSwap/.test(S.manual) && /bindtap="onActSwap"/.test(S.manualWxml)
+  && !/wx\.showActionSheet/.test(stripComments(S.manual)), '值日排班页统一动作表含「双向对调」且已弃用原生 ActionSheet');
+check(/const ACT_ITEMS\s*=\s*\['换人',\s*'双向对调',\s*'取消演讲'\]/.test(S.speech)
+  && /onActSwap/.test(S.speech) && /bindtap="onActSwap"/.test(S.speechWxml)
+  && !/wx\.showActionSheet/.test(stripComments(S.speech)), '演讲排班页统一动作表含「双向对调」且已弃用原生 ActionSheet');
 check(/onSpActionExchange/.test(S.duty) && /onSpActionExchange/.test(S.dutyWxml), '课前演讲页动作菜单含「双向对调」handler + 渲染项');
 check(/不影响其它场次和后续一键排班/.test(S.duty) && /不影响其它场次和后续一键排班/.test(S.speech),
   '两处取消确认文案说明「只取消本场、不影响后续一键排班」');
@@ -96,7 +104,8 @@ function evalMut(overrides) {
     dAuth: /auth:\s*\{\s*scheduleAuth:\s*true\s*\}/.test(d),
     apiBoth: /speechSwap:\s*C\('schedule',\s*'speechSwap'\)/.test(x.api),
     dutyUses: /api\.speechSwap\(/.test(x.duty),
-    manualMenuSwap: /itemList:\s*\['换人',\s*'双向对调',\s*'移除值日'\]/.test(x.manual),
+    manualMenuSwap: /const ACT_ITEMS\s*=\s*\['换人',\s*'双向对调',\s*'移除值日'\]/.test(x.manual)
+      && /bindtap="onActSwap"/.test(x.manualWxml),
     cancelText: /不影响其它场次和后续一键排班/.test(x.duty) && /不影响其它场次和后续一键排班/.test(x.speech)
   };
 }
@@ -125,8 +134,8 @@ const MUT = [
     apply: (api) => api.replace(/speechSwap:\s*C\('schedule',\s*'speechSwap'\),?\n?/, ''), file: 'api' },
   { name: '课前演讲页去掉对调调用', probe: 'dutyUses',
     apply: (duty) => duty.replace(/api\.speechSwap\([^)]*\)/g, ''), file: 'duty' },
-  { name: '值日页菜单去掉「双向对调」项', probe: 'manualMenuSwap', file: 'manual',
-    apply: (manual) => manual.replace("itemList: ['换人', '双向对调', '移除值日']", "itemList: ['换人', '移除值日']") },
+  { name: '值日页统一动作表去掉「双向对调」项', probe: 'manualMenuSwap', file: 'manual',
+    apply: (manual) => manual.replace("const ACT_ITEMS = ['换人', '双向对调', '移除值日'];", "const ACT_ITEMS = ['换人', '移除值日'];") },
   { name: '取消文案改回旧的（不说清只取消本场）', probe: 'cancelText', file: 'duty',
     apply: (duty) => duty.replace('只取消这一场（如临时请假），不影响其它场次和后续一键排班。', '取消后该同学不再参与这场课前演讲') }
 ];

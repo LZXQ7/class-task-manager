@@ -3108,13 +3108,33 @@ const routes = {
           [memberId, classId]
         );
         if (!m.length) throw new BizError(41006, '所选同学不可排演讲');
-        /* 原行标记换出（唯一键冲突：先把原行状态改掉，再插 MANUAL 行） */
-        await conn.query("UPDATE speech SET status = 'SWAPPED_OUT' WHERE id = ?", [id]);
-        await conn.query(
-          `INSERT INTO speech (class_id, week, class_date, slot, member_id, scope, source, status)
-           VALUES (?, ?, ?, ?, ?, ?, 'MANUAL', 'PENDING')`,
-          [classId, o.week, o.class_date, o.slot, memberId, o.scope]
+        /* 🔴 uq_speech(class_id,week,class_date,slot,member_id) 不含 status：
+           选本人 / 同场次已在名单的人 / 历史上被换出过的人，INSERT 都会撞唯一键报 500（M3）。
+           先读目标同学本场次的全部行（含历史换出行），无意义操作转友好文案。 */
+        if (memberId === o.member_id) throw new BizError(41007, '该同学已经是本场演讲人，无需换人');
+        const [targetRows] = await conn.query(
+          "SELECT id, status FROM speech WHERE class_id = ? AND week = ? AND class_date = ? AND slot = ? AND member_id = ?",
+          [classId, o.week, o.class_date, o.slot, memberId]
         );
+        const reused = targetRows[0];
+        if (reused && reused.status !== 'SWAPPED_OUT') {
+          throw new BizError(41007, '该同学已在这场演讲名单里');
+        }
+        /* 原行标记换出；目标如有历史 SWAPPED_OUT 行则就地复活为 MANUAL。
+           不删数据、不动游标与发布态，也不破坏已发布名单的出场序（id 不变）。 */
+        await conn.query("UPDATE speech SET status = 'SWAPPED_OUT' WHERE id = ?", [id]);
+        if (reused) {
+          await conn.query(
+            "UPDATE speech SET status = 'PENDING', source = 'MANUAL', scope = ? WHERE id = ? AND class_id = ?",
+            [o.scope, reused.id, classId]
+          );
+        } else {
+          await conn.query(
+            `INSERT INTO speech (class_id, week, class_date, slot, member_id, scope, source, status)
+             VALUES (?, ?, ?, ?, ?, ?, 'MANUAL', 'PENDING')`,
+            [classId, o.week, o.class_date, o.slot, memberId, o.scope]
+          );
+        }
         await conn.commit();
         console.log(JSON.stringify({ fn: 'schedule', action: 'speechReassign', member: ctx.member.id, classId, from: o.member_id, to: memberId }));
         return {};
@@ -3219,11 +3239,24 @@ const routes = {
         [classId, wk, sl.class_date, slot, memberId]
       );
       if (dup.length) throw new BizError(41007, '该同学已在这场演讲名单里');
-      await pool.query(
-        `INSERT INTO speech (class_id, week, class_date, slot, member_id, scope, source, status)
-         VALUES (?, ?, ?, ?, ?, ?, 'MANUAL', 'PENDING')`,
-        [classId, wk, sl.class_date, slot, memberId, scope]
+      /* 🔴 与 speechReassign 同源：历史 SWAPPED_OUT 行仍占 uq_speech（唯一键不含 status），
+         直接 INSERT 会撞键报 500。认领旧行就地复活，不删数据、不动游标。 */
+      const [oldRows] = await pool.query(
+        "SELECT id FROM speech WHERE class_id = ? AND week = ? AND class_date = ? AND slot = ? AND member_id = ? AND status = 'SWAPPED_OUT'",
+        [classId, wk, sl.class_date, slot, memberId]
       );
+      if (oldRows.length) {
+        await pool.query(
+          "UPDATE speech SET status = 'PENDING', source = 'MANUAL', scope = ? WHERE id = ? AND class_id = ?",
+          [scope, oldRows[0].id, classId]
+        );
+      } else {
+        await pool.query(
+          `INSERT INTO speech (class_id, week, class_date, slot, member_id, scope, source, status)
+           VALUES (?, ?, ?, ?, ?, ?, 'MANUAL', 'PENDING')`,
+          [classId, wk, sl.class_date, slot, memberId, scope]
+        );
+      }
       console.log(JSON.stringify({ fn: 'schedule', action: 'speechAdd', member: ctx.member.id, classId, week: wk, sessionId, to: memberId, slot, scope }));
       return {};
     }

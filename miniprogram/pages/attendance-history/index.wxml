@@ -1,0 +1,172 @@
+<!-- 历史考勤（只读）：筛选 → 场次汇总 → 点开看成员明细。
+     ⚠️ 本页无 bottom-sheet，不需要 page-meta 滚动锁；nav-bar 不接 sheet-open。 -->
+<nav-bar title="{{navTitle}}" show-back="{{true}}" bind:back="onBack" />
+
+<view class="page page-fade {{tClass}}">
+  <view class="hs-body">
+
+    <!-- 2026-12-04 方案二：场次 / 人物双视角 + 本周 / 本月 / 本学期快捷时段胶囊 -->
+    <view class="hs-filter card">
+      <view class="hs-filter-row hs-mode-row">
+        <view class="hs-seg">
+          <segmented items="{{viewModes}}" value="{{viewMode}}" width="{{260}}" bind:change="onViewModeChange" />
+        </view>
+      </view>
+      <view class="hs-quick">
+        <text
+          wx:for="{{quickRanges}}"
+          wx:key="k"
+          data-k="{{item.k}}"
+          class="hs-quick-p {{quickRange === item.k ? 'on' : ''}}"
+          catchtap="onQuickRange"
+          hover-class="press-shrink"
+          hover-start-time="0"
+          hover-stay-time="60"
+        >{{item.t}}</text>
+      </view>
+      <view class="hs-filter-row">
+        <text class="hs-sec-t">分组</text>
+        <view class="hs-seg">
+          <segmented items="{{filters}}" value="{{groupFilter}}" width="{{300}}" bind:change="onGroupFilterChange" />
+        </view>
+      </view>
+      <view class="hs-filter-row">
+        <text class="hs-sec-t">起始</text>
+        <picker mode="date" value="{{dateFrom}}" bindchange="onDateFromChange">
+          <view class="hs-date" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60">{{dateFrom}}</view>
+        </picker>
+      </view>
+      <view class="hs-filter-row">
+        <text class="hs-sec-t">截止</text>
+        <picker mode="date" value="{{dateTo}}" bindchange="onDateToChange">
+          <view class="hs-date" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60">{{dateTo}}</view>
+        </picker>
+      </view>
+      <view class="hs-filter-row">
+        <text class="hs-sec-t">课次</text>
+        <picker value="{{sessionIdx}}" range="{{sessionOpts}}" bindchange="onSessionChange">
+          <view class="hs-date" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60">{{sessionOpts[sessionIdx]}}</view>
+        </picker>
+      </view>
+    </view>
+
+    <!-- ============ 按课次视角（原有只读汇总 + 行内异常明细） ============ -->
+    <block wx:if="{{viewMode === 'session'}}">
+    <!-- 区间汇总：与列表同源（后端 stat 一次算好） -->
+    <view class="hs-stat card">
+      <view class="hs-stat-i"><text class="hs-stat-n ok">{{stat.normal}}</text><text class="hs-stat-l">出勤</text></view>
+      <view class="hs-stat-i"><text class="hs-stat-n lv">{{stat.leave}}</text><text class="hs-stat-l">请假</text></view>
+      <view class="hs-stat-i"><text class="hs-stat-n lt">{{stat.late}}</text><text class="hs-stat-l">迟到</text></view>
+      <view class="hs-stat-i"><text class="hs-stat-n ab">{{stat.absent}}</text><text class="hs-stat-l">旷课</text></view>
+    </view>
+
+    <skeleton wx:if="{{loading}}" type="list" rows="{{5}}" />
+
+    <view wx:if="{{!loading && list.length}}" class="hs-list">
+      <view
+        wx:for="{{list}}"
+        wx:key="key"
+        data-key="{{item.key}}"
+        class="hs-row card"
+        hover-class="press-shrink"
+        hover-start-time="0"
+        hover-stay-time="60"
+        bindtap="onRowTap"
+      >
+        <view class="hs-row-head">
+          <text class="hs-row-date">{{item.dateText}}</text>
+          <text class="hs-row-scope">{{item.scopeText}}</text>
+        </view>
+        <view class="hs-row-title">{{item.periodText}} · {{item.courseName || '未命名课程'}}</view>
+        <view class="hs-row-nums">
+          <text class="hs-num ok">出勤 {{item.normal}}</text>
+          <text class="hs-num lv">请假 {{item.leave}}</text>
+          <text class="hs-num lt">迟到 {{item.late}}</text>
+          <text class="hs-num ab">旷课 {{item.absent}}</text>
+        </view>
+
+        <!-- 行内明细：点卡片展开，再点收起；只展示异常与请假（正常不逐行铺开） -->
+        <view wx:if="{{expandedKey === item.key}}" class="hs-detail">
+          <view class="hs-detail-t">{{detailTitle}}</view>
+          <skeleton wx:if="{{detailLoading}}" type="list" rows="{{3}}" />
+          <block wx:if="{{!detailLoading && detailList.length}}">
+            <view wx:for="{{detailList}}" wx:for-item="d" wx:key="memberId" class="hs-detail-row">
+              <text class="hs-d-no">{{d.noText}}</text>
+              <text class="hs-d-name">{{d.name}}</text>
+              <text class="{{d.statusClass}}">{{d.statusText}}</text>
+              <text wx:if="{{d.reasonText}}" class="hs-d-extra">{{d.reasonText}}</text>
+              <text wx:if="{{d.extraText}}" class="hs-d-extra">{{d.extraText}}</text>
+            </view>
+          </block>
+          <view wx:if="{{!detailLoading && !detailList.length}}" class="hs-d-empty">本节课全勤，无请假、迟到、旷课</view>
+        </view>
+      </view>
+    </view>
+
+    <empty-state
+      wx:if="{{!loading && !list.length}}"
+      icon="empty-box"
+      title="暂无历史考勤"
+      desc="换日期区间或课次试试"
+      padding="{{40}}"
+    />
+    </block>
+
+    <!-- ============ 按成员视角（2026-12-04）：异常降序 + 行内异常课次 ============ -->
+    <block wx:if="{{viewMode === 'member'}}">
+      <view class="hs-stat card">
+        <view class="hs-stat-i"><text class="hs-stat-n ab">{{memberStat.absent}}</text><text class="hs-stat-l">旷课次</text></view>
+        <view class="hs-stat-i"><text class="hs-stat-n lt">{{memberStat.late}}</text><text class="hs-stat-l">迟到次</text></view>
+        <view class="hs-stat-i"><text class="hs-stat-n lt">{{memberStat.lateMinutes}}</text><text class="hs-stat-l">累计迟到分</text></view>
+        <view class="hs-stat-i"><text class="hs-stat-n lv">{{memberStat.leave}}</text><text class="hs-stat-l">请假条</text></view>
+      </view>
+      <skeleton wx:if="{{loading}}" type="list" rows="{{5}}" />
+      <view wx:if="{{!loading && memberList.length}}" class="hs-list">
+        <view
+          wx:for="{{memberList}}"
+          wx:key="memberId"
+          data-id="{{item.memberId}}"
+          class="hs-row card"
+          hover-class="press-shrink"
+          hover-start-time="0"
+          hover-stay-time="60"
+          bindtap="onMemberRowTap"
+        >
+          <view class="hs-row-head">
+            <text class="hs-row-date">{{item.noText}} {{item.name}}</text>
+            <text class="hs-row-scope">{{item.groupText}}</text>
+          </view>
+          <view class="hs-row-nums">
+            <text class="hs-num ab">旷 {{item.absent}}</text>
+            <text class="hs-num lt">迟 {{item.late}}</text>
+            <text class="hs-num lt">累计 {{item.lateMinutes}} 分</text>
+            <text class="hs-num lv">假 {{item.leave}}</text>
+          </view>
+          <view wx:if="{{expandedMemberId === item.memberId}}" class="hs-detail">
+            <view class="hs-detail-t">{{memberDetailTitle}} · 异常课次</view>
+            <skeleton wx:if="{{memberDetailLoading}}" type="list" rows="{{3}}" />
+            <block wx:if="{{!memberDetailLoading && memberDetailList.length}}">
+              <view wx:for="{{memberDetailList}}" wx:for-item="d" wx:key="key" class="hs-detail-row">
+                <text class="hs-d-date">{{d.dateText}}</text>
+                <text wx:if="{{d.periodText}}" class="hs-d-period">{{d.periodText}}</text>
+                <text class="hs-d-name">{{d.courseName || '请假'}}</text>
+                <text class="hs-d-tag {{d.statusKey}}">{{d.statusText}}</text>
+                <text wx:if="{{d.reasonText}}" class="hs-d-extra">{{d.reasonText}}</text>
+                <text wx:if="{{d.extraText}}" class="hs-d-extra">{{d.extraText}}</text>
+              </view>
+            </block>
+            <view wx:if="{{!memberDetailLoading && !memberDetailList.length}}" class="hs-d-empty">该时段没有异常记录</view>
+          </view>
+        </view>
+      </view>
+      <empty-state
+        wx:if="{{!loading && !memberList.length}}"
+        icon="empty-box"
+        title="暂无成员记录"
+        desc="换日期区间或分组试试"
+        padding="{{40}}"
+      />
+    </block>
+    <view style="height:60rpx"></view>
+  </view>
+</view>

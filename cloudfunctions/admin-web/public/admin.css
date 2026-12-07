@@ -2178,3 +2178,12 @@ button, input, select, textarea { font-family: inherit; font-size: 14px; color: 
 .pick-name { display: block; font-weight: 600; font-size: 14px; }
 .pick-meta { display: block; margin-top: 3px; font-size: 12px; color: var(--text-3); }
 
+/* ---- 课堂考勤（只读）：筛选字段 + 可点汇总行（2026-12-03） ---- */
+.inline-field {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 13px; color: var(--text-2);
+}
+.inline-field input, .inline-field select { font-size: 13px; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover { background: var(--hover); }
+

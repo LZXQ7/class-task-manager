@@ -62,9 +62,9 @@ Page({
     /* 演讲排班入口（1.0.8.67）：与 canSchedule 同源的独立能力位 —— 学习委员只排演讲，
        值日仍归生活委员。真拦截在云函数 guard.requireSpeechAuth。 */
     canSpeech: false,
-    /* -------- 更多 / 班费总额（2026-10-14） --------
-       showMore：只要有任一相关能力就给「更多」入口；弹层内部每行再按自己权限二次判定。
-       ⚠️ 这里**不**写职位字面量，一律走 util.feeRights（与首页、后端 fee 云函数同一份口径）。 */
+    /* -------- 更多 / 班费总额（2026-10-14，2026-12-07 修口径） --------
+       showMore = 弹层内实际可见行的并集（值日排班 / 演讲排班 / 总额设置 / 超管入口），
+       不再用消费登记权代理，杜绝「点开是空抽屉」；弹层内部每行仍按自己权限二次判定。 */
     showMore: false,
     moreShow: false,
     /* -------- 站内账号切换 / 二次确认（2026-11-15） --------
@@ -599,13 +599,20 @@ Page({
       position: p ? p.position : '',
       feeRights: p ? p.feeRights : null
     });
-    // canSchedule 也并进来兜底（理论上已被 hasAny 覆盖，但能力位与职位口径将来若各自演进，
-    // 「有权限却看不到入口」比「多显示一行」难查得多）
+    /* 2026-12-07：showMore 必须 = 弹层内**实际可见行**的并集，不能用消费登记权 hasAny 代理 ——
+       只被单独授予登记权的人会点开一个几乎空的抽屉；漏掉 canSpeech 则学习委员看不到演讲排班。
+       弹层各行条件见 mine/index.wxml：isSuper(切换/绑定) / canSchedule(值日+AI) /
+       canSpeech(演讲) / showFeeTotalRow(总额)，这里逐项对齐（M1）。 */
+    const isSuper = !!(app && app.isSuper && app.isSuper());
+    const showFeeTotalRow = r.canSetTotalClass || r.canSetTotalLeague;
     return {
       feeCanSetTotalClass: r.canSetTotalClass,
       feeCanSetTotalLeague: r.canSetTotalLeague,
-      showMore: r.hasAny || !!(app && app.canSchedule && app.canSchedule()),
-      showFeeTotalRow: r.canSetTotalClass || r.canSetTotalLeague
+      showMore: isSuper
+        || !!(app && app.can && app.can('duty.schedule'))
+        || !!(app && app.can && app.can('speech.schedule'))
+        || showFeeTotalRow,
+      showFeeTotalRow: showFeeTotalRow
     };
   },
   onMoreOpen() {

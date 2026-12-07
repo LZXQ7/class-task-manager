@@ -31,7 +31,8 @@
         <view class="rb-cell">
           <text class="rb-num">{{memberStats ? memberStats.groupB : '—'}}</text><text class="rb-lab">B 组</text>
         </view>
-        <view wx:if="{{isSuper || isCounselor}}" class="rb-cell">
+        <!-- 2026-12-05：已绑定统计格可点直切「未绑定」筛查（仅超管 / 辅导员可见） -->
+        <view wx:if="{{isSuper || isCounselor}}" class="rb-cell" data-pressable data-scope="UNBOUND" bindtap="onFilterScope" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
           <text class="rb-num {{memberStats && boundCount < memberStats.total ? 'warn' : ''}}">{{boundCount != null ? boundCount : '—'}}</text><text class="rb-lab">已绑定</text>
         </view>
       </view>
@@ -96,15 +97,21 @@
     <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{canLeave}}" class="mb-act mb-act-leave" bindtap="onLeaveOpen">请假<text wx:if="{{leaveStat && leaveStat.leave > 0}}" class="mb-leave-dot">{{leaveStat.leave}}</text></view>
   </view>
 
-  <!-- 筛选：全班 / 仅班委 / A 组 / B 组（纯展示层过滤，不影响搜索与详情）
-       2026-10-24：新增 A/B 分组查看。四个作用域**互斥**（四选一），
-       统一走 onFilterScope 读 data-scope —— 沿用同一组 .mb-chip / .chip-motion 样式。 -->
-  <view class="mb-filters">
+  <!-- 筛选：全班 / 仅班委 / A 组 / B 组 / 未绑定（纯展示层过滤，不影响搜索与详情）
+       2026-10-24：新增 A/B 分组查看。五个作用域**互斥**（五选一），
+       统一走 onFilterScope 读 data-scope —— 沿用同一组 .mb-chip / .chip-motion 样式。
+       2026-12-05：容器改单行横向滚动（scroll-x + 隐藏滚动条），彻底消除第 5 个
+       「未绑定」胶囊被挤到第二行孤零落单；scroll-into-view 只在直切 UNBOUND 时把
+       最右侧胶囊滚入视野，普通成员/班委（4 胶囊）同样单行左对齐、无滚动条。 -->
+  <scroll-view class="mb-filters" scroll-x enhanced show-scrollbar="{{false}}" scroll-into-view="{{filterIntoView}}">
     <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="mb-chip chip-motion {{groupFilter === 'ALL' ? 'on' : ''}}" data-scope="ALL" bindtap="onFilterScope">全班 {{members.length}}</view>
     <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="mb-chip chip-motion {{groupFilter === 'COMMITTEE' ? 'on' : ''}}" data-scope="COMMITTEE" bindtap="onFilterScope">仅班委 {{committeeCount}}</view>
     <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="mb-chip chip-motion {{groupFilter === 'A' ? 'on' : ''}}" data-scope="A" bindtap="onFilterScope">A 组 {{groupACount}}</view>
     <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="mb-chip chip-motion {{groupFilter === 'B' ? 'on' : ''}}" data-scope="B" bindtap="onFilterScope">B 组 {{groupBCount}}</view>
-  </view>
+    <!-- 2026-12-05：未绑定筛查（超管 / 辅导员专属），普通成员与班委完全不渲染。
+         id 是 scroll-into-view 的锚点：顶部「已绑定」统计格直切时滚入视野。 -->
+    <view wx:if="{{isSuper || isCounselor}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable id="mb-chip-unbound" class="mb-chip chip-motion {{groupFilter === 'UNBOUND' ? 'on' : ''}}" data-scope="UNBOUND" bindtap="onFilterScope">未绑定 {{unboundCount != null ? unboundCount : '—'}}</view>
+  </scroll-view>
 
   <!-- 加载骨架（Req 3）：首屏名单异步拉取期间显示，替代原来「没有匹配的成员」的闪现 -->
   <skeleton wx:if="{{!membersLoaded}}" type="list" rows="{{6}}" />

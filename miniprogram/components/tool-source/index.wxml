@@ -1,0 +1,73 @@
+<!-- 小工具共享数据源：班级名单 / 数字范围 / 自定义。事件与纯函数真源在 index.js + utils/random-tools.js -->
+<view class="ts card">
+  <view class="ts-head">
+    <text class="ts-title">参与名单</text>
+    <text class="ts-count">已选 {{selectedCount}} 人</text>
+  </view>
+
+  <segmented items="{{modes}}" value="{{mode}}" width="{{622}}" bind:change="onModeChange" />
+
+  <block wx:if="{{mode === 'class'}}">
+    <view class="ts-sub">
+      <text class="ts-hint">点成员可临时排除（请假 / 不参与），只影响本次</text>
+    </view>
+    <segmented items="{{groupItems}}" value="{{group}}" width="{{480}}" bind:change="onGroupChange" />
+    <view wx:if="{{loading}}" class="ts-hint">名单加载中…</view>
+    <view wx:if="{{loadFailed}}" class="ts-err">名单没拉到，可用「自定义」或「数字范围」先抽</view>
+    <view wx:if="{{!loading && !displayMembers.length}}" class="ts-hint">该组没有可参与的班级成员</view>
+    <view wx:if="{{displayMembers.length}}" class="ts-members">
+      <view
+        wx:for="{{displayMembers}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        class="ts-chip {{excluded[item.id] ? 'off' : ''}}"
+        hover-class="press-dim"
+        hover-start-time="0"
+        hover-stay-time="60"
+        bindtap="onMemberTap"
+      ><text class="ts-chip-tail">{{item.tail}}</text><text class="ts-chip-name">{{item.name}}</text></view>
+    </view>
+  </block>
+
+  <block wx:if="{{mode === 'number'}}">
+    <view class="ts-range">
+      <view class="ts-field">
+        <text class="ts-label">起始号</text>
+        <input class="ts-input" type="number" value="{{rangeStart}}" bindinput="onStartInput" maxlength="4" placeholder="1" />
+      </view>
+      <text class="ts-range-dash">~</text>
+      <view class="ts-field">
+        <text class="ts-label">结束号</text>
+        <input class="ts-input" type="number" value="{{rangeEnd}}" bindinput="onEndInput" maxlength="4" placeholder="45" />
+      </view>
+    </view>
+    <view wx:if="{{rangeError}}" class="ts-err">{{rangeError}}</view>
+    <view wx:else class="ts-hint">适合按学号 / 座号抽签，一次最多 200 个号码</view>
+  </block>
+
+  <block wx:if="{{mode === 'custom'}}">
+    <view class="ts-sub">
+      <text class="ts-hint">一行一个，也可用逗号 / 空格分开，自动去空去重</text>
+    </view>
+    <textarea
+      class="ts-textarea"
+      value="{{customText}}"
+      bindinput="onCustomInput"
+      maxlength="-1"
+      placeholder="一行一个，例如：张三 李四 王五"
+      placeholder-class="ts-ph"
+    />
+    <view class="ts-tpls">
+      <view
+        wx:for="{{templates}}"
+        wx:key="key"
+        data-i="{{index}}"
+        class="ts-tpl"
+        hover-class="press-dim"
+        hover-start-time="0"
+        hover-stay-time="60"
+        bindtap="onTemplateTap"
+      >{{item.label}}</view>
+    </view>
+  </block>
+</view>

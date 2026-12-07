@@ -1,0 +1,323 @@
+/**
+ * 历史考勤（只读 · 2026-12-03 飞书新需求）
+ * ============================================================
+ * 从「课堂考勤 → 历史考勤」进入。独立页面，不放进点名页的 bottom-sheet ——
+ * 点名页已有一个 sheetShow，两个弹层共用同一开关会静默打架（M3）。
+ *
+ * 数据源（全部只读）：adjust.attendanceHistory 按 (课次, 上课日) 汇总已点名记录，
+ * adjust.attendanceHistoryDetail 查某场成员明细；请假以 leave_request 为权威带出，
+ * 撤销后自动消失。筛选态只活在本页 data，不落本地（切号不残留，M5）。
+ */
+const api = require('../../utils/api');
+const util = require('../../utils/util');
+const theme = require('../../utils/theme');
+
+const FILTERS = [
+  { key: 'ALL', text: '全体' },
+  { key: 'A', text: 'A 组' },
+  { key: 'B', text: 'B 组' }
+];
+const STATUS_TEXT = { NORMAL: '正常', LATE: '迟到', ABSENT: '旷课', LEAVE: '请假' };
+const LEAVE_TYPE = { PUBLIC: '公假', SICK: '病假', PERSONAL: '事假', OTHER: '其他' };
+const PERIOD_BIG = ['', '上午第一大节', '上午第二大节', '下午第一大节', '下午第二大节', '晚上第一大节'];
+
+function periodText(p) {
+  const n = Number(p) || 0;
+  return PERIOD_BIG[n] || ('第' + n + '大节');
+}
+function pad2(n) {
+  const s = String(Number(n) || 0);
+  return s.length >= 2 ? s : ('0' + s);
+}
+
+Page({
+  data: {
+    tClass: theme.rootClass(),
+    classId: 0,
+    className: '',
+    navTitle: '历史考勤',
+    // 分组筛选（只读展示层，与点名页同口径）
+    groupFilter: 'ALL',
+    filters: FILTERS,
+    // 日期区间（默认近 60 天，避免一进来就拉全表）
+    dateFrom: '',
+    dateTo: '',
+    // 课次下拉（0 = 全部课次）
+    sessionOpts: ['全部课次'],
+    sessionIds: [0],
+    sessionIdx: 0,
+    // 2026-12-04 方案二：双视图 + 快捷时段（筛选态只活页内 data，不落本地，M5）
+    viewMode: 'session',        // session = 按课次；member = 按成员
+    viewModes: [
+      { key: 'session', text: '按课次' },
+      { key: 'member', text: '按成员' }
+    ],
+    quickRanges: [
+      { k: 'week', t: '本周' },
+      { k: 'month', t: '本月' },
+      { k: 'term', t: '本学期' }
+    ],
+    quickRange: 'custom',       // week / month / term / custom（自定义起止日期时无胶囊高亮）
+    memberList: [],
+    memberStat: { absent: 0, late: 0, lateMinutes: 0, leave: 0 },
+    expandedMemberId: 0,
+    memberDetailLoading: false,
+    memberDetailTitle: '',
+    memberDetailList: [],
+    loading: true,
+    list: [],
+    stat: { normal: 0, leave: 0, late: 0, absent: 0 },
+    // 行内展开明细
+    expandedKey: '',
+    detailLoading: false,
+    detailTitle: '',
+    detailList: []
+  },
+
+  onLoad(options) {
+    theme.mount(this);
+    const o = options || {};
+    const classId = Number(o.classId) || 0;
+    const name = o.name ? decodeURIComponent(o.name) : '';
+    const to = util.todayStr();
+    const from = util.dateAddDays(to, -60);
+    this.setData({
+      classId,
+      className: name,
+      navTitle: name ? (name + ' · 历史考勤') : '历史考勤',
+      dateFrom: from,
+      dateTo: to
+    });
+    this._loadSessions();
+    this._load();
+  },
+
+  onShow() {
+    if (getApp().track) getApp().track.pageView('attendanceHistory');
+  },
+
+  onUnload() {
+    theme.unmount(this);
+  },
+
+  _payload(extra) {
+    return Object.assign({ classId: this.data.classId }, extra || {});
+  },
+
+  /** 2026-12-04 快捷区间：本学期起日与 app.globalData.config.termStart 同源，
+   *  绝不硬编码日期；冷启动 config 晚到时提示稍后再点，不塞一个错误的起日。 */
+  _rangeOf(kind) {
+    const to = util.todayStr();
+    if (kind === 'week') {
+      return { from: util.dateAddDays(to, -(util.weekdayOfNum(to) - 1)), to };
+    }
+    if (kind === 'month') {
+      return { from: String(to).slice(0, 7) + '-01', to };
+    }
+    if (kind === 'term') {
+      const app = getApp();
+      const cfg = (app && app.globalData && app.globalData.config) || {};
+      const ts = String(cfg.termStart || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(ts)) {
+        util.toast('学期信息还没加载，请稍后再试');
+        return null;
+      }
+      return { from: ts, to };
+    }
+    return null;
+  },
+
+  /** 切筛选 / 切区间 / 切视角：展开态一律重置，避免旧明细残留（M5） */
+  _resetExpand() {
+    this.setData({ expandedKey: '', detailList: [], expandedMemberId: 0, memberDetailList: [] });
+  },
+
+  _reload() {
+    this._resetExpand();
+    if (this.data.viewMode === 'member') this._loadMembers();
+    else this._load();
+  },
+
+  onViewModeChange(e) {
+    const key = (e.detail && e.detail.key) || 'session';
+    if (key === this.data.viewMode) return;
+    this.setData({ viewMode: key }, () => this._reload());
+  },
+
+  onQuickRange(e) {
+    const kind = e.currentTarget.dataset.k || '';
+    const r = this._rangeOf(kind);
+    if (!r) return;
+    this.setData({ dateFrom: r.from, dateTo: r.to, quickRange: kind }, () => this._reload());
+  },
+
+  /** 课次选项：复用 course.allSessions 真源，失败时降级为「全部课次」不阻断历史查询 */
+  _loadSessions() {
+    api.courseAllSessions(this._payload({}), { toast: false })
+      .then((r) => {
+        const opts = ['全部课次'];
+        const ids = [0];
+        ((r && r.list) || []).filter((s) => s.kind !== 'CLEAN').forEach((s) => {
+          opts.push((s.name || '未命名课程') + ' · ' + periodText(s.period));
+          ids.push(Number(s.id) || 0);
+        });
+        this.setData({ sessionOpts: opts, sessionIds: ids });
+      })
+      .catch(() => {});
+  },
+
+  _load() {
+    this.setData({ loading: true, expandedKey: '', detailList: [] });
+    const sid = this.data.sessionIds[this.data.sessionIdx] || 0;
+    api.attendanceHistory(this._payload({
+      dateFrom: this.data.dateFrom,
+      dateTo: this.data.dateTo,
+      group: this.data.groupFilter,
+      sessionId: sid
+    }), { toast: false })
+      .then((r) => {
+        const list = ((r && r.list) || []).map((x) => Object.assign({}, x, {
+          key: Number(x.sessionId) + '@' + x.classDate,
+          dateText: util.md(x.classDate),
+          periodText: periodText(x.period),
+          scopeText: x.scope === 'A' ? 'A 组' : (x.scope === 'B' ? 'B 组' : '全班'),
+          total: (Number(x.normal) || 0) + (Number(x.leave) || 0) + (Number(x.late) || 0) + (Number(x.absent) || 0)
+        }));
+        this.setData({ loading: false, list, stat: (r && r.stat) || { normal: 0, leave: 0, late: 0, absent: 0 } });
+      })
+      .catch(() => {
+        this.setData({ loading: false, list: [], stat: { normal: 0, leave: 0, late: 0, absent: 0 } });
+      });
+  },
+
+  onGroupFilterChange(e) {
+    const key = (e.detail && e.detail.key) || 'ALL';
+    if (key === this.data.groupFilter) return;
+    this.setData({ groupFilter: key }, () => this._reload());
+  },
+
+  onDateFromChange(e) {
+    const d = String((e.detail && e.detail.value) || '');
+    if (!d || d === this.data.dateFrom) return;
+    this.setData({ dateFrom: d, quickRange: 'custom' }, () => this._reload());
+  },
+
+  onDateToChange(e) {
+    const d = String((e.detail && e.detail.value) || '');
+    if (!d || d === this.data.dateTo) return;
+    this.setData({ dateTo: d, quickRange: 'custom' }, () => this._reload());
+  },
+
+  onSessionChange(e) {
+    const idx = Number((e.detail && e.detail.value) || 0) || 0;
+    if (idx === this.data.sessionIdx) return;
+    this.setData({ sessionIdx: idx }, () => this._reload());
+  },
+
+  /** 点汇总卡：行内展开成员级异常明细；再点收起 */
+  onRowTap(e) {
+    const key = e.currentTarget.dataset.key || '';
+    if (key === this.data.expandedKey) {
+      this.setData({ expandedKey: '', detailList: [] });
+      return;
+    }
+    const row = (this.data.list || []).filter((x) => x.key === key)[0];
+    if (!row) return;
+    this.setData({
+      expandedKey: key,
+      detailLoading: true,
+      detailList: [],
+      detailTitle: row.dateText + ' · ' + row.periodText + ' · ' + (row.courseName || '未命名课程')
+    });
+    api.attendanceHistoryDetail(this._payload({
+      date: row.classDate,
+      sessionId: row.sessionId,
+      group: this.data.groupFilter
+    }), { toast: false })
+      .then((r) => {
+        const list = ((r && r.list) || [])
+          // 明细只显示请假/迟到/旷课。后端 attendanceHistoryDetail 已在 SQL 收口，
+          // 前端再防御一层：兼容后端尚未部署的旧版（旧版会带 NORMAL），上传开发版即可真机验收。
+          .filter((x) => x.status === 'LEAVE' || x.status === 'LATE' || x.status === 'ABSENT')
+          .map((x) => Object.assign({}, x, {
+            statusText: STATUS_TEXT[x.status] || '正常',
+            // 完整小写类名在 JS 算好：WXML 写 `hs-d-tag {{status}}` 会被静态门禁判成未定义类，
+            // 且后端枚举是大写 LEAVE/LATE/ABSENT，直接绑 class 会让 wxss 的 .leave/.late/.absent 全失效。
+            // 按课次明细用 statusClass；下方「按成员」视图另用 statusKey，各自配对应 WXML。
+            statusClass: 'hs-d-tag ' + String(x.status || '').toLowerCase(),
+            noText: pad2(x.seq),
+            reasonText: x.status === 'LEAVE' ? (LEAVE_TYPE[x.reason] || '请假') : '',
+            // 迟到分钟选填：>0 才拼「X 分」，未填只由 statusText 显示「迟到」
+            extraText: x.status === 'LATE' && Number(x.lateMinutes) > 0 ? ('迟到 ' + x.lateMinutes + ' 分') : ''
+          }));
+        this.setData({ detailLoading: false, detailList: list });
+      })
+      .catch(() => this.setData({ detailLoading: false, detailList: [] }));
+  },
+
+  /** 2026-12-04「按成员」：后端一次聚合下发，异常降序；请假与迟到/旷课分列不混加 */
+  _loadMembers() {
+    this.setData({ loading: true, expandedMemberId: 0, memberDetailList: [] });
+    api.attendanceMemberStats(this._payload({
+      dateFrom: this.data.dateFrom,
+      dateTo: this.data.dateTo,
+      group: this.data.groupFilter
+    }), { toast: false })
+      .then((r) => {
+        const list = ((r && r.list) || []).map((x) => Object.assign({}, x, {
+          noText: pad2(x.seq),
+          groupText: x.groupTag || '—',
+          anomalyText: Number(x.anomaly) || 0
+        }));
+        this.setData({
+          loading: false,
+          memberList: list,
+          memberStat: (r && r.stat) || { absent: 0, late: 0, lateMinutes: 0, leave: 0 }
+        });
+      })
+      .catch(() => this.setData({
+        loading: false,
+        memberList: [],
+        memberStat: { absent: 0, late: 0, lateMinutes: 0, leave: 0 }
+      }));
+  },
+
+  /** 点成员行：行内展开异常课次明细（只查一个人，不 N+1）；再点收起 */
+  onMemberRowTap(e) {
+    const id = Number(e.currentTarget.dataset.id) || 0;
+    if (!id) return;
+    if (id === this.data.expandedMemberId) {
+      this.setData({ expandedMemberId: 0, memberDetailList: [] });
+      return;
+    }
+    const row = (this.data.memberList || []).filter((x) => x.memberId === id)[0] || {};
+    this.setData({
+      expandedMemberId: id,
+      memberDetailLoading: true,
+      memberDetailList: [],
+      memberDetailTitle: row.noText + ' ' + (row.name || '')
+    });
+    api.attendanceMemberDetail(this._payload({
+      memberId: id,
+      dateFrom: this.data.dateFrom,
+      dateTo: this.data.dateTo
+    }), { toast: false })
+      .then((r) => {
+        const list = ((r && r.list) || []).map((x, i) => Object.assign({}, x, {
+          key: String(x.date) + ':' + String(x.status) + ':' + Number(x.period || 0) + ':' + i,
+          statusKey: String(x.status || 'NORMAL').toLowerCase(),
+          statusText: STATUS_TEXT[x.status] || '正常',
+          dateText: util.md(x.date) + (x.endDate && x.endDate !== x.date ? ('~' + util.md(x.endDate)) : ''),
+          periodText: Number(x.period) ? periodText(x.period) : '',
+          reasonText: x.status === 'LEAVE' ? (LEAVE_TYPE[x.reason] || '请假') : '',
+          extraText: x.status === 'LATE' && Number(x.lateMinutes) > 0 ? ('迟到 ' + x.lateMinutes + ' 分') : ''
+        }));
+        this.setData({ memberDetailLoading: false, memberDetailList: list });
+      })
+      .catch(() => this.setData({ memberDetailLoading: false, memberDetailList: [] }));
+  },
+
+  onBack() {
+    wx.navigateBack();
+  }
+});

@@ -65,7 +65,7 @@ function judge(f) {
   const cacheCalls = f.app.match(/writeCachedAuth\(g\.profile,[^)]*\)/g) || [];
   push(cacheCalls.length >= 2 && cacheCalls.every((s) => /realIsSuper/.test(s)),
     '每处 writeCachedAuth(g.profile,…) 都带上 realIsSuper（共 ' + cacheCalls.length + ' 处）');
-  push(/g\.realIsSuper\s*\?\s*1\s*:\s*0/.test(sliceFrom(f.app, '_identitySig()', 900)),
+  push(/g\.realIsSuper\s*\?\s*1\s*:\s*0/.test(sliceFrom(f.app, '\n  _identitySig() {', 1400)),
     '_identitySig 含 realIsSuper（否则升级首启要等切页才出按钮）');
   push(/g\.realIsSuper\s*=\s*false/.test(sliceFrom(f.app, '_handleUnbound()', 700)),
     '_handleUnbound 清零 realIsSuper（解绑后不得继承给下一位绑定者）');

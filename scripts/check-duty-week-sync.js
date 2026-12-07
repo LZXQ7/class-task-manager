@@ -119,7 +119,7 @@ page._weekManual = false;
 ok(page.data.week === 1 && page.data.current === 1, 'config 未就绪时初始 week/current 均为 1（复现 bug 前态）');
 
 appStub.globalData.config = { termStart: '2026-09-14', totalWeeks: 18, currentWeek: 4 };
-const corrected = page._syncWeek();
+const corrected = page._syncWeek(2);   // 注入非周日，避免周日真实星期把 week 推到下周使本场景稳定失败
 ok(corrected === true, '_syncWeek 返回 true（week 被纠正，调用方应走 load(true) 强刷）');
 ok(page.data.week === 4 && page.data.current === 4, '纠回后 week/current 均为真实当前周 4（不再停在第 1 周）');
 ok(page.data.totalWeeks === 18, 'totalWeeks 同步为 config 的 18');
@@ -133,7 +133,7 @@ console.log('── 场景②：用户手动切到其它周后，onShow 不应�
 appStub.globalData.config = { termStart: '2026-09-14', totalWeeks: 18, currentWeek: 4 };
 page.data = Object.assign({}, page.data || {}, { week: 2, current: 4, totalWeeks: 18 });
 page._weekManual = true;   // 模拟用户手动切到「第 2 周」
-const corrected2 = page._syncWeek();
+const corrected2 = page._syncWeek(2);  // 注入非周日，场景②只验手动切周保留，与星期无关
 ok(corrected2 === false, '_syncWeek 返回 false（未强刷）');
 ok(page.data.week === 2, 'week 保留为用户选择的第 2 周（不被拉回 4）');
 ok(page.data.current === 4, 'current 仍纠正为真实当前周 4（用于折叠判定）');
@@ -145,7 +145,7 @@ console.log('── 场景③：已停在真实当前周时，_syncWeek 不应�
 appStub.globalData.config = { termStart: '2026-09-14', totalWeeks: 18, currentWeek: 4 };
 page.data = Object.assign({}, page.data || {}, { week: 4, current: 4, totalWeeks: 18 });
 page._weekManual = false;
-const corrected3 = page._syncWeek();
+const corrected3 = page._syncWeek(2);  // 注入非周日，场景③只验 week===current 不强刷，与星期无关
 ok(corrected3 === false, '_syncWeek 返回 false（week 已=current，无需强刷）');
 ok(page.data.week === 4, 'week 保持稳定为 4');
 

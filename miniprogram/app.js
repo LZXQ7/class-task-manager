@@ -335,7 +335,11 @@ App({
   _identitySig() {
     const g = this.globalData;
     const p = g.profile || {};
-    return [p.id || 0, p.role || '', p.position || '', p.groupTag || '', p.classId || 0, g.switched ? 1 : 0, g.realIsSuper ? 1 : 0].join('/');
+    /* 能力位（2026-12-07）：后台单独授权后切页要即时刷新入口，指纹必须对能力变化敏感。
+     * key 固定顺序拼接，避免对象键序抖动误判「身份变了」（M5）。 */
+    const caps = p.entryPerms || p.perms || {};
+    const capBits = Object.keys(caps).sort().map((k) => (caps[k] ? '1' : '0')).join('');
+    return [p.id || 0, p.role || '', p.position || '', p.groupTag || '', p.classId || 0, g.switched ? 1 : 0, g.realIsSuper ? 1 : 0, capBits].join('/');
   },
 
   onError(err) {
@@ -695,10 +699,29 @@ App({
    * （前端可伪造）。后端返回缺字段（老客户端）时一律 false，表现为入口不显示，不会越权。
    */
 
+  /**
+   * 统一能力读取（2026-12-07）：新页面一律用 app.can('能力key')，判定式只在真源一处。
+   * 优先读登录下发的 entryPerms（入口口径），其次 perms；两者都缺的老缓存按旧字段回退，
+   * 避免升级后老用户反而看不到入口。缺字段一律 false，不会凭空越权。
+   */
+  can(permKey) {
+    const p = this.globalData.profile || {};
+    const src = p.entryPerms || p.perms;
+    if (src && typeof src === 'object' && Object.prototype.hasOwnProperty.call(src, permKey)) {
+      return !!src[permKey];
+    }
+    const legacy = {
+      'duty.schedule': 'canSchedule', 'speech.schedule': 'canSpeech', 'course.shift': 'canShift',
+      'roster.edit': 'canRosterEdit', 'position.grant': 'canGrantPosition',
+      'leave.register': 'canLeave', 'leave.approve': 'canApprove'
+    };
+    const key = legacy[permKey];
+    return !!(key && p[key]);
+  },
+
   /** 排班域：超管（可跨班）或本班生活委员 */
   canSchedule() {
-    const p = this.globalData.profile;
-    return !!(p && p.canSchedule);
+    return this.can('duty.schedule');
   },
 
   /**
@@ -707,8 +730,7 @@ App({
    * 与 canSchedule 一样只决定入口显隐，真正拦截在 schedule 云函数侧。
    */
   canSpeech() {
-    const p = this.globalData.profile;
-    return !!(p && p.canSpeech);
+    return this.can('speech.schedule');
   },
 
   /** 名册录入（增改不含删）：超管 / 辅导员 / 本班班长 */

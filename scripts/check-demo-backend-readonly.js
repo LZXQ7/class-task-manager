@@ -38,7 +38,7 @@ const GATED_FNS = ['adjust', 'auth', 'class', 'course', 'duty', 'fee', 'media', 
 /** 必须出现在写名单里的关键 action（跨模块抽查，防被人删空） */
 const MUST_DENY = [
   'leaveApply', 'leaveImageSet', 'leaveApprove', 'leaveMyCancel',   // 请假（本次漏洞）
-  'countdownAdd',
+  'countdownAdd', 'countdownUpdate',
   'publish',                                                         // 通用写 action（class/schedule）
   'feeAppendImages', 'setTotal', 'addExpense',                       // 班费
   'electiveSave', 'shiftSet', 'saveHoliday',                         // 课表/调课

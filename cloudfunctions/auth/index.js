@@ -11,7 +11,6 @@ const crypto = require('crypto');
 
 const { getPool } = require('./common/db');
 const guard = require('./common/guard');
-const { hasFeePerm } = require('./common/fee-perms');
 const reviewDemo = require('./common/review-demo');
 const week = require('./common/week');
 const { BizError, ok, fail } = require('./common/resp');
@@ -207,6 +206,9 @@ const routes = {
       const pool = getPool();
       const m = ctx.member;
       const classId = m ? (Number(m.class_id) || 1) : 1;
+      /* 能力位唯一真源（2026-12-07）：一次推导，下面所有旧字段都由它派生。
+       * 以后新增/调整能力只改 common/perms-registry.js 一行，前端无需发版。 */
+      const perms = m ? guard.computePerms(m) : null;
       const cfg = await week.getConfig(pool, classId);
       /* v1.0.8.76：本地缓存加密密钥 —— HMAC(服务端 secret, openid) 前 16 字节，
          对同一用户稳定（重启后能解密上次缓存）、按用户隔离、前端无法自己算出别人的 key。
@@ -247,60 +249,25 @@ const routes = {
           status: m.status,
           position: m.position || '',
           /*
-           * 需求 D：权限下放 —— 三个能力位由 guard 统一判定后下发，前端**直接用**，
-           * 不再自己比对 position 字面量（判定式若散落两处必然漂移）。
-           *   canSchedule     排班域：超管（可跨班）或本班生活委员
-           *   canRosterEdit   名册录入（增改不含删）：超管 / 辅导员 / 本班班长
-           *   canGrantPosition 授予生活委员/班长：仅超管
-           *   canLeave        请假登记（1.0.5 需求④）：超管 / 本班**学生班委**
-           *                   （role ∈ {ADMIN,MONITOR} 且 group_tag<>'X'；教职工不算）
-           * 注意：这三个是**入口可见性**依据，真正拦截一律在云函数侧（前端可伪造）。
+           * 能力位（2026-12-07 统一真源）：perms = 后端真实有效能力，entryPerms = 小程序入口
+           * 可见能力（course.shift 刻意窄于后端），旧 canXxx / feeRights 全部由真源派生，
+           * 保持老客户端向后兼容。前端只决定入口显隐，真正拦截一律在云函数侧。
            */
-          canSchedule: !!(guard.isSuper(m) || guard.isDutyAdmin(m)),
-          /*
-           * canSpeech   课前演讲排班（2026-11-17 用户要求）：超管 / 生活委员 / 学习委员 /
-           *             后台单独授予（member.speech_perm=1）。
-           *             与 canSchedule **刻意分开**：学习委员只排演讲，值日仍归生活委员。
-           *             入口可见性依据；真正拦截在 schedule 的 guard.requireSpeechAuth。
-           */
-          canSpeech: !!guard.canSpeech(m),
-          /*
-           * canShift（2026-11-28）：临时调课入口可见性，每次登录实时下发。
-           *   仅「超管」或「后台单独授予 shift_perm」出现按钮；原有班委的后端
-           *   调课权不变（course 守卫仍放行），但小程序入口维持旧的窄口径，
-           *   避免一次授权改动让所有班委突然多出按钮。
-           *   ⚠️ 前端只读这个字段，不从职位字面量推导 ⇒ 后台改权限后无需发版。
-           */
-          canShift: !!(guard.isSuper(m) || guard.hasShiftPerm(m)),
-          canRosterEdit: !!(guard.isSuper(m) || guard.isCounselor(m) || guard.isMonitor(m)),
-          canGrantPosition: !!guard.isSuper(m),
-          canLeave: !!(guard.isSuper(m) || guard.isCommittee(m)),
-          /*
-           * canApprove   请假审批（2026-11-02 需求②）：超管 / 本班班长兼团支书 / 本班副班长，
-           *               外加「后台单独授予」（member.approve_perm=1，2026-12-02）。
-           *               与请假登记 canLeave 的区别：班委（含生活委员 role=ADMIN）有登记权，
-           *               但**审批权默认只给班长 / 副班长 / 超管**——生活委员不能批请假；
-           *               若要给其他人，走后台成员编辑「单独授予权限（可审批请假）」勾选。
-           *               入口可见性依据；真正拦截在 adjust.leaveApprove 的 guard.isLeaveApprover
-           *               （已并入 hasApprovePerm，两端同口径）。
-           *               ⚠️ 前端只读本字段、不从职位字面量推导 ⇒ 后台改完权限，
-           *               对方重新进入小程序即生效，无需发版/审核。
-           */
-          canApprove: !!(guard.isSuper(m) || guard.isMonitor(m) || guard.isViceMonitor(m) || guard.hasApprovePerm(m)),
-          /*
-           * feeRights（2026-11-08）：班费 4 个能力位由后端统一下发，前端 util.feeRights
-           * **优先直接采用**，不再自己比对 position 字面量。
-           *   → 后台给成员单独授予消费登记权后，小程序不用再发版；以后新增权限项也只改后端。
-           * 旧缓存 profile 没有本字段时前端回退按职位推导（不会凭空多给权限）。
-           * ⚠️ 口径必须与 fee/index.js 的 feeManager / feeTotalSetter 逐字一致，
-           *    由 scripts/check-fee-perms.js 看守（含变异自证）。
-           * 真正拦截永远在 fee 云函数侧，这里只决定入口可见性。
-           */
+          perms: perms.effective,
+          entryPerms: perms.entry,
+          canSchedule: perms.issued.canSchedule,
+          canSpeech: perms.issued.canSpeech,
+          // 入口口径：仅超管 / 后台单独授予；班委的后端调课权不变、入口不突然多按钮。
+          canShift: perms.issued.canShift,
+          canRosterEdit: perms.issued.canRosterEdit,
+          canGrantPosition: perms.issued.canGrantPosition,
+          canLeave: perms.issued.canLeave,
+          canApprove: perms.issued.canApprove,
           feeRights: {
-            canManageClass: !!(guard.isSuper(m) || guard.isMonitor(m) || guard.isViceMonitor(m) || guard.isDutyAdmin(m) || hasFeePerm(m, 'class')),
-            canManageLeague: !!(guard.isSuper(m) || guard.isMonitor(m) || hasFeePerm(m, 'league')),
-            canSetTotalClass: !!(guard.isSuper(m) || guard.isDutyAdmin(m)),
-            canSetTotalLeague: !!(guard.isSuper(m) || guard.isMonitor(m))
+            canManageClass: perms.effective['fee.manage_class'],
+            canManageLeague: perms.effective['fee.manage_league'],
+            canSetTotalClass: perms.effective['fee.total_class'],
+            canSetTotalLeague: perms.effective['fee.total_league']
           },
           avatarUrl: m.avatar_url || '',
           // 微信提醒「额度耗尽」标记（v0.7.15）：cron 发订阅消息 43101 时置 1。

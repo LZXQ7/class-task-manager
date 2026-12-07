@@ -187,3 +187,57 @@
   font-weight: 600;
   border: 2rpx solid var(--brand);
 }
+
+/* 2026-12-07 方案二：缺口快筛 + 选人负载软提示 + 统一动作表（与 manual 同构） */
+.ms-gaps {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin: 12rpx 32rpx 0;
+}
+.ms-gap-chip {
+  flex: none;
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  background: var(--brand-light);
+  color: var(--brand);
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
+.ms-gap-chip.on {
+  background: var(--brand);
+  color: var(--bg-card);
+  font-weight: 600;
+}
+.ms-gap-done {
+  font-size: 23rpx;
+  color: var(--success);
+}
+.ms-sess-gap {
+  flex-shrink: 0;
+  margin-left: 12rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 6rpx;
+  font-size: 20rpx;
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+.act-tip {
+  padding: 16rpx 32rpx 8rpx;
+  font-size: 24rpx;
+  line-height: 34rpx;
+  color: var(--text-3);
+}
+.act-actions {
+  display: flex;
+  gap: 16rpx;
+  padding: 16rpx 32rpx 32rpx;
+}
+.act-btn {
+  flex: 1;
+  font-size: 26rpx;
+}
+.act-btn.danger {
+  color: var(--danger);
+  background: var(--danger-bg);
+}

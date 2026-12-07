@@ -139,6 +139,13 @@
 
     <!-- ============ 审批 ============ -->
     <block wx:elif="{{tab === 'approve'}}">
+      <!-- 2026-12-07 方案三：待审批 / 已处理 二级切页（顶部分段栏同步待批数） -->
+      <view class="lv-subtabs">
+        <view data-pressable data-sub="pending" class="lv-subtab {{subTab === 'pending' ? 'on' : ''}}" bindtap="onSubTab" hover-class="press-dim" hover-stay-time="60">待审批{{pendingCount > 0 ? ' ' + pendingCount : ''}}</view>
+        <view data-pressable data-sub="reviewed" class="lv-subtab {{subTab === 'reviewed' ? 'on' : ''}}" bindtap="onSubTab" hover-class="press-dim" hover-stay-time="60">已处理</view>
+      </view>
+
+      <block wx:if="{{subTab === 'pending'}}">
       <view class="lv-sec-t">待审批</view>
       <empty-state
         wx:if="{{!pendingList.length}}"
@@ -167,6 +174,38 @@
             <view data-pressable class="btn btn-sm lv-pass {{busyId === item.leaveId ? 'disabled' : ''}}" data-id="{{item.leaveId}}" bindtap="onApprove" hover-class="btn-hover" hover-stay-time="60">通过</view>
           </view>
         </view>
+      </block>
+      </block>
+
+      <!-- 已处理：结果筛选 + 历史追溯（只读，保留假条缩略图预览） -->
+      <block wx:else>
+        <view class="lv-filters">
+          <view data-pressable data-filter="ALL" class="lv-chip {{reviewFilter === 'ALL' ? 'on' : ''}}" bindtap="onReviewFilter" hover-class="press-dim" hover-stay-time="60">全部</view>
+          <view data-pressable data-filter="APPROVED" class="lv-chip {{reviewFilter === 'APPROVED' ? 'on' : ''}}" bindtap="onReviewFilter" hover-class="press-dim" hover-stay-time="60">已通过</view>
+          <view data-pressable data-filter="REJECTED" class="lv-chip {{reviewFilter === 'REJECTED' ? 'on' : ''}}" bindtap="onReviewFilter" hover-class="press-dim" hover-stay-time="60">未通过</view>
+        </view>
+        <empty-state
+          wx:if="{{!reviewShown.length}}"
+          icon="empty-box"
+          title="没有已处理的请假"
+          desc="审批通过或驳回后会出现在这里"
+          padding="{{100}}"
+        />
+        <block wx:else>
+          <view wx:for="{{reviewShown}}" wx:key="leaveId" class="lv-row card">
+            <view class="lv-row-head">
+              <text class="lv-row-name">{{item.name}}</text>
+              <text wx:if="{{item.className}}" class="lv-row-cls">{{item.className}}</text>
+              <text class="lv-status {{item.statusClass}}">{{item.statusText}}</text>
+            </view>
+            <view class="lv-row-sub">{{item.startDate}}<text wx:if="{{item.endDate !== item.startDate}}"> ~ {{item.endDate}}</text> · {{item.periodsText}} · {{item.reasonText}}</view>
+            <view data-pressable wx:if="{{item.imgUrl || item.image}}" class="lv-thumb-wrap" data-fid="{{item.image}}" bindtap="onPreviewImage" hover-class="press-dim" hover-stay-time="60">
+              <image class="lv-thumb" src="{{item.imgUrl}}" mode="aspectFill" />
+            </view>
+            <view class="lv-review-meta">{{item.approvedByName || '—'}} 审批 · {{item.approvedAt}}</view>
+          </view>
+        </block>
+        <view wx:if="{{reviewList.length >= 50}}" class="lv-review-tip">仅显示最近 50 条已处理记录</view>
       </block>
     </block>
 

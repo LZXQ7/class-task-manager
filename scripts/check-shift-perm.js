@@ -67,7 +67,7 @@ function audit(s) {
   if (!/shiftRemove:\s*\{[\s\S]{0,160}?needShiftAuth:\s*true/.test(s.course)) out.push('shiftRemove 未改挂 needShiftAuth');
   if (!has(s.course, 'route.auth.needShiftAuth) guard.requireShiftAuth(ctx)')) out.push('course 路由未分派 needShiftAuth');
 
-  if (!has(s.auth, 'canShift: !!(guard.isSuper(m) || guard.hasShiftPerm(m))')) out.push('auth.login 未实时下发 canShift');
+  if (!has(s.auth, 'canShift: perms.issued.canShift')) out.push('auth.login 未由真源下发 canShift');
 
   if (!has(s.mod, 'shiftPerm: Number(r.shift_perm) === 1')) out.push('后台列表未回显 shiftPerm');
   if (!has(s.mod, "if (patch.shiftPerm !== undefined)") || !has(s.mod, "typeof patch.shiftPerm !== 'boolean'")) out.push('后台未校验 shiftPerm 布尔');
@@ -77,9 +77,9 @@ function audit(s) {
   // 避免老正则写死 10 个 ? 造成「列已加、门禁却假红」——假红会掩盖真正的漏写。
   if (!/INSERT INTO member[^;]*shift_perm, approve_perm\) VALUES \(\?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?\)/.test(s.mod)) out.push('后台 INSERT 未带 shift_perm / approve_perm');
 
-  if (!has(s.app, 'id="f-perm-shift"')) out.push('成员编辑缺「可临时调课」勾选框');
+  if (!has(s.app, "key: 'course.shift'") || !has(s.app, "field: 'shiftPerm'")) out.push('后台能力清单缺「可临时调课」单独授权项');
   if (!has(s.app, '+临时调课')) out.push('成员列表缺 +临时调课 标签');
-  if (!has(s.app, 'body.shiftPerm =')) out.push('成员编辑未提交 shiftPerm');
+  if (!has(s.app, 'body[c.field] = !!el.checked')) out.push('成员编辑未提交真源渲染的授权项');
 
   if (!has(s.tt, 'canShift: false')) out.push('课表页 data 缺 canShift');
   if (!has(s.tt, 'canShift: !!(p.canShift || isSuper)')) out.push('课表页未按登录下发重算 canShift');
@@ -130,7 +130,7 @@ function audit(s) {
   const muts = [
     ['guard.canShift 去掉单独授予', () => ({ ...SRC, guard: SRC.guard.replace(' || hasShiftPerm(member)', '') })],
     ['shiftSet 改回 needCommittee', () => ({ ...SRC, course: SRC.course.replace('shiftSet: {\n    auth: { needShiftAuth: true }', 'shiftSet: {\n    auth: { needCommittee: true }') })],
-    ['auth.login 不下发 canShift', () => ({ ...SRC, auth: SRC.auth.replace('canShift: !!(guard.isSuper(m) || guard.hasShiftPerm(m))', 'canShift: false') })],
+    ['auth.login 不下发 canShift', () => ({ ...SRC, auth: SRC.auth.replace('canShift: perms.issued.canShift,', 'canShift: false,') })],
     ['后台 UPDATE 漏写 shift_perm', () => ({ ...SRC, mod: SRC.mod.replace("if (patch.shiftPerm !== undefined) put('shift_perm', patch.shiftPerm ? 1 : 0);", '') })],
     ['小程序保存守卫退回 isSuper', () => ({ ...SRC, tt: SRC.tt.replace('if (!this.data.canShift) { util.toast(', 'if (!this.data.isSuper) { util.toast(') })]
   ];

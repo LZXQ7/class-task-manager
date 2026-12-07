@@ -36,6 +36,24 @@
     <view wx:if="{{unreadCount}}" data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onReadAll" class="nt-readall">一键已读</view>
   </view>
 
+  <!-- 2026-12-06 方案三：搜索 + 仅看未读。与筛选条同为导航 chrome，任何 loading / failed /
+       空结果状态下都常驻；否则「一键已读后列表清空」会把切回全部的开关一起困住。 -->
+  <view class="nt-searchbar">
+    <view class="nt-search-box">
+      <app-icon name="search" variant="gray" size="{{30}}" />
+      <input
+        class="nt-search-input"
+        value="{{keyword}}"
+        placeholder="搜索标题、正文或发布人"
+        placeholder-class="nt-search-ph"
+        confirm-type="search"
+        bindinput="onKeyword"
+      />
+      <view wx:if="{{keyword}}" data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onClearKeyword" class="nt-search-clear">清空</view>
+    </view>
+    <view data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onToggleOnlyUnread" class="nt-unread-toggle {{onlyUnread ? 'on' : ''}}">仅未读</view>
+  </view>
+
   <skeleton wx:if="{{loading}}" type="card" rows="{{3}}" height="{{220}}" />
 
   <empty-state
@@ -48,11 +66,13 @@
     padding="{{140}}"
   />
 
+  <!-- 2026-12-06：空态区分「无搜索结果 / 暂无未读 / 分类为空 / 真的没有」；
+       搜索栏与仅未读开关在上方常驻，空态里给出一键可走的出口。 -->
   <empty-state
     wx:elif="{{!list.length}}"
     icon="empty-box"
-    title="{{activeFilter !== 'all' ? '这个分类还没有通知' : (viewClassName ? '这个班还没有通知' : '还没有通知')}}"
-    desc="{{activeFilter !== 'all' ? '切换上面的分类看看其它通知' : (viewClassName ? viewClassName + ' 的通知会显示在这里' : '班委发布的通知会出现在这里')}}"
+    title="{{emptyTitle}}"
+    desc="{{emptyDesc}}"
     padding="{{140}}"
   />
 

@@ -562,13 +562,19 @@
 /* ---------------- v0.7.9：筛选 chip / 空态 / 设置班委弹层 ---------------- */
 
 /* 「全班 / 仅班委」筛选：紧跟在操作按钮行下方（上留白 16rpx，与 .mb-actions 的 12rpx 合成 28rpx） */
+/* 筛选胶囊行：2026-12-05 起改为**单行横向滚动**，从根上消除「未绑定」落到第二行孤行。
+   ⚠️ scroll-view 的 scroll-x 只负责「能滚」，不负责「不折行」——
+      必须 .mb-filters 的 white-space:nowrap + .mb-chip 的 display:inline-block 同时到位，
+      缺一个仍会掉行；去掉 flex-wrap 是本次的核心，不是顺手删样式。
+      更宽屏本就排得下 5 个胶囊，滚动条隐藏后视觉零变化。 */
 .mb-filters {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
+  white-space: nowrap;
   padding: 16rpx 32rpx 16rpx;
 }
 .mb-chip {
+  display: inline-block;
+  vertical-align: middle;
+  white-space: nowrap;
   padding: 8rpx 24rpx;
   margin-right: 16rpx;
   font-size: 24rpx;

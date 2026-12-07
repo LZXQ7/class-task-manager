@@ -132,8 +132,10 @@ function judge(X) {
     p(/weekPickerShow/.test(meta), tag + ' page-meta 滚动锁漏了 weekPickerShow');
     if (pg.secondary) {
       const nav = (/<nav-bar[\s\S]*?\/>/.exec(wxml) || [''])[0];
-      p(/sheet-open="\{\{pickerShow \|\| weekPickerShow\}\}"/.test(nav),
-        tag + ' nav-bar sheet-open 漏了 weekPickerShow（返回箭头会透出）');
+      // 2026-12-07 方案二：新增 actSheetShow 后改为覆盖式判据（三个弹层标志都要在 sheet-open 里）
+      p(/sheet-open="\{\{[^}]*\}\}"/.test(nav)
+        && /pickerShow/.test(nav) && /weekPickerShow/.test(nav) && /actSheetShow/.test(nav),
+      tag + ' nav-bar sheet-open 漏了 pickerShow / weekPickerShow / actSheetShow（返回箭头会透出）');
     }
     p(/\.wk-grid\s*\{/.test(wxss) && /\.wk-chip\.on\s*\{/.test(wxss) && /\.wk-chip\.cur/.test(wxss),
       tag + ' 缺周次网格样式（与课表页同款）');
@@ -166,7 +168,7 @@ const MUT = [
   ['手动排班选周绕过 onWeekChange', 'manualJs',
     'this.onWeekChange({ detail: { week: wk } });', 'this.setData({ week: wk });'],
   ['演讲页 nav-bar 漏 weekPickerShow', 'speechWxml',
-    'sheet-open="{{pickerShow || weekPickerShow}}"', 'sheet-open="{{pickerShow}}"'],
+    'sheet-open="{{pickerShow || weekPickerShow || actSheetShow}}"', 'sheet-open="{{pickerShow}}"'],
   ['值日页滚动锁漏 weekPickerShow', 'dutyWxml',
     'spExchangeShow || weekPickerShow', 'spExchangeShow'],
   ['回本周同行规则被删（小屏折行）', 'wsWxss',

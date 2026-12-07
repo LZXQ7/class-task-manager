@@ -32,7 +32,9 @@ const EMPTY_TEXT = {
   ALL: '没有匹配的成员',
   COMMITTEE: '本班暂无班委',
   A: '本班暂无 A 组同学',
-  B: '本班暂无 B 组同学'
+  B: '本班暂无 B 组同学',
+  // 2026-12-05：仅超管 / 辅导员可见的未绑定筛查空态
+  UNBOUND: '本班成员都已绑定微信'
 };
 
 /** Date → 'YYYY-MM-DD'（本地时区；请假登记的原生 picker 取值格式） */
@@ -240,8 +242,11 @@ Page({
     viewMembers: [],
     /** 首屏成员列表是否已加载完成：加载中显示骨架，避免「没有匹配的成员」闪现（Req 3） */
     membersLoaded: false,
-    /** 筛选作用域：全班 / 仅班委 / A 组 / B 组（2026-09-26 需求① + 2026-10-24 分组查看） */
+    /** 筛选作用域：全班 / 仅班委 / A 组 / B 组 / 未绑定（2026-09-26 需求① + 2026-10-24 分组查看 + 2026-12-05 未绑定筛查） */
     groupFilter: 'ALL',
+    /** 2026-12-05 单行滚动：scroll-into-view 的锚点，仅在直切 UNBOUND 时指向最右胶囊；
+     *  切到其它作用域必须清空，否则同值不会二次触发滚动（滚入视野会失效）。 */
+    filterIntoView: '',
     /** 班委人数（用于筛选 chip 上的角标） */
     committeeCount: 0,
     /** A / B 组人数（用于筛选 chip 上的角标） */
@@ -253,6 +258,8 @@ Page({
      *  ⚠️ 初始 null 而不是 0（1.0.6 需求④）：卡片壳现在**常驻**，用 0 占位会让人
      *    误读成「一个人都没绑定」；null → wxml 显示 '—'，名单回来才填真值。 */
     boundCount: null,
+    /** 2026-12-05：未绑定微信人数（与 boundCount 同源，仅超管 / 辅导员展示与筛查） */
+    unboundCount: null,
     memberKw: '',
     mDetailShow: false,
     mDetail: null,
@@ -501,6 +508,9 @@ Page({
           //    canLeave 还没算出来而直接 return —— 必须在这里补拉一次，
           //    否则班委首屏会看到「请假」入口却没有第二行统计（要退出重进才出现）。
           this._loadLeaveBoard();
+          // 2026-12-05：模拟态降权 / 身份切换后不再具备未绑定筛查权限 ⇒ 自动回落 ALL，
+          // 否则普通成员会被留在只有超管/辅导员才该看的筛查视图里。
+          if (this.data.groupFilter === 'UNBOUND' && !(s2 || c2)) this._applyFilter('ALL');
         });
       });
     }
@@ -1589,7 +1599,11 @@ _clockNow() {
     // 2026-10-28：**只读身份（普通成员）不算这个数**。后端 read 分支不回 bound，
     //   照算会得出 0 ⇒ 顶部「已绑定 0」红字，看起来像全班都没绑定（假的）。
     //   给 null ⇒ 显示「—」，与「拿不到就不显示」一致。
-    if (!kw) patch.boundCount = this.data.canManage ? rows.filter(x => x.bound && x.groupTag !== 'X').length : null;
+    if (!kw) {
+      patch.boundCount = this.data.canManage ? rows.filter(x => x.bound && x.groupTag !== 'X').length : null;
+      // 2026-12-05：与 boundCount 同源同口径；普通成员 / 班委拿不到绑定态，保持 null 不显示
+      patch.unboundCount = this.data.canManage ? rows.filter(x => !x.bound && x.groupTag !== 'X').length : null;
+    }
     // 「选择同学」的候选名单是**从 members 现算**的，而 leaveBoard 可能**先于** member.list
     // 返回 —— 那一次 _applyLeaveStat 里算出的 leaveCands 是空数组。名单后到时必须补算一次，
     // 否则弹层里「选择同学」一直是空的（同样表现为「只有去搜索框输序号才看得到人」，
@@ -1665,6 +1679,8 @@ _clockNow() {
     if (scope === 'COMMITTEE') return list.filter(x => this._isCommittee(x));
     if (scope === 'A') return list.filter(x => x.groupTag === 'A');
     if (scope === 'B') return list.filter(x => x.groupTag === 'B');
+    // 2026-12-05：未绑定筛查，纯展示层过滤，members 全量数组始终不变
+    if (scope === 'UNBOUND') return list.filter(x => !x.bound);
     return list;
   },
 
@@ -1689,7 +1705,9 @@ _clockNow() {
       cur: () => this.data.viewMembers,
       next: () => this._filterRows(this.data.members, scope),
       // 选中态（chip 高亮）立刻生效，不等动画 —— 控件必须马上响应，动画只是内容的
-      patch: (rows) => ({ viewMembers: rows, groupFilter: scope })
+      // 2026-12-06：空态文案必须与 _applyMemberRows 同源同步（原来只写 viewMembers/groupFilter，
+      // 切换筛选后空态仍显示上一作用域的文案，全员已绑定时点「未绑定 0」错显「没有匹配的成员」）
+      patch: (rows) => ({ viewMembers: rows, groupFilter: scope, emptyText: EMPTY_TEXT[scope] || EMPTY_TEXT.ALL })
     });
   },
 
@@ -1701,7 +1719,12 @@ _clockNow() {
    */
   onFilterScope(e) {
     const scope = String((e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.scope) || 'ALL');
+    // 2026-12-05：未绑定筛查是超管 / 辅导员专属，普通成员与班委即使构造 data-scope 也触发不了
+    if (scope === 'UNBOUND' && !(this.data.isSuper || this.data.isCounselor)) return;
     if (scope === this.data.groupFilter) return;   // 点两次同一个 chip 不会来回抖
+    // 2026-12-05 单行滚动：直切 UNBOUND（顶部「已绑定」统计格 / 胶囊本身）时把最右侧
+    // 「未绑定」胶囊滚入视野；切回其它作用域清空锚点，下次再切进来才能重新触发滚动。
+    this.setData({ filterIntoView: scope === 'UNBOUND' ? 'mb-chip-unbound' : '' });
     this._applyFilter(scope);
   },
 

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<!--
+  真实样本：青果「我的课表」页（2026-10-10 用户提供，已脱敏：学号/姓名已替换）
+  ============================================================
+  这份是**真正有用的那一层**（课表在 iframe 里，外层源码是空的，见同目录
+  kingosoft-desk-shell-sample.html）。结构特征（每一条都写进了 timetable-html.js）：
+
+  1. 表头 <tr class="H">：首格 <td colspan='2'>（空） + 7 个星期格 ⇒ **8 个 cell**；
+     正文行：上午/下午/晚上那格 rowspan=2 ⇒ 有的行 9 个 cell、有的行 8 个 cell。
+     ⇒ 星期列**只能用反向索引**映射，正向会整体串一天。
+  2. 节次列写的是「一/二/三/四/五」（= 大节），具体小节在单元格的 [x-y] 里：
+     [1-2]→大节1、[3-4]→大节2、[5-6]→大节3、[7-8]→大节4、[9-10]→大节5。
+     ⇒ 与本仓 period(1..5) 的换算 ceil/floor ÷2 正好对上。
+  3. 周次四种写法（缺一种就有课漏掉）：
+       5-12 双 [1-2]      ← 单/双**独立成词**（不是括号包裹、也不带「周」）
+       1,3,5,...,15 单 [5-6]
+       1-12,14-16 单 [5-6]
+       13[5-6]            ← 单周且紧贴括号，没有「周」字
+  4. 同一格可叠多个 <div>：同一门课前半学期在 A 教室、后半学期在 B 教室。
+  5. 顶部信息表里有「课程门数：12」—— 门禁用它与解析出的课程数交叉校验。
+-->
+<meta http-equiv="Content-Type" content="text/html; charset=gbk">
+<title>KINGOSOFT高校教学综合管理服务平台</title>
+<table width='100%'  class='table' style='font-size:14px;border:1px solid #DEDEDE;border-radius:4px;' >
+<tr>
+<td  colspan='8' align='left'>
+&nbsp;学号：000000000099&nbsp;&nbsp;姓名：某某某&nbsp;&nbsp;所在班级：示例专业A1班&nbsp;&nbsp;课程门数：12&nbsp;&nbsp;课程学分：22.5(未处理学分：0.0)&nbsp;&nbsp;环节学分：0.0&nbsp;&nbsp;本学期修读总学分：22.5
+</td>
+</tr>
+</table>
+<table class='table'  id='mytable' style='font-size:14px;border:1px solid #DEDEDE;border-radius:4px;margin-bottom:1px;' >
+<tr class = "H">
+<td class="td0" style='width:5%;padding:0px;' colspan='2'></td>
+<td class="td0" style='width:12%;padding:0px;'><div align="center">星期一</div></td>
+<td class="td0" style='width:12%;padding:0px;'><div align="center">星期二</div></td>
+<td class="td0" style='width:12%;padding:0px;'><div align="center">星期三</div></td>
+<td class="td0" style='width:12%;padding:0px;'><div align="center">星期四</div></td>
+<td class="td0" style='width:12%;padding:0px;'><div align="center">星期五</div></td>
+<td class="td0" style='width:12%;padding:0px;'><div align="center">星期六</div></td>
+<td class="td0" style='width:12%;padding:0px;'><div align="center">星期日</div></td>
+</tr>
+<tr>
+<td class='td1' rowspan='2'><b>上午</b></td>
+<td class='td1'><b>一</b></td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>形势与政策5</font><br>示例老师01 <br>5-12 双 [1-2]<br>3号教学楼208</div>
+</td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>小学人工智能教育</font><br>示例老师05 <br>1-16[1-2]<br>3号教学楼110（教师技能虚拟仿真实验室）</div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k31'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>小学语文课程与教学论</font><br>示例老师10 <br>5-16[1-2]<br>综合实验楼一区212(微课制作实训室)</div>
+</td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>小学综合实践活动设计</font><br>示例老师11 <br>1-16[1-2]<br>3号教学楼110（教师技能虚拟仿真实验室）</div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k36'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k37'></div>
+</td>
+</tr>
+<tr>
+<td class='td1'><b>二</b></td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>微课设计与制作</font><br>示例老师02 <br>1-16[3-4]<br>3号教学楼109（教育技术与远程互动实验室）</div>
+</td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>小学数学课程与教学论</font><br>示例老师06 <br>1-4[3-4]<br>3号教学楼305</div><div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>小学数学课程与教学论</font><br>示例老师06 <br>5-16[3-4]<br>3号教学楼112（科学教育实验室）</div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k43'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>小学语文课程与教学论</font><br>示例老师10 <br>1-4[3-4]<br>3号教学楼303</div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k45'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k46'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k47'></div>
+</td>
+</tr>
+<tr>
+<td class='td1' rowspan='2'><b>下午</b></td>
+<td class='td1'><b>三</b></td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>习近平新时代中国特色社会主义思想概论</font><br>示例老师03 <br>1-16[5-6]<br>3号教学楼213</div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k51'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>小学生心理健康与指导</font><br>示例老师08 <br>1,3,5,7,9,11,13,15 单 [5-6]<br>3号教学楼222</div><div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>小学生心理健康与指导</font><br>示例老师08 <br>2,4,6,8,10,12,14,16 双 [5-6]<br>3号教学楼121</div>
+</td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>习近平新时代中国特色社会主义思想概论</font><br>示例老师03 <br>1-12,14-16 单 [5-6]<br>3号教学楼213</div><div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>习近平新时代中国特色社会主义思想概论</font><br>示例老师03 <br>13[5-6]<br>精神谱系馆</div>
+</td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>儿童文学</font><br>示例老师12 <br>1-16[5-6]<br>3号教学楼205</div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k56'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k57'></div>
+</td>
+</tr>
+<tr>
+<td class='td1'><b>四</b></td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k61'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k62'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k63'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k64'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k65'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k66'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k67'></div>
+</td>
+</tr>
+<tr>
+<td class='td1' rowspan='1'><b>晚上</b></td>
+<td class='td1'><b>五</b></td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k71'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>三笔字</font><br>示例老师07 <br>1-16[9-10]<br>3号教学楼111（三笔字画智能教学实训室）</div>
+</td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>音乐基础</font><br>示例老师09 <br>1-16[9-10]<br>综合实验楼二区302（数码钢琴实训室03）</div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k74'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k75'></div>
+</td>
+<td class='td' style="width:12%;" >
+<div style='padding-bottom:5px;clear:both;'><font style='font-weight: bolder'>移动互联网时代的信息安全与防护</font><br>网络教师 <br>7-14[9-10]<br>线上教学</div>
+</td>
+<td class='td' style="width:12%;" >
+<div class='div_nokb' id='k77'></div>
+</td>
+</tr>
+</table>

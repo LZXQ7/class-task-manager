@@ -8,7 +8,7 @@
      「在弹层里滑到底 → 后面的页面跟着一起滑」就是这么来的。
      page-meta 的 page-style 是官方/社区验证的锁页面滚动方案（Vant Weapp 的 popup 同款）。
      ⚠️ 新增 / 改名的弹层 show 标志必须同步进下面表达式，否则 scripts/check-scroll-lock.js 会报错。 -->
-<page-meta page-style="{{(sheetShow || anncSheetShow || npopSheetShow || leaveHomeShow || courseInfoShow || pinDetailShow) ? 'overflow:hidden' : ''}}"></page-meta>
+<page-meta page-style="{{(sheetShow || anncSheetShow || npopSheetShow || leaveHomeShow || courseInfoShow || courseBriefShow || pinDetailShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
 <view class="page home {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}} {{tClass}}">
 
@@ -157,25 +157,26 @@
       <tilt-card wx:if="{{!isCounselor}}">
       <!-- 🔴 2026-11-16：值日卡是**展示卡不是按钮**，用户要求去掉按住效果。
            移除 hover-class/data-pressable（全局按压机制），保留 bindtap=onHero：
-           有值日时点击仍可打开值日详情（onHero 内部有 myDuty 判空，无值日时点击无副作用）。 -->
+           有值日时点击仍可打开值日详情（onHero 内部有 heroDuty 判空，无值日时点击无副作用）。
+           🔴 2026-12-06：今日/明日/未来最近已发布统一从 heroDuty 取（同伴与「查看详情 ›」不再只认 myDuty）。 -->
       <view class="hero {{hero ? hero.cls : 'plain small'}} st-item st-2" bindtap="onHero">
-        <block wx:if="{{myDuty || tomorrowDuty}}">
+        <block wx:if="{{heroDuty}}">
           <view class="hero-top">
             <view class="hero-chip">{{periodText}}</view>
             <view class="hero-chip right">
               {{hero.status}}
-              <view wx:if="{{myDuty && myDuty.status === 'ONGOING'}}" class="hero-dot"></view>
+              <view wx:if="{{heroDuty.status === 'ONGOING'}}" class="hero-dot"></view>
             </view>
           </view>
           <view class="hero-title" style="color:{{hero.titleColor}}">{{hero.title}}</view>
           <view class="hero-sub" style="color:{{hero.subColor}}">{{heroSub}}</view>
           <view class="hero-bottom">
             <view class="hero-peers">
-              <text class="hero-peer-text" wx:if="{{myDuty && myDuty.peers.length}}">
-                和 {{myDuty.peers[0].name}}<block wx:if="{{myDuty.peers.length > 1}}">、{{myDuty.peers[1].name}}</block> 一起
+              <text class="hero-peer-text" wx:if="{{heroDuty.peers && heroDuty.peers.length}}">
+                和 {{heroDuty.peers[0].name}}<block wx:if="{{heroDuty.peers.length > 1}}">、{{heroDuty.peers[1].name}}</block> 一起
               </text>
             </view>
-            <text wx:if="{{myDuty}}" class="hero-more" style="color:{{hero.subColor}}">查看详情 ›</text>
+            <text class="hero-more" style="color:{{hero.subColor}}">查看详情 ›</text>
           </view>
         </block>
         <block wx:else>
@@ -238,7 +239,9 @@
                 <text wx:if="{{item.groupScope}}" class="tag {{item.groupScope === 'A' ? 'ga' : 'gb'}}">{{item.groupScope}} 组</text>
                 <view wx:else class="tag all">全体</view>
               </block>
-              <view wx:if="{{item.current}}" class="tag now">进行中</view>
+              <!-- 2026-12-05 方案2：下一节高亮 / 进行中倒计时（状态文案由 JS 纯函数派生） -->
+              <view wx:if="{{item.next}}" class="tag next">{{item.stateText}}</view>
+              <view wx:elif="{{item.current}}" class="tag now">{{item.stateText || '进行中'}}</view>
             </view>
           </block>
           <block wx:else>
@@ -249,8 +252,12 @@
           <!-- ⚠️ 选修课**不加 tappable**（2026-10-16）：它不驱动值日、也没有课堂情况名单
                （onCourseTap 里对 isPersonal 直接 return）⇒ 点了没反应反而像坏了，
                不如做成纯展示行。 -->
-            <view wx:for="{{sessions}}" wx:key="key"
-              class="course-row {{item.isMine ? 'mine' : ''}} {{item.done ? 'done' : ''}} {{item.isPersonal ? 'personal' : ''}} {{item.current ? 'current' : ''}}">
+            <!-- 2026-12-05：普通成员也可点今日课次 → 只读课次信息弹层；个人选修课仍由
+                 onCourseTap 的 isPersonal 守卫拦住，hover 也为空，保持纯展示行。 -->
+            <view wx:for="{{sessions}}" wx:key="key" wx:for-index="ci" data-pressable
+              class="course-row {{item.isMine ? 'mine' : ''}} {{item.done ? 'done' : ''}} {{item.isPersonal ? 'personal' : ''}} {{item.current ? 'current' : ''}}"
+              bindtap="onCourseTap" data-idx="{{ci}}"
+              hover-class="{{item.isPersonal ? '' : 'press-dim'}}" hover-start-time="0" hover-stay-time="60">
               <view class="course-bar {{item.isMine ? 'on' : ''}}"></view>
               <view class="course-side">
                 <text class="course-time">{{item.periodTime ? item.periodTime.start + '-' + item.periodTime.end : '第' + item.period + '节'}}</text>
@@ -264,7 +271,9 @@
                 <text wx:if="{{item.groupScope}}" class="tag {{item.groupScope === 'A' ? 'ga' : 'gb'}}">{{item.groupScope}} 组</text>
                 <view wx:else class="tag all">全体</view>
               </block>
-              <view wx:if="{{item.current}}" class="tag now">进行中</view>
+              <!-- 2026-12-05 方案2：下一节高亮 / 进行中倒计时（状态文案由 JS 纯函数派生） -->
+              <view wx:if="{{item.next}}" class="tag next">{{item.stateText}}</view>
+              <view wx:elif="{{item.current}}" class="tag now">{{item.stateText || '进行中'}}</view>
             </view>
           </block>
         </block>
@@ -486,9 +495,26 @@
       </block>
     </view>
     <view slot="footer" class="ci-foot">
+      <!-- 2026-12-04：课堂情况 1 跳直达该课次考勤。沿用 canCourseInfo / canLeave 权限门控，
+           普通成员看不到弹层，自然也看不到此按钮；catchtap 收口防冒泡误关弹层。 -->
+      <view wx:if="{{canCourseInfo && canLeave}}" class="ci-go" catchtap="onCourseInfoGoAtt" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">去考勤</view>
       <view data-pressable class="ci-copy" bindtap="onCourseInfoCopy" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
         复制课堂情况
       </view>
+    </view>
+  </bottom-sheet>
+
+  <!-- 2026-12-05 方案2：普通成员点今日课次的「课次信息」只读弹层。
+       班委/超管不进这里（onCourseTap 里分流，仍直达上面的课堂情况）；
+       数据全部来自 duty.today 已下发字段，不拉名单、不写库、无复制按钮。
+       ⚠️ show 标志 courseBriefShow 已纳入顶部 page-meta 滚动锁。 -->
+  <bottom-sheet show="{{courseBriefShow}}" title="课次信息" bind:close="onCourseBriefClose">
+    <view class="cb">
+      <view class="cb-name">{{courseBrief.name}}</view>
+      <view class="cb-row"><text class="cb-k">节次 / 时间</text><text class="cb-v">{{courseBrief.periodText}}</text></view>
+      <view class="cb-row"><text class="cb-k">任课教师</text><text class="cb-v">{{courseBrief.teacher || '未填'}}</text></view>
+      <view class="cb-row"><text class="cb-k">教室</text><text class="cb-v">{{courseBrief.room || '未填教室'}}</text></view>
+      <view class="cb-row"><text class="cb-k">分组</text><text class="cb-v">{{courseBrief.groupScope ? courseBrief.groupScope + ' 组' : '全体'}}</text></view>
     </view>
   </bottom-sheet>
 

@@ -17,11 +17,20 @@ const P = {
   review: 'cloudfunctions/common/review-demo.js',
   sql: 'scripts/migrate-attendance.sql',
   home: 'miniprogram/pages/home/index.js',
+  homeWxml: 'miniprogram/pages/home/index.wxml',
   rosterJs: 'miniprogram/pages/roster/index.js',
   rosterWxml: 'miniprogram/pages/roster/index.wxml',
   pageJs: 'miniprogram/pages/attendance/index.js',
   pageWxml: 'miniprogram/pages/attendance/index.wxml',
+  pageWxss: 'miniprogram/pages/attendance/index.wxss',
   pageJson: 'miniprogram/pages/attendance/index.json',
+  histJs: 'miniprogram/pages/attendance-history/index.js',
+  histWxml: 'miniprogram/pages/attendance-history/index.wxml',
+  histWxss: 'miniprogram/pages/attendance-history/index.wxss',
+  modAtt: 'cloudfunctions/admin-web/lib/mod-attendance.js',
+  adminIdx: 'cloudfunctions/admin-web/index.js',
+  adminMod: 'cloudfunctions/admin-web/lib/mod-attendance.js',
+  adminApp: 'cloudfunctions/admin-web/public/app.js',
   appJson: 'miniprogram/app.json',
   legal: 'miniprogram/data/legal.js'
 };
@@ -68,9 +77,10 @@ function fails(S) {
   const app = JSON.parse(S.appJson);
   ck((app.pages || []).includes('pages/attendance/index'), 'app.json 注册 pages/attendance/index');
   ['pageJs', 'pageWxml', 'pageJson'].forEach((k) => ck(!!S[k], P[k] + ' 存在'));
-  ck(/<page-meta page-style="\{\{sheetShow \? 'overflow:hidden' : ''\}\}"><\/page-meta>/.test(S.pageWxml), '新页唯一 page-meta 覆盖点名弹层');
-  ck(/<nav-bar[^>]*show-back="\{\{true\}\}"[^>]*sheet-open="\{\{sheetShow\}\}"/.test(S.pageWxml), '新页有返回键且 sheet-open 接线');
-  ck(/onSessionTap/.test(S.pageJs) && /onDateChange/.test(S.pageJs) && /onFilterChange/.test(S.pageJs), '新页支持选课次 / 选日期 / A-B 筛选');
+  // 2026-12-04：离开守卫（guardShow）与点名弹层共用滚动锁与 sheet-open，但开关独立
+  ck(/<page-meta page-style="\{\{\(sheetShow \|\| guardShow\) \? 'overflow:hidden' : ''\}\}"><\/page-meta>/.test(S.pageWxml), '新页唯一 page-meta 覆盖点名弹层与离开守卫');
+  ck(/<nav-bar[^>]*show-back="\{\{true\}\}"[^>]*sheet-open="\{\{sheetShow \|\| guardShow\}\}"/.test(S.pageWxml), '新页有返回键且 sheet-open 接线（含守卫）');
+  ck(/onSessionTap/.test(S.pageJs) && /onDateChange/.test(S.pageJs) && /onGroupFilterChange/.test(S.pageJs), '新页支持选课次 / 选日期 / 唯一分组筛选');
   ck(/noText: pad2\(m\.seq\)/.test(S.pageJs), '卡片显示学号后两位（补零）');
   ck(/public: this\.data\.canManage \? 'manage' : 'read'/.test(S.pageJs),
     '名单档位与成员页同源：班委走 read，超管/辅导员走 manage（否则名单恒空）');
@@ -82,12 +92,188 @@ function fails(S) {
   ck(/api\.courseListWeek\(this\._payload\(\{ week: wk \}\)/.test(S.pageJs), '课次走 course.listWeek 真源（含周次规则/调课）');
   ck(/if \(!s\.classDate \|\| s\.classDate !== date\) return false;/.test(S.pageJs), '按 classDate 过滤当天实际生效课次');
   ck(/const wk = this\._weekOf\(this\.data\.date\)/.test(S.pageJs), '按所选日期算周次');
-  ck(/sessionFilter: g \|\| 'ALL'/.test(S.pageJs) && /filter: g \|\| 'ALL'/.test(S.pageJs),
-    '课次筛选与成员筛选默认当前账号分组，无 A/B 分组回落全体');
-  ck(/onSessionFilterChange/.test(S.pageJs) && /bind:change="onSessionFilterChange"/.test(S.pageWxml),
-    '课次分组筛选 handler 已接线到 segmented');
+  ck(/const scopeParam = hasScope \? \(\(o\.scope === 'A' \|\| o\.scope === 'B'\) \? o\.scope : 'ALL'\) : '';/.test(S.pageJs) &&
+    /const initGroup = scopeParam \|\| g \|\| 'ALL';/.test(S.pageJs) &&
+    /groupFilter: initGroup/.test(S.pageJs),
+    '直达课次适用组优先；无直达参数时默认跟随本账号分组，无 A/B 回落全体');
+  ck(/onGroupFilterChange/.test(S.pageJs) && /bind:change="onGroupFilterChange"/.test(S.pageWxml) &&
+    /value="\{\{groupFilter\}\}"/.test(S.pageWxml),
+    '唯一分组筛选 handler 已接线到 segmented');
   ck(/weekdayText: util\.weekdayShort\(util\.weekdayOfNum\(date\)\)/.test(S.pageJs) && /周\{\{weekdayText\}\}/.test(S.pageWxml),
     '当天星期文案从 date 现算并展示（禁止悬空 dow）');
+
+  /* ---- 分组去重 + 人数居中 + 历史考勤（2026-12-03 新需求） ---- */
+  ck(!/onFilterChange|value="\{\{filter\}\}"/.test(S.pageWxml), '下方不再有第二处分组切换入口');
+  ck(/class="at-count-row"/.test(S.pageWxml) && /\.at-count\s*\{[^}]*text-align:\s*center/.test(S.pageWxss),
+    '应点人数只读派生且居中显示');
+  ck(/const scoped = \(this\.data\.members \|\| \[\]\)\.filter\(\(m\) => group === 'ALL' \|\| m\.groupTag === group\)/.test(S.pageJs),
+    '保存覆盖当前可见组全部成员（不被筛选漏人，也不写错组）');
+  ck(/const group = s && \(s\.scope === 'A' \|\| s\.scope === 'B'\) \? s\.scope : this\.data\.groupFilter/.test(S.pageJs),
+    '点分组课自动吸附唯一开关，避免切组后名单不变（M5）');
+  ck(/padding: 16rpx 32rpx 24rpx/.test(S.pageWxss) &&
+    /env\(safe-area-inset-bottom\)/.test(S.pageWxss),
+    '点名面板状态区左右留白 + 底部按钮安全区留白');
+  ck(/onHistoryOpen/.test(S.pageJs) && /\/pages\/attendance-history\/index/.test(S.pageJs) &&
+    (JSON.parse(S.appJson).pages || []).includes('pages/attendance-history/index'),
+    '考勤页有历史入口且新页已注册');
+  ck(/attendanceHistory:\s*\{[\s\S]*?guard\.requireLeaveView\(ctx\)/.test(S.adjust) &&
+    /attendanceHistoryDetail:\s*\{[\s\S]*?guard\.requireLeaveView\(ctx\)/.test(S.adjust),
+    '历史查询两条后端 action 只读同闸（班级隔离）');
+  ck(/attendanceHistory: C\('adjust', 'attendanceHistory'\)/.test(S.api) &&
+    /attendanceHistoryDetail: C\('adjust', 'attendanceHistoryDetail'\)/.test(S.api) &&
+    /api\.attendanceHistory\(/.test(S.histJs) && /api\.attendanceHistoryDetail\(/.test(S.histJs),
+    '历史页前后端 API 接线完整');
+  ck(/empty-state/.test(S.histWxml) && /skeleton/.test(S.histWxml), '历史页有加载态与空态');
+
+  /* ---- 迟到分钟选填 + 历史明细只显示三类（2026-12-03 增量） ---- */
+  ck(/function normLate\(n\)[\s\S]{0,140}return v > 0 \? Math\.min\(120, Math\.max\(1, Math\.round\(v\)\)\) : 0;/.test(S.pageJs),
+    '前端 normLate 纯函数：未填=0、填了收敛 1~120（M5 单一真源）');
+  ck(/actLateMinutes: 0,\s*\n\s*actLateCustom: ''/.test(S.pageJs), '点名弹层默认不预选迟到分钟档位');
+  ck(/const same = !this\.data\.actLateCustom && this\.data\.actLateMinutes === n;/.test(S.pageJs) &&
+    /actLateMinutes: same \? 0 : n/.test(S.pageJs), '再点已选档位可取消选中（回到不填）');
+  ck(/tag = normLate\(a\.lateMinutes\) > 0 \? \('迟到 ' \+ normLate\(a\.lateMinutes\) \+ ' 分'\) : '迟到';/.test(S.pageJs),
+    '卡片角标：>0 才拼分钟，未填只显示「迟到」（不出现「迟到 0 分」）');
+  ck(/const minutes = status === 'LATE' \? normLate\(raw\) : 0;/.test(S.pageJs), 'onActSave 允许 LATE + 0 分钟');
+  ck(/lateMinutes: st === 'LATE' \? normLate\(a\.lateMinutes\) : 0/.test(S.pageJs), 'onSaveAll 允许 LATE + 0 分钟');
+  ck(/迟到分钟（选填，可不填）/.test(S.pageWxml) && /不填只记「迟到」/.test(S.pageWxml),
+    '点名面板明确标注「选填 / 可不填」');
+  ck(/hint: '分钟数选填，可不填'/.test(S.pageJs), '状态选项提示语标明选填');
+  ck(/rawLate > 0 \? Math\.min\(120, Math\.max\(1, Math\.round\(rawLate\)\)\) : 0/.test(S.adjust),
+    '后端 attendanceSave 放宽：LATE 允许 0，填了收敛 1~120');
+  ck(/AND a\.status <> 'NORMAL'/.test(S.adjust), '后端历史明细 SQL 排除正常出勤者');
+  ck(/\.filter\(\(x\) => x\.status === 'LEAVE' \|\| x\.status === 'LATE' \|\| x\.status === 'ABSENT'\)/.test(S.histJs),
+    '历史明细前端防御过滤：仅请假/迟到/旷课（兼容后端未部署）');
+  ck(/本节课全勤，无请假、迟到、旷课/.test(S.histWxml), '历史明细空态明确提示全勤');
+  ck(/extraText: x\.status === 'LATE' && Number\(x\.lateMinutes\) > 0/.test(S.histJs),
+    '历史明细迟到分钟 >0 才拼分钟（不出现「迟到 0 分」）');
+
+  /* ---- 2026-12-04 全链路 4 处缺陷（M1 同源多点 / M3 静默失败 / M5 状态语义） ---- */
+  // ① 写入：课次 scope 是硬边界；请假人未显式点选不写 NORMAL
+  ck(/const scope = s\.scope === 'A' \|\| s\.scope === 'B' \? s\.scope : '';/.test(S.pageJs),
+    'onSaveAll 以课次 scope 为硬边界（单组课不跨组写入）');
+  ck(/const group = scope \|\| this\.data\.groupFilter \|\| 'ALL';/.test(S.pageJs),
+    '保存范围不被 groupFilter 反向污染');
+  ck(/if \(lv\[m\.id\] && !explicit\[m\.id\]\) return null;/.test(S.pageJs),
+    '请假人未显式点选不默认写 NORMAL（请假为权威真源）');
+  ck(/this\._explicitIds\[id\] = 1;/.test(S.pageJs), '显式点名有追踪，可覆盖请假');
+  // ② 首屏 / 切日期自动吸附；手动切组不吸附
+  ck(/_applySessions\(snapGroup\)/.test(S.pageJs) && (S.pageJs.split('this._applySessions(true)').length - 1) >= 2,
+    '首屏 / 切日期 / 切课次自动吸附课次适用组');
+  ck(/groupFilter: key, searchKey: '', onlyAbnormal: false, sheetShow: false \}, \(\) => this\._applySessions\(\)\);/.test(S.pageJs),
+    '手动切 groupFilter 不吸附，仍能查看其它组课次');
+  // ③ 两端读端同源：课次 scope 过滤 + 请假权威去重
+  ck(/const gt = String\(x\.groupTag \|\| ''\);/.test(S.adjust) &&
+    /if \(\(y\.scope === 'A' \|\| y\.scope === 'B'\) && gt !== y\.scope\) return;/.test(S.adjust),
+    'adjust 汇总按课次 scope 过滤请假，不串组');
+  ck(/AND NOT EXISTS \([\s\S]{0,200}leave_request/.test(S.adjust) &&
+    /AND NOT EXISTS \([\s\S]{0,200}leave_request/.test(S.adminMod),
+    '两端汇总把请假人从出勤扣除，消除重复计数');
+  ck(/if \(scope\) \{ sql \+= ' AND m\.group_tag = \?'; args\.push\(scope\); \}/.test(S.adjust) &&
+    /if \(scope\) \{ ls \+= ' AND m\.group_tag = \?'; la\.push\(scope\); \}/.test(S.adjust),
+    'adjust 明细考勤与请假都按课次 scope 过滤');
+  ck(/if \(scope\) \{ sql \+= ' AND m\.group_tag = \?'; args\.push\(scope\); \}/.test(S.adminMod) &&
+    /if \(scope\) \{ ls \+= ' AND m\.group_tag = \?'; la\.push\(scope\); \}/.test(S.adminMod) &&
+    /AND a\.status <> 'NORMAL'/.test(S.adminMod),
+    'admin-web 明细与 adjust 同口径（scope 过滤 + 请假覆盖 NORMAL）');
+  // ④ 历史标签小写类名 + 后台三处展示
+  ck(/statusClass: 'hs-d-tag ' \+ String\(x\.status \|\| ''\)\.toLowerCase\(\)/.test(S.histJs) &&
+    /class="\{\{d\.statusClass\}\}"/.test(S.histWxml) &&
+    !/class="hs-d-tag \{\{d\.status\}\}"/.test(S.histWxml),
+    '历史异常标签 JS 算完整小写类名，WXML 不再动态拼前缀');
+  ck(/var day = v\.date \|\| v\.classDate \|\| '';/.test(S.adminApp) &&
+    /esc\(day\)/.test(S.adminApp) && !/esc\(v\.classDate\)/.test(S.adminApp),
+    '后台明细标题读后端实际返回的 date（classDate 仅作兜底）');
+  ck(/Number\(r\.lateMinutes\) > 0 \? \('迟到 ' \+ r\.lateMinutes \+ ' 分'\) : '迟到'/.test(S.adminApp),
+    '后台迟到 0 分钟只显示「迟到」');
+  ck(/var leaveReason = \{ PUBLIC: '公假', SICK: '病假', PERSONAL: '事假', OTHER: '其他' \};/.test(S.adminApp) &&
+    /leaveReason\[r\.reason\] \|\| '请假'/.test(S.adminApp),
+    '后台请假原因中文映射 + 未知兜底');
+
+  /* 行为回放：normLate 真跑，钉死选填语义 */
+  const nm = /function normLate\(n\) \{[\s\S]*?\n\}/.exec(S.pageJs);
+  ck(!!nm, '能抽到 normLate 函数体');
+  if (nm) {
+    const norm = new Function('return ' + nm[0])();
+    ck(norm(0) === 0 && norm('') === 0 && norm(null) === 0, 'normLate：未填/0 = 0');
+    ck(norm(5) === 5 && norm('5') === 5, 'normLate：档位值原样保留');
+    ck(norm(1) === 1 && norm(120) === 120 && norm(200) === 120, 'normLate：1~120 收敛');
+    ck(norm(-3) === 0, 'normLate：负数按未填处理');
+  }
+
+  /* ---- 2026-12-04 方案一：防误丢 + 首页 1 跳直达（纯前端） ---- */
+  ck(/onCourseInfoGoAtt/.test(S.home) && /catchtap="onCourseInfoGoAtt"/.test(S.homeWxml) &&
+    /wx:if="\{\{canCourseInfo && canLeave\}\}" class="ci-go"/.test(S.homeWxml) &&
+    /wx\.navigateTo\(\{[\s\S]{0,300}\/pages\/attendance\/index/.test(S.home),
+    '首页课堂情况「去考勤」1 跳直达且权限门控（canCourseInfo && canLeave）');
+  ck(/courseInfoDate: util\.todayStr\(\)/.test(S.home) &&
+    /courseInfoSessionId: Number\(s\.sessionId\) \|\| Number\(s\.id\) \|\| 0/.test(S.home) &&
+    /courseInfoScope:/.test(S.home),
+    '直达携带 date / sessionId / scope 与考勤页 onLoad 对齐');
+  ck(/const target = this\._targetSessionId \|\| 0;/.test(S.pageJs) &&
+    /if \(idx >= 0\) this\._targetSessionId = 0;/.test(S.pageJs),
+    '按 sessionId 精确定位直达课次，找到后清目标不干扰后续切课');
+  ck(/this\._savedAtt = this\._snapAtt\(\)/.test(S.pageJs) &&
+    /dirtyCount: this\._dirtyOf\(\)/.test(S.pageJs) &&
+    /  _dirtyOf\(\) \{/.test(S.pageJs),
+    '_savedAtt 基线快照 + dirtyCount 变更追踪');
+  ck(/if \(this\._guardThen\(\(\) => this\._doSessionTap\(i\)\)\) return;/.test(S.pageJs) &&
+    /if \(this\._guardThen\(\(\) => this\._doDateChange\(d\)\)\) return;/.test(S.pageJs) &&
+    /if \(this\._guardThen\(\(\) => this\._doGroupFilter\(key\)\)\) return;/.test(S.pageJs) &&
+    /if \(this\._guardThen\(\(\) => wx\.navigateBack\(\)\)\) return;/.test(S.pageJs),
+    '切课/切日期/切组/返回四条路径全部先过守卫');
+  ck(/guardShow/.test(S.pageWxml) && /<dialog/.test(S.pageWxml) &&
+    /"dialog": "\.\.\/\.\.\/components\/dialog\/index"/.test(read('miniprogram/pages/attendance/index.json')),
+    '离开确认走站内 dialog（组件已注册）');
+  ck(!/wx\.showModal/.test(S.pageJs), '点名页不用原生 wx.showModal 白板弹窗');
+  ck(/wx\.enableAlertBeforeUnload/.test(S.pageJs) && /wx\.disableAlertBeforeUnload/.test(S.pageJs),
+    '系统右滑/物理返回兜底，且无脏数据时及时关闭');
+  ck(/statusCounts/.test(S.pageJs) && /statusCounts\.normal/.test(S.pageWxml) &&
+    /statusCounts\.absent/.test(S.pageWxml),
+    '实时状态计数栏正常/请假/迟到/旷课齐全');
+  ck(/onSearchInput/.test(S.pageJs) && /onOnlyAbnormalTap/.test(S.pageJs) &&
+    /只改 viewMembers/.test(S.pageJs) &&
+    /const scoped = \(this\.data\.members \|\| \[\]\)\.filter/.test(S.pageJs),
+    '搜索/仅看异常只作用展示层，保存集合仍按 groupFilter 派生');
+  ck(/if \(lv\[m\.id\] && !explicit\[m\.id\]\) return null;/.test(S.pageJs),
+    '请假人未显式点选不写考勤表（协查缺陷①：不重复算出勤）');
+  ck(/dirtyCount \? '保存考勤（' \+ dirtyCount \+ ' 处未保存）'/.test(S.pageWxml),
+    '主保存按钮实时显示未保存变更数');
+
+  /* ---- 2026-12-04 方案二：历史按成员汇总 + 快捷时段（前端 + adjust/admin-web 只读） ---- */
+  ck(/attendanceMemberStats:\s*\{[\s\S]*?guard\.requireLeaveView\(ctx\)/.test(S.adjust) &&
+    /attendanceMemberDetail:\s*\{[\s\S]*?guard\.requireLeaveView\(ctx\)/.test(S.adjust),
+    '两条成员只读 action 走 requireLeaveView + resolveClassId 班级隔离');
+  ck(/AND \(s\.group_scope IS NULL OR s\.group_scope = '' OR s\.group_scope = m\.group_tag\)/.test(S.adjust),
+    '成员聚合 JOIN session 做课次 group_scope 隔离（协查缺陷②）');
+  const memberSec = S.adjust.slice(S.adjust.indexOf('attendanceMemberStats:'));
+  ck(!/SUM\(a\.status = 'NORMAL'\)/.test(memberSec) &&
+    /SUM\(a\.status = 'ABSENT'\) AS absentCount/.test(memberSec),
+    '成员聚合只收 ABSENT/LATE，不把 NORMAL 计入异常');
+  ck(/attendanceMemberStats: C\('adjust', 'attendanceMemberStats'\)/.test(S.api) &&
+    /attendanceMemberDetail: C\('adjust', 'attendanceMemberDetail'\)/.test(S.api) &&
+    /api\.attendanceMemberStats\(/.test(S.histJs) && /api\.attendanceMemberDetail\(/.test(S.histJs),
+    '成员汇总/明细前后端 API 接线完整');
+  ck(/quickRanges/.test(S.histJs) && /_rangeOf\(/.test(S.histJs) &&
+    /cfg\.termStart/.test(S.histJs) &&
+    /dateFrom: r\.from, dateTo: r\.to, quickRange: kind/.test(S.histJs),
+    '本周/本月/本学期快捷区间，本学期起日与 config.termStart 同源');
+  ck(/viewModes/.test(S.histJs) && /\{\{viewMode === 'session'\}\}/.test(S.histWxml) &&
+    /\{\{viewMode === 'member'\}\}/.test(S.histWxml) &&
+    /bind:change="onViewModeChange"/.test(S.histWxml),
+    '按课次/按成员双视图切换接线');
+  ck(/statusKey: String\(x\.status/.test(S.histJs) && /\{\{d\.statusKey\}\}/.test(S.histWxml) &&
+    /\.hs-d-tag\.leave/.test(S.histWxss) && /\.hs-d-tag\.absent/.test(S.histWxss),
+    '异常标签类名 JS 算好小写并补齐 WXSS（协查缺陷③：类名失效）');
+  ck(/memberStats,\s*memberDetail/.test(S.modAtt) &&
+    /app\.get\('\/api\/attendance\/member-stats', requirePerm\('attendance'\)/.test(S.adminIdx) &&
+    /app\.get\('\/api\/attendance\/member-detail', requirePerm\('attendance'\)/.test(S.adminIdx) &&
+    /data-at-view="member"/.test(S.adminApp) &&
+    /api\('\/api\/attendance\/member-stats\?'/.test(S.adminApp),
+    '后台按成员只读视图（模块 + 两路由 + 前端切换）同口径');
+  ck(/atLeaveText\(r\.reason\)/.test(S.adminApp) &&
+    /v\.date \|\| v\.classDate/.test(S.adminApp) &&
+    /Number\(r\.lateMinutes\) > 0 \? \('迟到 '/.test(S.adminApp),
+    '后台明细请假中文码 + 补日期 + 迟到 0 分修复（协查缺陷④）');
 
   /* ---- 成员与分组页入口 ---- */
   const actions = /<view wx:if="\{\{canRosterEdit \|\| canLeave\}\}" class="mb-actions">([\s\S]*?)<\/view>\s*<!-- 筛选/.exec(S.rosterWxml);
@@ -189,15 +375,140 @@ variant('名单档位写死 manage（班委被 40003 ⇒ 名单恒空）', (V) =
   V.pageJs = V.pageJs.replace("public: this.data.canManage ? 'manage' : 'read'", "public: 'manage'");
 });
 variant('课次不再按 classDate 过滤当天', (V) => {
-  V.pageJs = V.pageJs.replace('if (!s.classDate || s.classDate !== date) return false;', '');
+  // 自动吸附后同一过滤出现在首屏与吸附两条路径，必须两处都改掉才算真变异（M2）
+  V.pageJs = V.pageJs.split('if (!s.classDate || s.classDate !== date) return false;').join('');
 });
-variant('两个分组筛选默认写死全体', (V) => {
-  V.pageJs = V.pageJs.replace("sessionFilter: g || 'ALL',\n      filter: g || 'ALL',", "sessionFilter: 'ALL',\n      filter: 'ALL',");
+variant('唯一分组默认写死全体', (V) => {
+  V.pageJs = V.pageJs.replace("groupFilter: initGroup,", "groupFilter: 'ALL',");
 });
-variant('课次分组筛选没接到 segmented', (V) => {
-  V.pageWxml = V.pageWxml.replace('bind:change="onSessionFilterChange"', 'bind:change="onFilterChange"');
+variant('唯一分组没接到 segmented', (V) => {
+  V.pageWxml = V.pageWxml.replace('bind:change="onGroupFilterChange"', 'bind:change="onFilterChange"');
+});
+variant('应点人数不再居中', (V) => {
+  V.pageWxss = V.pageWxss.replace(
+    '.at-count { font-size: 23rpx; color: var(--text-3); text-align: center; }',
+    '.at-count { font-size: 23rpx; color: var(--text-3); }'
+  );
+});
+variant('历史入口跳回考勤页', (V) => {
+  V.pageJs = V.pageJs.replace("'/pages/attendance-history/index?classId='", "'/pages/attendance/index?classId='");
+});
+variant('默认又预选 5 分钟', (V) => { V.pageJs = V.pageJs.replace('actLateMinutes: 0,', 'actLateMinutes: 5,'); });
+variant('normLate 又写死最小 1', (V) => {
+  V.pageJs = V.pageJs.replace('return v > 0 ? Math.min(120, Math.max(1, Math.round(v))) : 0;',
+    'return Math.min(120, Math.max(1, Math.round(v) || 1));');
+});
+variant('档位不能取消选中', (V) => {
+  V.pageJs = V.pageJs.replace("const same = !this.data.actLateCustom && this.data.actLateMinutes === n;", 'const same = false;');
+});
+variant('卡片角标写死拼分钟', (V) => {
+  V.pageJs = V.pageJs.replace("tag = normLate(a.lateMinutes) > 0 ? ('迟到 ' + normLate(a.lateMinutes) + ' 分') : '迟到';",
+    "tag = '迟到 ' + a.lateMinutes + ' 分';");
+});
+variant('onActSave 又强制至少 1 分', (V) => {
+  V.pageJs = V.pageJs.replace("const minutes = status === 'LATE' ? normLate(raw) : 0;",
+    "const minutes = status === 'LATE' ? Math.max(1, normLate(raw)) : 0;");
+});
+variant('后端又强制至少 1 分', (V) => {
+  V.adjust = V.adjust.replace('? (rawLate > 0 ? Math.min(120, Math.max(1, Math.round(rawLate))) : 0)',
+    '? Math.min(120, Math.max(1, rawLate || 1))');
+});
+variant('历史明细后端不再排除正常出勤', (V) => {
+  V.adjust = V.adjust.split("   AND a.status <> 'NORMAL'").join('   AND 1=1');
+});
+variant('历史明细前端不再防御过滤', (V) => {
+  V.histJs = V.histJs.replace(".filter((x) => x.status === 'LEAVE' || x.status === 'LATE' || x.status === 'ABSENT')", '');
+});
+variant('历史明细空态改回旧文案', (V) => {
+  V.histWxml = V.histWxml.replace('本节课全勤，无请假、迟到、旷课', '该场没有异常记录');
+});
+variant('历史明细迟到 0 分照拼', (V) => {
+  V.histJs = V.histJs.split("x.status === 'LATE' && Number(x.lateMinutes) > 0 ?").join("x.status === 'LATE' ?");
+});
+variant('onSaveAll 不再用课次 scope 硬边界', (V) => {
+  V.pageJs = V.pageJs.replace("const group = scope || this.data.groupFilter || 'ALL';", "const group = this.data.groupFilter || 'ALL';");
+});
+variant('请假人又默认写 NORMAL', (V) => {
+  V.pageJs = V.pageJs.replace('if (lv[m.id] && !explicit[m.id]) return null;', '');
+});
+variant('首屏 / 切日期不再吸附课次适用组', (V) => {
+  V.pageJs = V.pageJs.split('this._applySessions(true)').join('this._applySessions()');
+});
+variant('手动切组也吸附（无法查看其它组）', (V) => {
+  V.pageJs = V.pageJs.replace("groupFilter: key, searchKey: '', onlyAbnormal: false, sheetShow: false }, () => this._applySessions());",
+    "groupFilter: key, searchKey: '', onlyAbnormal: false, sheetShow: false }, () => this._applySessions(true));");
+});
+variant('adjust 汇总请假又串组', (V) => {
+  V.adjust = V.adjust.replace("if ((y.scope === 'A' || y.scope === 'B') && gt !== y.scope) return;", '');
+});
+variant('adjust 汇总又重复计数', (V) => {
+  V.adjust = V.adjust.split("AND NOT EXISTS (").join("AND 1=1 OR NOT EXISTS (");
+});
+variant('admin-web 明细又不排除 NORMAL（请假盖成正常）', (V) => {
+  // 两处明细（场次 / 按成员）都要翻红：replace 只改第一处会让另一处继续满足判据（假绿）
+  V.adminMod = V.adminMod.split("   AND a.status <> 'NORMAL'").join('   AND 1=1 ');
+});
+variant('历史标签又动态拼大写状态', (V) => {
+  V.histWxml = V.histWxml.replace('class="{{d.statusClass}}"', 'class="hs-d-tag {{d.status}}"');
+});
+variant('后台标题又读 classDate', (V) => {
+  V.adminApp = V.adminApp.replace('esc(day)', 'esc(v.classDate)');
+});
+variant('后台迟到 0 分照拼', (V) => {
+  // 明细与按成员两处都要翻红：replace 只改第一处会让另一处继续满足判据（假绿）
+  V.adminApp = V.adminApp.split("Number(r.lateMinutes) > 0 ? ('迟到 ' + r.lateMinutes + ' 分') : '迟到'")
+    .join("('迟到 ' + r.lateMinutes + ' 分')");
+});
+variant('后台请假原因又不映射', (V) => {
+  V.adminApp = V.adminApp.replace("leaveReason[r.reason] || '请假'", "r.reason || '请假'");
 });
 
-console.log('变异自证：' + caught + '/12 抓到');
-if (base.length || caught !== 12) { console.log('[FAIL] 考勤门禁未通过'); process.exit(1); }
+/* ---- 2026-12-04 新增变异（两线合并：方案一 / 方案二 + 4 处缺陷）---- */
+variant('首页「去考勤」取消权限门控', (V) => {
+  V.homeWxml = V.homeWxml.replace('wx:if="{{canCourseInfo && canLeave}}" class="ci-go"', 'class="ci-go"');
+});
+variant('直达丢掉 sessionId', (V) => {
+  V.home = V.home.replace('courseInfoSessionId: Number(s.sessionId) || Number(s.id) || 0,', 'courseInfoSessionId: 0,');
+});
+variant('脏态基线不再随云端刷新', (V) => {
+  // 1.0.9.35 起该语句有三处（无课次清空 / 云端对账 / 保存后前移）；
+  // 变异必须全替换，否则只打掉第一处会被另两处擎住造成 M2 假绿。
+  V.pageJs = V.pageJs.split('this._savedAtt = this._snapAtt();').join('// baseline dropped');
+});
+variant('切课绕过离开守卫', (V) => {
+  V.pageJs = V.pageJs.replace('if (this._guardThen(() => this._doSessionTap(i))) return;', '');
+});
+variant('系统返回兜底被删', (V) => {
+  V.pageJs = V.pageJs.split('wx.enableAlertBeforeUnload').join('wx.noSuchAlert');
+});
+variant('展示层搜索污染保存集合（保存改筛 viewMembers 漏人）', (V) => {
+  V.pageJs = V.pageJs.replace('const scoped = (this.data.members || []).filter', 'const scoped = (this.data.viewMembers || []).filter');
+});
+variant('成员聚合去掉课次 group_scope 隔离', (V) => {
+  V.adjust = V.adjust.split("   AND (s.group_scope IS NULL OR s.group_scope = '' OR s.group_scope = m.group_tag) ").join('   AND 1=1 ');
+});
+variant('成员聚合又把 NORMAL 算进异常', (V) => {
+  // 只改成员聚合段：attendanceHistory 本就有 ABSENT→absentCount，全局 replace 会打偏（M2）
+  const k = V.adjust.indexOf('attendanceMemberStats:');
+  V.adjust = V.adjust.slice(0, k) + V.adjust.slice(k)
+    .replace("SUM(a.status = 'ABSENT') AS absentCount", "SUM(a.status = 'NORMAL') AS absentCount");
+});
+variant('本学期快捷区间改成硬编码日期', (V) => {
+  V.histJs = V.histJs.replace('const ts = String(cfg.termStart || \'\');', "const ts = '2026-09-14';");
+});
+variant('双视图切换被移除', (V) => {
+  V.histWxml = V.histWxml.replace('bind:change="onViewModeChange"', 'bind:change="onGroupFilterChange"');
+});
+variant('异常标签类名改回大写（WXSS 失配）', (V) => {
+  V.histWxml = V.histWxml.split('class="hs-d-tag {{d.statusKey}}"').join('class="hs-d-tag {{d.status}}"');
+});
+variant('后台按成员视图路由被移除', (V) => {
+  V.adminApp = V.adminApp.replace("api('/api/attendance/member-stats?'", "api('/api/attendance?'");
+});
+variant('后台明细请假码不再翻译', (V) => {
+  V.adminApp = V.adminApp.split('atLeaveText(r.reason)').join('r.reason');
+});
+
+console.log('变异自证：' + caught + '/48 抓到');
+if (base.length || caught !== 48) { console.log('[FAIL] 考勤门禁未通过'); process.exit(1); }
 console.log('[PASS] 考勤门禁 静态 + 行为回放 + 变异自证 全部通过');

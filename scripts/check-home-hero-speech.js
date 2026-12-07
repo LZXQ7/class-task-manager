@@ -51,26 +51,51 @@ function evalLogic(s) {
   /* 需要把 hero 计算段也包含进来（到 this._hasData 之前），验证标题补位 */
   const k2 = j.indexOf('        this._hasData = true;', i);
   const seg = i >= 0 && k > i && k2 > k ? j.slice(i, k2) : '';
-  const HEROTXT = { PENDING: { title: '今天你值日', status: '待值日' } };
+  const HEROTXT = { PENDING: { title: '今天你值日', status: '待值日' },
+    LEAVE: { cls: 'leave', title: '今天你请假了', status: '已请假' } };
   let run = null;
   try {
     // eslint-disable-next-line no-new-func
-    run = new Function('r', 'HERO', 'util', seg + '\nreturn { heroDuty, heroTomorrow, mySpeech, hero, heroSub, periodText, myDuty };');
+    // 2026-12-06：未来预告文案纯函数由门禁注入（生产源码里是模块级函数，抽段真跑时带进来）
+    run = new Function('r', 'HERO', 'util', 'nextDutyText', seg + '\nreturn { heroDuty, heroTomorrow, heroNext, nextDuty, mySpeech, hero, heroSub, periodText, myDuty };');
   } catch (e) {
     run = null;
   }
-  const util = { fmtRoom: (x) => x || '', whenText: (kind, p) => '第' + p + '节' };
+  const util = { fmtRoom: (x) => x || '', whenText: (kind, p) => (kind === 'CLEAN' ? '18点前' : '第' + p + '节') };
+  // 与生产 src 里的 nextDutyText 同口径（东八区墙钟），仅用于抽段真跑
+  const WEEK_CN = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+  const nextDutyText = (today, date) => {
+    const d = String(date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return {};
+    const ms = new Date(d + 'T00:00:00+08:00').getTime();
+    const tms = new Date(String(today) + 'T00:00:00+08:00').getTime();
+    const days = Math.round((ms - tms) / 86400000);
+    return {
+      dateText: Number(d.slice(5, 7)) + '月' + Number(d.slice(8, 10)) + '日',
+      weekText: WEEK_CN[new Date(ms + 8 * 3600 * 1000).getUTCDay()],
+      daysText: days > 0 ? (days + '天后') : (days === 0 ? '今天' : ''),
+      days
+    };
+  };
   const base = { today: '2026-11-26', tomorrow: '2026-11-27', currentWeek: 11, member: { groupTag: 'A' } };
-  let todayOnly = null, tomorrowOnly = null, neither = null, speech = null;
+  let todayOnly = null, tomorrowOnly = null, neither = null, speech = null, nextOnly = null, leaveNext = null;
   if (run) {
     try {
-      todayOnly = run(Object.assign({}, base, { myDuty: { status: 'PENDING', period: 1, room: '410', courseName: '语文', groupScope: 'A', kind: 'COURSE', peers: [] }, myTomorrowDuty: { status: 'PENDING' }, mySpeech: [] }), HEROTXT, util);
-      tomorrowOnly = run(Object.assign({}, base, { myDuty: null, myTomorrowDuty: { status: 'PENDING', period: 3, room: '410', courseName: '数学', groupScope: 'B', kind: 'COURSE', peers: [] }, mySpeech: [] }), HEROTXT, util);
-      neither = run(Object.assign({}, base, { myDuty: null, myTomorrowDuty: null, mySpeech: [] }), HEROTXT, util);
+      todayOnly = run(Object.assign({}, base, { myDuty: { status: 'PENDING', period: 1, room: '410', courseName: '语文', groupScope: 'A', kind: 'COURSE', peers: [] }, myTomorrowDuty: { status: 'PENDING' }, mySpeech: [] }), HEROTXT, util, nextDutyText);
+      tomorrowOnly = run(Object.assign({}, base, { myDuty: null, myTomorrowDuty: { status: 'PENDING', period: 3, room: '410', courseName: '数学', groupScope: 'B', kind: 'COURSE', peers: [] }, mySpeech: [] }), HEROTXT, util, nextDutyText);
+      neither = run(Object.assign({}, base, { myDuty: null, myTomorrowDuty: null, mySpeech: [] }), HEROTXT, util, nextDutyText);
       speech = run(Object.assign({}, base, { myDuty: null, myTomorrowDuty: null, mySpeech: [
         { id: 1, date: '2026-11-26', slot: 'am', time: '08:00', done: true },
         { id: 2, date: '2026-11-27', slot: 'pm', time: '14:30', done: false }
-      ] }), HEROTXT, util);
+      ] }), HEROTXT, util, nextDutyText);
+      // 2026-12-06 新增：今明无值日但有未来已发布值日 → 预告态
+      nextOnly = run(Object.assign({}, base, { myDuty: null, myTomorrowDuty: null,
+        myNextDuty: { id: 9, status: 'PENDING', period: 3, classDate: '2026-12-01', room: '410', courseName: '数学', groupScope: 'B', kind: 'COURSE', peers: [{ name: '张三' }] },
+        mySpeech: [] }), HEROTXT, util, nextDutyText);
+      // 2026-12-07 新增：未来最近一次若本人请假，不得覆写「下次你值日」
+      leaveNext = run(Object.assign({}, base, { myDuty: null, myTomorrowDuty: null,
+        myNextDuty: { id: 10, status: 'LEAVE', period: 3, classDate: '2026-12-01', room: '410', courseName: '数学', groupScope: 'B', kind: 'COURSE', peers: [] },
+        mySpeech: [] }), HEROTXT, util, nextDutyText);
     } catch (e) {
       todayOnly = null;
     }
@@ -86,12 +111,21 @@ function evalLogic(s) {
     tomorrowFallback: !!(tomorrowOnly && tomorrowOnly.heroDuty && tomorrowOnly.heroDuty.courseName === '数学' && tomorrowOnly.heroTomorrow === true),
     tomorrowTitle: !!(tomorrowOnly && tomorrowOnly.hero && tomorrowOnly.hero.title === '明天你值日'),
     neitherEmpty: !!(neither && !neither.heroDuty && !neither.hero),
+    /* 2026-12-06 未来值日预告 */
+    nextFallback: !!(nextOnly && nextOnly.heroDuty && nextOnly.heroDuty.id === 9 && nextOnly.heroNext === true),
+    nextTitle: !!(nextOnly && nextOnly.hero && nextOnly.hero.title === '下次你值日'),
+    nextPlainCls: !!(nextOnly && nextOnly.hero && /next/.test(nextOnly.hero.cls || '')),
+    nextSub: !!(nextOnly && /12月1日/.test(nextOnly.heroSub || '') && /5天后/.test(nextOnly.heroSub || '') && /星期二/.test(nextOnly.heroSub || '') && /第3节/.test(nextOnly.heroSub || '')),
+    /* 2026-12-07：请假态未来值日不覆写「下次你值日」 */
+    leaveNotOverridden: !!(leaveNext && leaveNext.hero && leaveNext.hero.title === '今天你请假了' && !/next/.test(leaveNext.hero.cls || '')),
     /* 演讲文案派生 */
     speechDayText: !!(speech && speech.mySpeech.length === 2 && speech.mySpeech[0].dayText === '今天' && speech.mySpeech[1].dayText === '明天'),
     speechSlotText: !!(speech && speech.mySpeech[0].slotText === '上午' && speech.mySpeech[1].slotText === '下午'),
     speechDoneText: !!(speech && speech.mySpeech[0].doneText === '已演讲' && speech.mySpeech[1].doneText === '未演讲'),
     /* wxml：Hero 卡渲染 */
-    heroBranch: /wx:if="\{\{myDuty \|\| tomorrowDuty\}\}"/.test(w),
+    heroBranch: /wx:if="\{\{heroDuty\}\}"/.test(w),
+    heroDetailAlways: /class="hero-more"/.test(w) && !/wx:if="\{\{myDuty\}\}"[^>]*class="hero-more"/.test(w),
+    heroPeersFromHeroDuty: /heroDuty\.peers/.test(w),
     nodutyKept: /今天没有你的值日/.test(w),
     speechBlock: /class="hero-speech"/.test(w),
     speechLoop: /wx:for="\{\{mySpeech\}\}"/.test(w),
@@ -102,11 +136,15 @@ function evalLogic(s) {
     darkSafe: !/\.hero-speech[^{}]*\{[^}]*#(?:F7F8FA|1D2129|4E5969|86909C)/i.test(css),
     /* 缓存 */
     cacheNew: /tomorrowDuty: patch\.tomorrowDuty, heroTomorrow: patch\.heroTomorrow, mySpeech: patch\.mySpeech/.test(j),
+    cacheNewNext: /nextDuty: patch\.nextDuty, heroDuty: patch\.heroDuty, heroNext: patch\.heroNext/.test(j),
     /* 后端 */
     cloudTomorrow: /myTomorrowDuty/.test(cloud) && /d\.class_date = \?/.test(cloud),
+    cloudNext: /myNextDuty/.test(cloud) && /JOIN schedule_publish sp ON sp\.class_id = d\.class_id AND sp\.week = d\.week AND sp\.status = 'PUBLISHED'/.test(cloud)
+      && /d\.class_date > \?/.test(cloud) && /d\.status NOT IN \('SWAPPED_OUT', 'LEAVE'\)/.test(cloud),
+    cloudFutureSpeech: /pu\.status = 'PUBLISHED'/.test(cloud) && /sp\.class_date > \?/.test(cloud),
     cloudSpeech: /mySpeech/.test(cloud) && /publishStatus/.test(cloud),
     cloudClock: /nowHHmm\(\)/.test(cloud),
-    cloudReturn: /myTomorrowDuty,[\s\S]{0,80}mySpeech,/.test(cloud)
+    cloudReturn: /myTomorrowDuty,[\s\S]{0,120}mySpeech,/.test(cloud) && /myNextDuty,/.test(cloud),
   };
 }
 
@@ -118,6 +156,11 @@ check(S.todayPriority, '今天有值日 ⇒ 显示今天、heroTomorrow=false');
 check(S.tomorrowFallback, '今天没有、明天有 ⇒ 显示明天值日');
 check(S.tomorrowTitle, '明天补位时标题改为「明天你值日」');
 check(S.neitherEmpty, '两天都没有 ⇒ hero 为空（走「今天没有你的值日」）');
+check(S.nextFallback, '2026-12-06：今明无值日、有未来已发布 ⇒ heroDuty 取 nextDuty');
+check(S.nextTitle, '未来预告标题为「下次你值日」');
+check(S.nextPlainCls, '未来预告走 plain + next 柔和态');
+check(S.nextSub, '未来预告副文案含日期/星期/天数/课次（东八区口径）');
+check(S.leaveNotOverridden, '2026-12-07：未来值日若本人请假，不覆写「下次你值日」（今日/明日 LEAVE 展示不受影响）');
 
 console.log('\n── ② 演讲文案派生真跑');
 check(S.speechDayText, '今天/明天分别派生 dayText');
@@ -125,7 +168,8 @@ check(S.speechSlotText, '上午/下午分别派生 slotText');
 check(S.speechDoneText, '已演讲/未演讲分别派生 doneText');
 
 console.log('\n── ③ 渲染与样式');
-check(S.heroBranch, 'Hero 卡按 myDuty || tomorrowDuty 显示');
+check(S.heroBranch, 'Hero 卡按唯一展示对象 heroDuty 显示（含未来值日）');
+check(S.heroDetailAlways && S.heroPeersFromHeroDuty, '同伴与「查看详情 ›」统一从 heroDuty 取（明日/下次也可见）');
 check(S.nodutyKept, '「今天没有你的值日」兜底文案还在');
 check(S.speechBlock && S.speechLoop, 'Hero 卡内有课前演讲区并遍历 mySpeech');
 check(S.speechBinds, '演讲行渲染 dayText / slotText / doneText');
@@ -135,29 +179,42 @@ check(S.darkSafe, '演讲区未写死浅底深字');
 
 console.log('\n── ④ 缓存与后端');
 check(S.cacheNew, '首页缓存写入含明天值日/演讲新字段');
+check(S.cacheNewNext, '首页缓存写入含未来值日/唯一展示对象/预告态（冷启动不丢）');
 check(S.cloudTomorrow, 'duty.today 下发 myTomorrowDuty（按明天日期查 duty 表）');
+check(S.cloudNext, 'duty.today 下发 myNextDuty（SQL 硬锁 schedule_publish PUBLISHED，排除已换出）');
+check(S.cloudFutureSpeech, '未来演讲同样 SQL 硬锁 speech_publish PUBLISHED 且不早于明天');
 check(S.cloudSpeech, 'duty.today 下发 mySpeech（只回已发布场次）');
 check(S.cloudClock, 'mySpeech.done 用服务端 nowHHmm 派生');
 check(S.cloudReturn, '两个新字段都进了 duty.today 返回体');
 
 console.log('\n── ⑤ 变异自证（改坏 → 判据必须翻红）');
 const MUT = [
-  { name: '去掉明天补位（只认今天）', probe: 'tomorrowFallback', file: 'homeJs',
-    from: '        const heroDuty = myDuty || tomorrowDuty;', to: '        const heroDuty = myDuty;' },
+  { name: '去掉明天补位标记（只认今天）', probe: 'tomorrowFallback', file: 'homeJs',
+    from: '        const heroTomorrow = !myDuty && !!tomorrowDuty;', to: '        const heroTomorrow = false;' },
   { name: '明天补位但标题仍写「今天你值日」', probe: 'tomorrowTitle', file: 'homeJs',
     from: "          if (heroTomorrow) hero = Object.assign({}, hero, { title: '明天你值日' });", to: '          /* dropped */' },
+  { name: '未来值日不再补位（heroDuty 漏 nextDuty）', probe: 'nextFallback', file: 'homeJs',
+    from: '        const heroDuty = myDuty || tomorrowDuty || nextDuty;', to: '        const heroDuty = myDuty || tomorrowDuty;' },
+  { name: '未来预告标题被改回今天', probe: 'nextTitle', file: 'homeJs',
+    from: "          if (heroNext && nextEligible) hero = Object.assign({}, hero, { title: '下次你值日', cls: (hero.cls || 'plain') + ' next' });", to: '          /* dropped */' },
+  { name: '请假态未来值日仍覆写「下次你值日」', probe: 'leaveNotOverridden', file: 'homeJs',
+    from: '          if (heroNext && nextEligible) hero =', to: '          if (heroNext) hero =' },
   { name: '演讲 dayText 恒空', probe: 'speechDayText', file: 'homeJs',
-    from: "          dayText: x.date === r.today ? '今天' : (x.date === r.tomorrow ? '明天' : x.date),", to: "          dayText: ''," },
+    from: "          dayText: x.date === r.today ? '今天' : (x.date === r.tomorrow ? '明天' : nextDutyText(r.today, x.date).dateText || x.date),", to: "          dayText: ''," },
   { name: '演讲 doneText 恒「未演讲」', probe: 'speechDoneText', file: 'homeJs',
     from: "          doneText: x.done ? '已演讲' : '未演讲'", to: "          doneText: '未演讲'" },
-  { name: 'wxml Hero 只认今天（明天卡消失）', probe: 'heroBranch', file: 'homeWxml',
-    from: 'wx:if="{{myDuty || tomorrowDuty}}"', to: 'wx:if="{{myDuty}}"', after: (s) => s },
+  { name: 'wxml Hero 退回双档（未来值日卡消失）', probe: 'heroBranch', file: 'homeWxml',
+    from: 'wx:if="{{heroDuty}}"', to: 'wx:if="{{myDuty || tomorrowDuty}}"', after: (s) => s },
   { name: 'wxml 去掉演讲遍历', probe: 'speechLoop', file: 'homeWxml',
     from: 'wx:for="{{mySpeech}}"', to: 'wx:for="{{[]}}"' },
-  { name: '后端不再下发明天值日', probe: 'cloudReturn', file: 'dutyCloud',
-    from: '        myTomorrowDuty,\n        mySpeech,', to: '        /* dropped */' },
-  { name: '缓存漏写新字段（冷启动丢失）', probe: 'cacheNew', file: 'homeJs',
-    from: '          tomorrowDuty: patch.tomorrowDuty, heroTomorrow: patch.heroTomorrow, mySpeech: patch.mySpeech,\n', to: '' }
+  { name: '后端不再下发未来值日', probe: 'cloudReturn', file: 'dutyCloud',
+    from: '        myNextDuty,\n        mySpeech,', to: '        /* dropped */' },
+  { name: '后端未来值日不锁发布态（草稿泄露）', probe: 'cloudNext', file: 'dutyCloud',
+    from: "sp.status = 'PUBLISHED'", to: "sp.status = 'DRAFT'" },
+  { name: '缓存漏写明天值日/演讲（冷启动丢失）', probe: 'cacheNew', file: 'homeJs',
+    from: '          tomorrowDuty: patch.tomorrowDuty, heroTomorrow: patch.heroTomorrow, mySpeech: patch.mySpeech,\n', to: '' },
+  { name: '缓存漏写未来值日/展示对象（冷启动空白）', probe: 'cacheNewNext', file: 'homeJs',
+    from: '          nextDuty: patch.nextDuty, heroDuty: patch.heroDuty, heroNext: patch.heroNext,\n', to: '' }
 ];
 
 MUT.forEach((mu) => {

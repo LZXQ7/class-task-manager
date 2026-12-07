@@ -57,7 +57,7 @@ const permViews = parsePermViews(PERMS);
 
 /* ① 前端 VIEWS 解析 + 字数升序 */
 section('① 前端 app.js VIEWS 声明顺序 = 标题字数升序');
-check(!!appViews && appViews.length === 16, '解析到前端 VIEWS 共 16 项（实得 ' + (appViews ? appViews.length : 0) + '）');
+check(!!appViews && appViews.length === 17, '解析到前端 VIEWS 共 17 项（实得 ' + (appViews ? appViews.length : 0) + '）');
 if (appViews) {
   const titles = appViews.map((v) => v.title);
   const lens = titles.map(titleLen);
@@ -81,7 +81,7 @@ if (appViews) {
 
 /* ② 权限真源 VIEWS 与前端同口径 */
 section('② 权限真源 perms.js VIEWS 顺序与前端一致');
-check(!!permViews && permViews.length === 15, '解析到 perms VIEWS 共 15 项（实得 ' + (permViews ? permViews.length : 0) + '）');
+check(!!permViews && permViews.length === 16, '解析到 perms VIEWS 共 16 项（实得 ' + (permViews ? permViews.length : 0) + '）');
 if (permViews && appViews) {
   const pLens = permViews.map((v) => titleLen(v.title));
   check(pLens.every((n, i) => i === 0 || n >= pLens[i - 1]),
@@ -92,7 +92,14 @@ if (permViews && appViews) {
   const appSeq = appViews.map((v) => v.title).filter((t) => t !== '系统配置');
   const permSeq = permViews.map((v) => v.title);
   check(JSON.stringify(appSeq) === JSON.stringify(permSeq),
-    '两处共有 15 项按标题顺序完全一致');
+    '两处共有 16 项按标题顺序完全一致');
+  // 2026-12-03 新增「考勤」(2 字)：必须落在通知之后、倒数日之前（字数升序）
+  const at = appViews.map((v) => v.title).indexOf('考勤');
+  check(at > appViews.map((v) => v.title).indexOf('通知') &&
+    at < appViews.map((v) => v.title).indexOf('倒数日'),
+    '考勤(2) 落在通知之后、倒数日之前');
+  check(permViews.some((v) => v.key === 'attendance' && v.title === '考勤'),
+    'perms 注册 attendance 页签');
   const pTitle = permViews.map((v) => v.title);
   check(pTitle.indexOf('课程表') < pTitle.indexOf('值日记录'), 'perms：值日记录在课程表下面');
 }
@@ -127,6 +134,17 @@ if (appViews) {
   const badKey = APP.replace(/timetable:\s*\{\s*title:\s*'课程表'/, "xxxKEY: { title: '课程表'");
   check(!/timetable:\s*\{\s*title:\s*'课程表'/.test(badKey) && !parseAppViews(badKey).some((v) => v.key === 'timetable'),
     '变异被抓：改前端 timetable key → key 保留判据翻红');
+  // 4.5 把「考勤」挪到「倒数日」之后 → 字数升序 / 相对位置判据翻红
+  const t3 = appViews.map((v) => ({ ...v }));
+  const ai = t3.findIndex((v) => v.title === '考勤');
+  const ci = t3.findIndex((v) => v.title === '倒数日');
+  if (ai >= 0 && ci >= 0) {
+    const [mv] = t3.splice(ai, 1);
+    t3.splice(ci + 1, 0, mv);
+    const t3Title = t3.map((v) => v.title);
+    check(!(t3Title.indexOf('考勤') < t3Title.indexOf('倒数日')),
+      '变异被抓：考勤挪到倒数日之后 → 字数升序判据翻红');
+  }
   // 4.4 perms 顺序打乱 → 两处一致判据翻红
   if (permViews) {
     const p = permViews.map((v) => ({ ...v }));

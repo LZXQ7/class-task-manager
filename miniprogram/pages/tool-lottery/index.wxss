@@ -1,0 +1,211 @@
+/* 随机抽奖：深色走令牌，卡片沿用全局玻璃语言 */
+.lt-body {
+  min-height: 100vh;
+  padding-bottom: 24rpx;
+}
+.lt-card {
+  margin: 24rpx 32rpx 0;
+  padding: 28rpx 32rpx;
+}
+.lt-sec-t {
+  font-size: 26rpx;
+  line-height: 36rpx;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.lt-counts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 16rpx;
+}
+.lt-count {
+  margin: 0 16rpx 12rpx 0;
+  padding: 12rpx 26rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 999rpx;
+  font-size: 26rpx;
+  line-height: 36rpx;
+  color: var(--text-1);
+}
+.lt-count.on {
+  background: var(--brand-light);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.lt-step {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 4rpx;
+}
+.lt-step-btn {
+  width: 56rpx;
+  height: 56rpx;
+  line-height: 52rpx;
+  text-align: center;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 16rpx;
+  font-size: 32rpx;
+  color: var(--text-1);
+}
+.lt-step-txt {
+  min-width: 140rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: var(--text-2);
+}
+.lt-count-input-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 16rpx;
+}
+.lt-count-input-t {
+  margin-right: 16rpx;
+  font-size: 24rpx;
+  color: var(--text-3);
+}
+.lt-count-input {
+  width: 140rpx;
+  height: 64rpx;
+  padding: 0 16rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 16rpx;
+  text-align: center;
+  font-size: 28rpx;
+  color: var(--text-1);
+}
+.lt-count-input-u {
+  margin-left: 12rpx;
+  font-size: 24rpx;
+  color: var(--text-3);
+}
+.lt-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 20rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid var(--line-1);
+}
+.lt-switch-l {
+  display: flex;
+  flex-direction: column;
+}
+.lt-switch-t {
+  font-size: 26rpx;
+  line-height: 36rpx;
+  color: var(--text-1);
+}
+.lt-switch-h {
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+}
+.lt-remain {
+  margin-top: 14rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+}
+.lt-stage {
+  margin: 24rpx 32rpx 0;
+  padding: 28rpx 32rpx;
+  min-height: 300rpx;
+}
+.lt-rolling {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 210rpx;
+}
+.lt-roll-name {
+  font-size: 64rpx;
+  line-height: 88rpx;
+  font-weight: 700;
+  color: var(--brand);
+}
+.lt-roll-hint {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: var(--text-3);
+}
+.lt-winners {
+  margin-top: 16rpx;
+}
+.lt-winner {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid var(--line-1);
+}
+.lt-winner-no {
+  width: 56rpx;
+  font-size: 26rpx;
+  color: var(--text-3);
+}
+.lt-winner-name {
+  font-size: 40rpx;
+  line-height: 56rpx;
+  font-weight: 700;
+  color: var(--brand);
+}
+.lt-stamp {
+  margin-top: 16rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+}
+.lt-empty {
+  padding: 72rpx 0;
+  text-align: center;
+  font-size: 26rpx;
+  color: var(--text-3);
+}
+.lt-hist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12rpx 0;
+  border-bottom: 1rpx solid var(--line-1);
+}
+.lt-hist-name {
+  font-size: 26rpx;
+  color: var(--text-2);
+}
+.lt-hist-time {
+  font-size: 22rpx;
+  color: var(--text-3);
+}
+.lt-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 16rpx;
+  padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom));
+  background: var(--bg-page);
+  border-top: 1rpx solid var(--line-1);
+}
+.lt-btn {
+  flex: 1;
+  min-width: 0;
+  height: 80rpx;
+  line-height: 80rpx;
+  text-align: center;
+  border-radius: 24rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+.lt-btn.ghost {
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  color: var(--text-2);
+}
+.lt-btn.primary {
+  background: var(--brand);
+  color: var(--text-white);
+}

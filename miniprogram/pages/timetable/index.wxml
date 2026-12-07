@@ -367,6 +367,11 @@
       <view class="f-block">
         <text class="f-label">上课周次</text>
         <text class="f-tip">不勾选＝每周都上；可多选指定周次（1–{{totalWeeks}}）</text>
+        <!-- 2026-12-05：周次快捷胶囊，按本班 totalWeeks 动态生效；点完仍可单周点选微调 -->
+        <view class="f-week-quick">
+          <text class="f-week-quick-label">快捷</text>
+          <view wx:for="{{weekQuickKinds}}" wx:key="key" class="f-qchip" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-kind="{{item.key}}" data-target="form" bindtap="onWeekQuick">{{item.text}}</view>
+        </view>
         <view class="f-chips">
           <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
             wx:for="{{weekBtns}}"
@@ -481,6 +486,11 @@
         <view wx:if="{{shiftTab === 'multi'}}" class="f-block">
           <text class="f-label">应用到哪些周</text>
           <text class="f-tip">可多选；带「本周」标记的是你正在看的这一周</text>
+          <!-- 2026-12-05：与课程表单共用同一组快捷胶囊，只把 target 换成 shift -->
+          <view class="f-week-quick">
+            <text class="f-week-quick-label">快捷</text>
+            <view wx:for="{{weekQuickKinds}}" wx:key="key" class="f-qchip" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-kind="{{item.key}}" data-target="shift" bindtap="onWeekQuick">{{item.text}}</view>
+          </view>
           <view class="f-chips">
             <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
               wx:for="{{shiftWeekBtns}}"

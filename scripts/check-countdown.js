@@ -10,15 +10,19 @@
  *        而用户以为「云端存着」，属于最难被发现的那类回归。
  *
  * 判据（逐条断言在**真实源码**上，不抄副本）：
- *   ① api.js 三条映射都指向 adjust；
- *   ② adjust 三条路由存在、都 needBind；
+ *   ① api.js 四条映射都指向 adjust；
+ *   ② adjust 四条路由存在、都 needBind；
  *   ③ countdownList 的 SELECT 带 `WHERE member_id = ?`；
  *   ④ countdownAdd 的 INSERT 写 member_id + 查重带 member_id + 有数量上限；
  *   ⑤ countdownDelete **先查归属再删**（查归属的 SQL 存在 + 有 `!== me.id` 抛错 + DELETE 带 member_id）；
  *   ⑥ countdown 用 cdDays 算天数，且 cdDays 基于 `week.todayStr()`（云函数跑 UTC 时不会差一天）；
- *   ⑦ 前端 classinfo：三条 api 都接线；storage 只出现在**迁移**路径，且迁移成功后有 removeStorageSync；
- *   ⑧ WXML：page-meta 含 cdSheetShow（弹层开时背景不许跟着滚）；
- *   ⑨ 变异：去掉 list 的 member_id 条件 / 去掉 delete 的归属判定 → 必须判死。
+ *   ⑤u 2026-12-07 方案一：countdownUpdate 先查归属、去重排除自身 id、UPDATE 带 member_id；
+ *   ⑦ 2026-12-07 本人拍板**反转** 12-03 的下线口径：倒数日卡恢复进 classinfo，
+ *      必须做未到期置顶 / 7 天内临近高亮 / 已过期沉底折叠，编辑复用单弹层、
+ *      删除走站内 dialog 二次确认，cdSheetShow 与 cdDelShow 都进 page-meta 滚动锁；
+ *   ⑧ 后台 admin-web 倒数日模块仍在；信息页小工具双入口保持接线（两卡并存）；
+ *   ⑨ 变异：去掉 list 的 member_id / update 的 id<>? 与归属 / UI 关键接线 → 必须判死。
+ *      ⚠️ ①~⑥ + ⑨ 是「历史数据零损」的防线，本次改造一字不削。
  *
  * 退出码 0 = 过。
  */
@@ -63,7 +67,7 @@ const page = read('miniprogram/pages/classinfo/index.js');
 const wxml = read('miniprogram/pages/classinfo/index.wxml');
 
 /* ① 前端接口映射 */
-['countdownList', 'countdownAdd', 'countdownDelete'].forEach((k) => {
+['countdownList', 'countdownAdd', 'countdownUpdate', 'countdownDelete'].forEach((k) => {
   if (api.indexOf("C('adjust', '" + k + "')") >= 0) ok('① api.' + k + " → adjust." + k);
   else fail('① api.js 缺 ' + k + " 或没指向 adjust（前端会拿到「未知操作」）");
 });
@@ -71,8 +75,9 @@ const wxml = read('miniprogram/pages/classinfo/index.wxml');
 /* ② 路由存在 + needBind */
 const bList = routeBlock(adjust, 'countdownList');
 const bAdd = routeBlock(adjust, 'countdownAdd');
+const bUpd = routeBlock(adjust, 'countdownUpdate');
 const bDel = routeBlock(adjust, 'countdownDelete');
-[['countdownList', bList], ['countdownAdd', bAdd], ['countdownDelete', bDel]].forEach(([n, b]) => {
+[['countdownList', bList], ['countdownAdd', bAdd], ['countdownUpdate', bUpd], ['countdownDelete', bDel]].forEach(([n, b]) => {
   if (!b) { fail('② adjust 缺路由 ' + n); return; }
   if (b.indexOf('needBind: true') >= 0) ok('② ' + n + ' 有 needBind（未绑定用户拿不到）');
   else fail('② ' + n + ' 没写 auth.needBind（未登录也能调）');
@@ -102,6 +107,18 @@ if (bDel) {
   else fail('⑤ DELETE 没带 member_id');
 }
 
+/* ⑤u 编辑：独立 UPDATE（绝不先删后增）+ 归属 + 去重排除自身 */
+if (bUpd) {
+  if (bUpd.indexOf('UPDATE countdown_event SET name = ?, target_date = ? WHERE id = ? AND member_id = ?') >= 0) {
+    ok('⑤u countdownUpdate 用独立 UPDATE 且带 member_id（不会先删后增丢数据）');
+  } else fail('⑤u countdownUpdate 不是带 member_id 的独立 UPDATE');
+  if (bUpd.indexOf('SELECT member_id FROM countdown_event WHERE id = ?') >= 0 && /!==\s*me\.id/.test(bUpd)) {
+    ok('⑤u countdownUpdate 先查归属，越权抛 40003');
+  } else fail('⑤u countdownUpdate 缺归属校验');
+  if (bUpd.indexOf('AND id <> ? LIMIT 1') >= 0) ok('⑤u 去重排除自身 id（原名原日期可保存）');
+  else fail('⑤u 去重没排除自身 id（编辑会被自己的旧记录挡住）');
+} else fail('⑤u adjust 缺 countdownUpdate 路由');
+
 /* ⑥ 天数计算口径 */
 const cdDays = funcBlock(adjust, 'cdDays');
 if (cdDays && cdDays.indexOf('week.todayStr()') >= 0) ok('⑥ cdDays 用 week.todayStr()（UTC 云函数不差一天）');
@@ -109,29 +126,55 @@ else fail('⑥ cdDays 没用 week.todayStr()（换时区会差一天）');
 if (bList && bList.indexOf('cdDays(') >= 0) ok('⑥ 列表返回 days 由后端算');
 else fail('⑥ 列表没调用 cdDays');
 
-/* ⑦ 前端接线 + storage 只留迁移 */
-['countdownList', 'countdownAdd', 'countdownDelete'].forEach((k) => {
-  if (page.indexOf('api.' + k) >= 0) ok('⑦ classinfo 接了 api.' + k);
-  else fail('⑦ classinfo 没接 api.' + k);
+/* ⑦ 2026-12-07 反转 12-03 下线口径：倒数日卡恢复 + 分层 + 单弹层编辑/删除 */
+const stripJsComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+const stripWxmlComments = (s) => s.replace(/<!--[\s\S]*?-->/g, '');
+const pageCode = stripJsComments(page);
+const wxmlCode = stripWxmlComments(wxml);
+const needJs = [
+  ['loadCountdowns 拉取', /loadCountdowns\s*\(/],
+  ['_enrichCd 纯展示层派生', /_enrichCd\s*\(/],
+  ['cdActive 未到期置顶', /cdActive:/],
+  ['cdExpired 过期沉底', /cdExpired:/],
+  ['7 天内临近标记', /near:\s*diff\s*>=\s*0\s*&&\s*diff\s*<=\s*7/],
+  ['cdSheetShow 单弹层', /cdSheetShow:/],
+  ['cdEditId 编辑态', /cdEditId:/],
+  ['countdownUpdate 调用', /api\.countdownUpdate\(/],
+  ['站内 dialog 删除确认', /cdDelShow:/],
+  ['countdownDelete 调用', /api\.countdownDelete\(/]
+];
+needJs.forEach(([name, re]) => {
+  if (re.test(pageCode)) ok('⑦ JS ' + name);
+  else fail('⑦ JS 缺 ' + name);
 });
-const storageHits = (page.match(/countdown_events_v1/g) || []).length;
-if (storageHits > 0 && page.indexOf('_migrateLocalCd') >= 0) {
-  ok('⑦ 旧本地数据有迁移函数 _migrateLocalCd（' + storageHits + ' 处引用）');
-} else {
-  fail('⑦ 没找到本地数据迁移（老用户升级后倒数日会凭空消失）');
-}
-const mig = funcBlock(page, '_migrateLocalCd');
-if (mig && mig.indexOf('removeStorageSync') >= 0) ok('⑦ 迁移成功后清本地 key（不会每次 onShow 重复上传）');
-else fail('⑦ 迁移后没清本地 key（每次进页都会重复上传）');
-if (storageHits > 0 && /wx\.setStorageSync\('countdown_events_v1'/.test(page)) {
-  fail('⑦ classinfo 仍在写 countdown_events_v1 → 前端又退回本地存储了');
-} else {
-  ok('⑦ 前端不再把本地 storage 当数据源');
-}
+const needWxml = [
+  ['倒数日卡', /ci-cd/],
+  ['临近高亮接线', /item\.near/],
+  ['过期折叠文案', /已过期 \{\{cdExpired\.length\}\} 条/],
+  ['弹层编辑标题', /cdEditId \? '编辑倒数日' : '添加倒数日'/],
+  ['底部删除按钮', /bindtap="onCdDelete"/],
+  ['站内 dialog', /<dialog[\s\S]*?show="\{\{cdDelShow\}\}"/],
+  ['page-meta 覆盖 cdSheetShow + cdDelShow', /page-style="\{\{\(cdSheetShow \|\| cdDelShow\) \? 'overflow:hidden' : ''\}\}"/]
+];
+needWxml.forEach(([name, re]) => {
+  if (re.test(wxmlCode)) ok('⑦ WXML ' + name);
+  else fail('⑦ WXML 缺 ' + name);
+});
+if (!/wx\.showModal/.test(pageCode)) ok('⑦ 已彻底弃用原生 wx.showModal（深色白板）');
+else fail('⑦ 仍有原生 wx.showModal');
+if (!/wx\.setStorageSync\('countdown_events_v1'/.test(pageCode)) ok('⑦ 前端不再把本地 storage 当倒数日数据源');
+else fail('⑦ classinfo 仍在写 countdown_events_v1');
 
-/* ⑧ 弹层滚动锁 */
-if (/page-meta[^>]*cdSheetShow/.test(wxml)) ok('⑧ page-meta 含 cdSheetShow（弹层开时背景不滚）');
-else fail('⑧ page-meta 没列 cdSheetShow → check-scroll-lock 会判死');
+/* ⑧ 后台倒数日模块完好 + 小工具双入口接线 */
+const adminPublic = read('cloudfunctions/admin-web/public/app.js');
+if (/倒数日/.test(adminPublic)) ok('⑧ 后台倒数日模块仍在（历史数据可查）');
+else fail('⑧ admin-web 倒数日模块不见了 → 历史数据入口被误删');
+if (/小工具/.test(wxmlCode) && /data-key="lottery"/.test(wxmlCode) && /data-key="shuffle"/.test(wxmlCode)
+  && /onToolTap/.test(pageCode) && /pages\/tool-lottery/.test(pageCode) && /pages\/tool-shuffle/.test(pageCode)) {
+  ok('⑧ 信息页小工具双入口已接线（抽奖 / 排序）');
+} else {
+  fail('⑧ 信息页小工具入口缺按钮或跳转未接线');
+}
 
 /* ⑨ 变异自证：故意破坏，确认本门禁真的会红 */
 function mutate(src, from, to) {
@@ -146,6 +189,21 @@ if (mutList === adjust) {
   if (b && b.indexOf('WHERE member_id = ?') < 0) ok('⑨ 变异自证：去掉 list 的 member_id → 本门禁会红');
   else fail('⑨ 变异自证失败：去掉 member_id 后本门禁仍然通过（判据失效）');
 }
+const mutUpd = mutate(adjust, 'AND id <> ? LIMIT 1', 'AND id <> 0 LIMIT 1');
+if (mutUpd === adjust) console.log('SKIP  ⑨u 变异基线未命中');
+else {
+  const b = routeBlock(mutUpd, 'countdownUpdate');
+  if (b && b.indexOf('AND id <> ? LIMIT 1') < 0) ok('⑨u 变异自证：update 去重去掉排除自身 → 本门禁会红');
+  else fail('⑨u 变异自证失败');
+}
+const mutNear = mutate(page, 'near: diff >= 0 && diff <= 7', 'near: diff >= 0');
+if (mutNear === page) console.log('SKIP  ⑨v 变异基线未命中');
+else if (!/near:\s*diff\s*>=\s*0\s*&&\s*diff\s*<=\s*7/.test(stripJsComments(mutNear))) ok('⑨v 变异自证：去掉 7 天临近口径 → 本门禁会红');
+else fail('⑨v 变异自证失败');
+const mutDel = mutate(wxml, 'bindtap="onCdDelete"', 'bindtap="noop"');
+if (mutDel === wxml) console.log('SKIP  ⑨w 变异基线未命中');
+else if (!/bindtap="onCdDelete"/.test(stripWxmlComments(mutDel))) ok('⑨w 变异自证：删除按钮改绑无害方法 → 本门禁会红');
+else fail('⑨w 变异自证失败');
 
 console.log(bad === 0 ? '✅ check-countdown 全部通过' : '❌ check-countdown 失败 ' + bad + ' 项');
 process.exit(bad === 0 ? 0 : 1);

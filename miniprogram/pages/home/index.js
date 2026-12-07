@@ -57,6 +57,43 @@ function bigPeriodText(period) {
 }
 
 /**
+ * 今日课次「下一节 / 进行中」派生（2026-12-05 方案2，纯函数、只吃参数）。
+ * · 进行中（start ≤ now < end）：「进行中 · 剩XX分」
+ * · 下一节：未开始且开始最早的那节；距开课 ≤60 分「XX分后」，否则「下一节」
+ * · 已结束 / 无节次时间：不打标，保持既有完成态视觉
+ * 只认 periodTime，保洁课（无 periodTime）自然不参与，与 _doneAt/_currentAt 同口径。
+ */
+function minsOfTime(t) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || ''));
+  return m ? (Number(m[1]) * 60 + Number(m[2])) : null;
+}
+function courseTimeState(sessions, nowMin) {
+  const list = sessions || [];
+  let curIdx = -1, curEnd = 0;
+  let nextIdx = -1, nextStart = Infinity;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (!s || !s.periodTime) continue;
+    const a = minsOfTime(s.periodTime.start);
+    const b = minsOfTime(s.periodTime.end);
+    if (a == null || b == null) continue;
+    if (a <= nowMin && nowMin < b) {
+      if (curIdx < 0) { curIdx = i; curEnd = b; }
+    } else if (a > nowMin && a < nextStart) {
+      nextIdx = i; nextStart = a;
+    }
+  }
+  if (curIdx >= 0) {
+    return { at: 'current', index: curIdx, text: '进行中 · 剩' + Math.max(1, curEnd - nowMin) + '分' };
+  }
+  if (nextIdx >= 0) {
+    const d = nextStart - nowMin;
+    return { at: 'next', index: nextIdx, text: d <= 60 ? (d + '分后') : '下一节' };
+  }
+  return { at: '', index: -1, text: '' };
+}
+
+/**
  * Hero 卡 = 纯提醒：只告诉你「今天你值日」以及在哪一节、和谁一起，
  * 不再提供打卡 / 确认完成（本工具只做值日提醒，不做打卡验收）。
  */
@@ -72,6 +109,29 @@ const HERO = {
   SWAPPED_OUT: { cls: 'plain', title: '今天已换出', titleColor: 'var(--text-1, #1D2129)', subColor: 'var(--text-2, #4E5969)', status: '已换出' },
   EXPIRED: { cls: 'plain', title: '今天你值日', titleColor: 'var(--text-1, #1D2129)', subColor: 'var(--text-2, #4E5969)', status: '已结束' }
 };
+
+/**
+ * 2026-12-06 未来值日/演讲预告文案（东八区墙钟口径，避免跨零点漂移）。
+ * 后端 duty.today 已给 today（东八区今天），这里只做纯展示派生，不读本机时钟。
+ * @param {string} today 后端返回的东八区今天 'YYYY-MM-DD'
+ * @param {string} date  目标日期 'YYYY-MM-DD'
+ */
+const WEEK_CN = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+function nextDutyText(today, date) {
+  const d = String(date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^\d{4}-\d{2}-\d{2}$/.test(String(today || ''))) return {};
+  const ms = new Date(d + 'T00:00:00+08:00').getTime();
+  const tms = new Date(today + 'T00:00:00+08:00').getTime();
+  // 东八区墙钟的星期：把 UTC 时间戳回拨 8h 再取 getUTCDay（与 week.fmtDate 同口径）
+  const wd = WEEK_CN[new Date(ms + 8 * 3600 * 1000).getUTCDay()];
+  const days = Math.round((ms - tms) / 86400000);
+  return {
+    dateText: Number(d.slice(5, 7)) + '月' + Number(d.slice(8, 10)) + '日',
+    weekText: wd,
+    daysText: days > 0 ? (days + '天后') : (days === 0 ? '今天' : ''),
+    days
+  };
+}
 
 /** 数据新鲜度窗口：切换回首页时，只要在这个窗口内拉过数据，就直接复用、不再发起请求 */
 const STALE_MS = 20000;
@@ -99,7 +159,13 @@ Page({
     myDuty: null,
     /** 1.0.8.84：明天的值日（今天没值日时 Hero 改显示「明天值日」） */
     tomorrowDuty: null,
-    /** 1.0.8.84：我的课前演讲（今天/明天，已发布）；[{id,date,slot,scope,time,done}] */
+    /** 2026-12-06：今明都无值日时，未来最近一次「已发布」值日（只读预告，可点开详情） */
+    nextDuty: null,
+    /** Hero 当前展示的值日对象 = myDuty || tomorrowDuty || nextDuty；同伴/详情统一从它取 */
+    heroDuty: null,
+    /** 是否处于「下次值日」预告态（文案与今日/明日区分） */
+    heroNext: false,
+    /** 1.0.8.84：我的课前演讲（今天/明天/未来已发布）；[{id,date,slot,scope,time,done}] */
     mySpeech: [],
     sessions: [],
     /** 明日课次（后端按「实际上课日期」算，放假 / 调课 / 跨周都已考虑） */
@@ -184,6 +250,9 @@ Page({
     /** 班长/副班长/超管才true（复用 canLeave 口径，见 _applyIdentity 注释） */
     canCourseInfo: false,
     courseInfoShow: false,
+    /** 2026-12-05：普通成员点今日课次弹出的只读课次信息（班委仍直达「课堂情况」） */
+    courseBriefShow: false,
+    courseBrief: {},
     courseInfoLoading: false,
     /** 组好的整段文本（一键复制的内容；**唯一真源**，弹层显示与复制都用它） */
     courseInfoText: '',
@@ -195,6 +264,12 @@ Page({
     courseInfoExpected: 0,
     courseInfoActual: 0,
     courseInfoAbsentees: [],
+    /** 2026-12-04「去考勤」1 跳直达参数：与课堂情况同一课次，携带 date/sessionId/scope。
+     *  只在点开弹层时写入，普通成员因 canCourseInfo=false 根本看不到弹层与按钮。 */
+    courseInfoDate: '',
+    courseInfoSessionId: 0,
+    courseInfoScope: '',
+    courseInfoClassId: 0,
     /** 本班在册名单（点开时才拉，缓存复用；应到人数由它算） */
     classRoster: [],
     /** 名单查看弹层（班委可撤销；辅导员只读） */
@@ -873,7 +948,6 @@ Page({
    *    `memberList`。这是按需加载，不是每个课次都拉。
    */
   onCourseTap(e) {
-    if (!this.data.canCourseInfo) return;
     const idx = Number(e.currentTarget.dataset.idx);
     const s = (this.data.sessions || [])[idx];
     if (!s) return;
@@ -882,6 +956,21 @@ Page({
     //    一份无意义的空名单，班委会把它当真实数据发到群里。直接忽略点击。
     //    （未被守卫时的症状：选修课那行班长点得动、弹层标题是课程名但名单恒空。）
     if (s.isPersonal) return;
+    /* 2026-12-05：普通成员点今日课次 → 只读课次信息弹层；班委/超管保持直达「课堂情况」不变。
+     * 只读弹层只展示 duty.today 已下发的字段，不拉名单、不写库。 */
+    if (!this.data.canCourseInfo) {
+      this.setData({
+        courseBriefShow: true,
+        courseBrief: {
+          name: s.name || '',
+          periodText: s.periodTime ? (s.periodTime.start + '-' + s.periodTime.end) : ('第' + s.period + '节'),
+          teacher: s.teacher || '',
+          room: s.room || '',
+          groupScope: s.groupScope || ''
+        }
+      });
+      return;
+    }
     this.setData({
       courseInfoShow: true,
       courseInfoLoading: true,
@@ -889,7 +978,12 @@ Page({
       // 课次信息先摆上（教师名可能为空，此时那一行由 wxml 隐藏）
       courseInfoTitle: s.name || '',
       courseInfoTeacher: s.teacher || '',
-      courseInfoRoom: s.room || ''
+      courseInfoRoom: s.room || '',
+      // 2026-12-04：同一课次的直达参数现算（不读中间态），供 footer「去考勤」使用
+      courseInfoDate: util.todayStr(),
+      courseInfoSessionId: Number(s.sessionId) || Number(s.id) || 0,
+      courseInfoScope: (s.groupScope === 'A' || s.groupScope === 'B') ? s.groupScope : '',
+      courseInfoClassId: this.viewClassId()
     });
     this._loadCourseRoster(s);
   },
@@ -1091,6 +1185,28 @@ Page({
     this.setData({ courseInfoShow: false, courseInfoLoading: false });
   },
 
+  /** 2026-12-05：普通成员「课次信息」只读弹层关闭 */
+  onCourseBriefClose() {
+    this.setData({ courseBriefShow: false });
+  },
+
+  /** 2026-12-04：课堂情况 1 跳直达该课次考勤。
+   *  沿用 canCourseInfo / canLeave 双闸（普通成员看不到弹层与按钮，后端仍会再拦）；
+   *  先关弹层再跳，避免返回后看到上一节课的旧文案。参数与考勤页 onLoad 逐字对齐。 */
+  onCourseInfoGoAtt() {
+    if (!this.data.canCourseInfo || !this.data.canLeave) return;
+    const sid = Number(this.data.courseInfoSessionId) || 0;
+    if (!sid) { util.toast('该课次暂不支持点名'); return; }
+    this.setData({ courseInfoShow: false, courseInfoLoading: false });
+    wx.navigateTo({
+      url: '/pages/attendance/index?classId=' + Number(this.data.courseInfoClassId || 0) +
+        '&name=' + encodeURIComponent(this.data.classFullName || '') +
+        '&date=' + this.data.courseInfoDate +
+        '&sessionId=' + sid +
+        '&scope=' + this.data.courseInfoScope
+    });
+  },
+
   /** 一键复制（需求②）：整段纯文本写剪贴板 */
   onCourseInfoCopy() {
     const t = this.data.courseInfoText || '';
@@ -1258,7 +1374,14 @@ Page({
     if (!this._hasData) {
       const snap = this._readHomeCache();
       if (snap) {
-        this.setData(Object.assign({ loading: false, failed: false, unbound: false }, snap));
+        this.setData(Object.assign({ loading: false, failed: false, unbound: false }, snap), () => {
+          // 2026-12-05：缓存里的时间状态是上一次写入时的，秒显后立刻按当前时刻重算一次，
+          // 防冷启动或跨时段切回时短暂闪现陈旧的「进行中 / XX分后」标签。
+          // 2026-12-06：秒显后还必须重排到点链，否则缓存距下课 >60 分钟时会一直睡到上课点，
+          // 跨过开课前 60 分临界点没人翻面，整小时卡在「下一节」。幂等，自动清旧计时器。
+          this._refreshDoneFlags();
+          this._scheduleDoneTimer();
+        });
         this._hasData = true;          // 已可秒显，避免下面再弹骨架
         this._paintedFromCache = true;
       }
@@ -1279,13 +1402,19 @@ Page({
       .then(([r]) => {
         const myDuty = r.myDuty || null;
         const tomorrowDuty = r.myTomorrowDuty || null;
-        /* 1.0.8.84 首页 Hero：今天有值日 → 今天；今天没有但明天有 → 明天；
-           两天都没有 → 维持「今天没有你的值日」。今天优先，明天只是补位。 */
-        const heroDuty = myDuty || tomorrowDuty;
+        const nextDuty = r.myNextDuty || null;
+        /* 2026-12-06 方案二：Hero 四段承接——今日 → 明日 → 未来最近一次已发布 → 近期无值日。
+           heroDuty 是唯一展示对象：同伴与「查看详情 ›」统一从它取，onHero 也只认它（M1 单点）。 */
+        const heroDuty = myDuty || tomorrowDuty || nextDuty;
         const heroTomorrow = !myDuty && !!tomorrowDuty;
-        /* 1.0.8.84 课前演讲：后端只回今天/明天已发布的场次，文案在 JS 算好，wxml 不计算 */
+        const heroNext = !myDuty && !tomorrowDuty && !!nextDuty;
+        /* 2026-12-07：未来预告只认有效待值日态（与云函数 myNextDuty 的 NOT IN ('SWAPPED_OUT','LEAVE') 同口径，M1）。
+           请假 / 已换出的未来行不得覆写「下次你值日」；今日/明日 LEAVE 仍走 HERO.LEAVE 正常展示，不受影响。 */
+        const nextEligible = !nextDuty || (nextDuty.status !== 'LEAVE' && nextDuty.status !== 'SWAPPED_OUT');
+        /* 1.0.8.84 / 2026-12-06 课前演讲：后端回今天/明天，或今明无时回未来 7 天最近 1 条已发布。
+           文案在 JS 算好，wxml 不计算；未来日期用 M月D日，绝不误标成「明天」。 */
         const mySpeech = (r.mySpeech || []).map(x => Object.assign({}, x, {
-          dayText: x.date === r.today ? '今天' : (x.date === r.tomorrow ? '明天' : x.date),
+          dayText: x.date === r.today ? '今天' : (x.date === r.tomorrow ? '明天' : nextDutyText(r.today, x.date).dateText || x.date),
           slotText: x.slot === 'am' ? '上午' : '下午',
           doneText: x.done ? '已演讲' : '未演讲'
         }));
@@ -1299,8 +1428,17 @@ Page({
         if (heroDuty) {
           hero = HERO[heroDuty.status] || HERO.PENDING;
           if (heroTomorrow) hero = Object.assign({}, hero, { title: '明天你值日' });
-          heroSub = [util.fmtRoom(heroDuty.room), heroDuty.courseName, heroDuty.groupScope ? heroDuty.groupScope + ' 组' : '全体']
+          if (heroNext && nextEligible) hero = Object.assign({}, hero, { title: '下次你值日', cls: (hero.cls || 'plain') + ' next' });
+          const baseSub = [util.fmtRoom(heroDuty.room), heroDuty.courseName, heroDuty.groupScope ? heroDuty.groupScope + ' 组' : '全体']
             .filter(Boolean).join(' · ');
+          if (heroNext) {
+            // 今明无值日但未来有已发布：日期/星期/距今天数/课次（保洁走「18点前」文案）
+            const nt = nextDutyText(r.today, heroDuty.classDate);
+            heroSub = [nt.dateText, nt.weekText, nt.daysText, util.whenText(heroDuty.kind, heroDuty.period), baseSub]
+              .filter(Boolean).join(' · ');
+          } else {
+            heroSub = baseSub;
+          }
           // 保洁（kind='CLEAN'）显示「18点前」；它没有 periodTime（后端已置空），
           // 避免出现「18点前 · 16:00」这种自相矛盾的组合
           periodText = util.whenText(heroDuty.kind, heroDuty.period) + (heroDuty.periodTime ? ' · ' + heroDuty.periodTime.start : '');
@@ -1312,10 +1450,14 @@ Page({
           failed: false,
           unbound: false,
           myDuty,
-          /* 1.0.8.84 Hero 补位/演讲：明天值日 + 我的课前演讲 */
+          /* 1.0.8.84 Hero 补位/演讲：明天值日 + 我的课前演讲
+             2026-12-06：未来最近已发布值日 + Hero 唯一展示对象 */
           tomorrowDuty,
           heroTomorrow,
           mySpeech,
+          nextDuty,
+          heroDuty,
+          heroNext,
           hero,
           heroSub,
           periodText,
@@ -1345,6 +1487,7 @@ Page({
         this._writeHomeCache({
           myDuty: patch.myDuty, hero: patch.hero, heroSub: patch.heroSub, periodText: patch.periodText,
           tomorrowDuty: patch.tomorrowDuty, heroTomorrow: patch.heroTomorrow, mySpeech: patch.mySpeech,
+          nextDuty: patch.nextDuty, heroDuty: patch.heroDuty, heroNext: patch.heroNext,
           sessions: patch.sessions, tomorrowSessions: patch.tomorrowSessions, tomorrowText: patch.tomorrowText,
           pendingSwapCount: patch.pendingSwapCount, unreadNotice: patch.unreadNotice, isAdmin: patch.isAdmin,
           classFullName: patch.classFullName, member: patch.member, currentWeek: patch.currentWeek, weekText: patch.weekText
@@ -1604,7 +1747,13 @@ Page({
   _readHomeCache() {
     try {
       const v = wx.getStorageSync(this._homeCacheKey());
-      if (v && typeof v === 'object') return v;
+      if (v && typeof v === 'object') {
+        // 2026-12-06 向后兼容：旧快照没有 heroDuty / nextDuty 字段，直接从原有两档派生，
+        // 避免冷启动首帧 Hero 空白；在线数据回来后原地覆盖。
+        if (!v.heroDuty) v.heroDuty = v.myDuty || v.tomorrowDuty || v.nextDuty || null;
+        if (v.heroNext === undefined) v.heroNext = !v.myDuty && !v.tomorrowDuty && !!v.nextDuty;
+        return v;
+      }
     } catch (e) { /* 读不到就用在线数据 */ }
     return null;
   },
@@ -1637,22 +1786,36 @@ Page({
     const endMin = Number(em[1]) * 60 + Number(em[2]);
     return startMin <= nowMin && nowMin < endMin;
   },
+  _nowMin() {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  },
   _markDone(sessions) {
-    return (sessions || []).map(s => Object.assign({}, s, {
+    const rows = (sessions || []).map(s => Object.assign({}, s, {
       done: this._doneAt(s),
       current: this._currentAt(s),
     }));
+    const st = courseTimeState(rows, this._nowMin());
+    return rows.map((s, i) => Object.assign({}, s, {
+      next: st.at === 'next' && i === st.index,
+      stateText: i === st.index ? st.text : ''
+    }));
   },
-  /* 计时器到点/前台切回时，只重算「今日」sessions 的 done 与 current，真正翻面了才 setData（开销极小） */
+  /* 计时器到点 / 前台切回 / 缓存秒显后：重算「今日」sessions 的 done/current 与下一节状态文案，
+     真正翻面了才 setData（开销极小）。不新增定时器、不新增第二个生命周期钩子。 */
   _refreshDoneFlags() {
     const sessions = this.data.sessions || [];
     if (!sessions.length) return;
+    const st = courseTimeState(sessions, this._nowMin());
     let changed = false;
-    const next = sessions.map((s) => {
+    const next = sessions.map((s, i) => {
       const done = this._doneAt(s);
       const current = this._currentAt(s);
-      if (done !== !!s.done || current !== !!s.current) changed = true;
-      return (done === s.done && current === s.current) ? s : Object.assign({}, s, { done, current });
+      const isNext = st.at === 'next' && i === st.index;
+      const stateText = i === st.index ? st.text : '';
+      if (done !== !!s.done || current !== !!s.current || isNext !== !!s.next || stateText !== (s.stateText || '')) changed = true;
+      return (done === s.done && current === s.current && isNext === !!s.next && stateText === (s.stateText || ''))
+        ? s : Object.assign({}, s, { done, current, next: isNext, stateText });
     });
     if (changed) this.setData({ sessions: next });
   },
@@ -1679,6 +1842,13 @@ Page({
       if (startMin > nowMin) {
         const fire = (startMin - nowMin) * 60000 - off;
         if (fire < nextMs) nextMs = fire;
+        // ③ 开课前 60 分临界点：到点翻成「XX分后」（courseTimeState 的 d<=60 口径）。
+        //    原先只睡到 startMin，跨过 startMin-60 时无人翻面 ⇒ 整小时卡在「下一节」。
+        //    仍在同一条 _doneTimer 链上取最近时刻，不新增第二个定时器。
+        if (startMin - 60 > nowMin) {
+          const enter = (startMin - 60 - nowMin) * 60000 - off;
+          if (enter < nextMs) nextMs = enter;
+        }
       }
       // ② 进行中（未上完）：到下课点翻面（current 灭 / done 亮）
       if (!s.done && endMin > nowMin) {
@@ -1686,6 +1856,14 @@ Page({
         if (fire < nextMs) nextMs = fire;
       }
     });
+    /* 2026-12-05：倒计时窗口内让**同一条链**按分钟边界自排 ——
+     * 「XX分后 / 进行中 · 剩XX分」才会逐分钟变化，不会停在整点的旧数字上。
+     * 不新增第二个定时器，onHide/onUnload 的单一清理保持不变。 */
+    const st = courseTimeState(sessions, nowMin);
+    if (st.at === 'current' || (st.at === 'next' && st.text.indexOf('分后') >= 0)) {
+      const minuteTick = 60000 - off;
+      if (minuteTick < nextMs) nextMs = minuteTick;
+    }
     if (!isFinite(nextMs)) return;            // 全部已上完且都已开始，无需再排
     const delay = Math.max(1000, nextMs);     // 至少 1s，避免 0ms 抖动
     this._doneTimer = setTimeout(() => {
@@ -1695,10 +1873,14 @@ Page({
     }, delay);
   },
 
-  /* ---------------- Hero ---------------- */
+  /* ---------------- Hero ----------------
+   * 2026-12-06：原先只判 myDuty ⇒ 明日/未来值日点不开。改为解析当前展示对象
+   * （heroDuty = myDuty || tomorrowDuty || nextDuty），有效即开 duty-sheet 详情，
+   * 同伴可见、可正常发起换班；无展示值时点击无副作用（展示卡口径不变）。 */
   onHero() {
-    if (!this.data.myDuty) return;
-    this.setData({ sheetShow: true, sheetDutyId: this.data.myDuty.id });
+    const d = this.data.heroDuty || this.data.myDuty || this.data.tomorrowDuty || this.data.nextDuty;
+    if (!d || !d.id) return;
+    this.setData({ sheetShow: true, sheetDutyId: d.id });
   },
 
   onSheetClose() { this.setData({ sheetShow: false }); },

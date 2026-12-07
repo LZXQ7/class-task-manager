@@ -49,19 +49,24 @@ const EMPTY_LEAVE = [
 function replay(src, all) {
   const vis = method('_visible', src);
   const filt = method('onFilter', src);
+  const apply = method('_applyFilter', src);   // 2026-12-06：分类切换改走统一落点
   const sw = withSwipeFn(src);
   const ctx = {
-    data: { activeFilter: 'all', list: sw(FIX) },
+    data: { activeFilter: 'all', onlyUnread: false, keyword: '', list: sw(FIX) },
     _all: all ? all.slice() : FIX.slice(),
     _passed: 1,
     _restackSoon() {},
     setData(o, cb) { Object.assign(this.data, o); if (cb) cb(); }
   };
-  // onFilter 体里用到全局 withSwipe —— 生产模块顶层函数，这里注入等价实现
+  // 生产模块顶层函数：抽段真跑时注入等价实现（withSwipe 已在上面取出，空态文案不影响筛选判据）
   global.withSwipe = sw;
+  global.emptyTextOf = () => ({ title: '', desc: '' });
   ctx._visible = function (k) {
     // 生产 _visible 的 `this.data`/`this._all` 绑定要落在 ctx 上
     return vis.fn.apply(ctx, arguments);
+  };
+  ctx._applyFilter = function (f, ou, kw) {
+    return apply.fn.apply(ctx, arguments);
   };
   const tap = (key) => filt.fn.call(ctx, { currentTarget: { dataset: { key } } });
   const snap = () => ({
@@ -97,27 +102,35 @@ const RE = replay(SRC, EMPTY_LEAVE);
 check('①.5 空分类「请假」→ tab=leave 且列表为空、能切回（内容不串档）',
   RE.fee.tab === 'fee' && RE.fee.kinds === 'fee', JSON.stringify(RE.fee));
 
-console.log('── ② 静态接线：onFilter 把新 key 显式传给 _visible');
+console.log('── ② 静态接线：筛选三值全显式下传（2026-12-06 口径）');
 const vis = method('_visible', SRC);
 // 剥 JS 注释再判（M2 同族坑）：注释里解释「若调 this._visible()」会被当真调用，制造假红。
 const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 const onFilterBody = stripJs((SRC.match(/\n  onFilter\(e\)\s*\{([\s\S]*?)\n  \},/) || [])[1] || '');
 const visibleBody = stripJs(SRC.match(/\n  _visible\([^)]*\)\s*\{([\s\S]*?)\n  \},/)[1]);
-check('②.1 _visible 接收显式参数（非无参）', vis.params.length > 0, 'params=' + vis.params);
-check('②.2 _visible 缺省回落 this.data.activeFilter',
+const applyBody = stripJs(SRC.match(/\n  _applyFilter\([^)]*\)\s*\{([\s\S]*?)\n  \},/)[1] || '');
+check('②.1 _visible 接收三个显式参数', vis.params.split(',').length >= 3, 'params=' + vis.params);
+check('②.2 _visible 缺省回落 this.data.activeFilter（兼容旧调用点）',
   /this\.data\.activeFilter/.test(visibleBody));
-check('②.3 onFilter 把新 key 传进 _visible',
-  /this\._visible\(key\)/.test(onFilterBody), onFilterBody.slice(0, 240));
-check('②.4 onFilter 不留空参 _visible() 调用',
-  !/this\._visible\(\s*\)/.test(onFilterBody), onFilterBody.slice(0, 240));
+check('②.3 onFilter 把新 key 与另两个筛选值显式传给 _applyFilter',
+  /this\._applyFilter\(key, this\.data\.onlyUnread, this\.data\.keyword\)/.test(onFilterBody), onFilterBody.slice(0, 240));
+check('②.4 _applyFilter 把 f/ou/kw 三值显式传给 _visible（不读旧态）',
+  /this\._visible\(f, ou, kw\)/.test(applyBody), applyBody.slice(0, 300));
+check('②.5 全仓写路径不留空参 _visible() 调用',
+  !/this\._visible\(\s*\)/.test(stripJs(SRC)));
 
-console.log('── ③ 变异自证：把 onFilter 改回 _visible() → 回放必须翻红');
-const mutant = SRC.replace('this._visible(key)', 'this._visible()');
+console.log('── ③ 变异自证：改回读旧态 / 传旧 key → 回放必须翻红');
+const mutant = SRC.replace('this._visible(f, ou, kw)', 'this._visible()');
 const MR = replay(mutant);
-check('③.1 变异后「班费」列表不再只含 fee（根因被抓到）',
+check('③.1 变异：_applyFilter 读旧 activeFilter → 「班费」列表不再只含 fee',
   !(MR.fee.tab === 'fee' && MR.fee.kinds === 'fee'), JSON.stringify(MR.fee));
 check('③.2 变异后「调课」列表继续串档',
   !(MR.shift.tab === 'shift' && MR.shift.kinds === 'shift'), JSON.stringify(MR.shift));
+const mutant2 = SRC.replace('this._applyFilter(key, this.data.onlyUnread, this.data.keyword)',
+  'this._applyFilter(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)');
+const MR2 = replay(mutant2);
+check('③.3 变异：onFilter 传旧 activeFilter → 「班费」列表停在全量',
+  !(MR2.fee.tab === 'fee' && MR2.fee.kinds === 'fee'), JSON.stringify(MR2.fee));
 
 console.log('\n==============================');
 console.log('通知筛选内容对齐门禁 通过=' + pass + ' 失败=' + fail);

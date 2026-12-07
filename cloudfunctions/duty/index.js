@@ -178,10 +178,50 @@ const routes = {
         }
       }
 
+      /* 2026-12-06 方案二：今明都没值日时，补「未来最近一次已发布值日」预告。
+         🔴 草稿绝不泄露：SQL 层 JOIN schedule_publish 且 status='PUBLISHED' 硬锁，
+            d.status NOT IN ('SWAPPED_OUT','LEAVE') 排除已换走 / 请假的行；日期严格 > tomorrow（今明两档已有则不动），
+            复用与 myDuty / myTomorrowDuty 完全相同的 dutySlotOf / effectiveStatus / peers 口径（M1）。
+            只读不写库，不改任何 review-demo 写名单。 */
+      let myNextDuty = null;
+      if (!myDuty && !myTomorrowDuty) {
+        const [nRows] = await pool.query(
+          `SELECT d.*, s.day_of_week, s.period, s.group_scope, s.kind AS sessionKind, c.name AS courseName, c.room, c.teacher
+             FROM duty d
+             JOIN session s ON s.id = d.session_id
+             JOIN course c ON c.id = s.course_id
+             JOIN schedule_publish sp ON sp.class_id = d.class_id AND sp.week = d.week AND sp.status = 'PUBLISHED'
+            WHERE d.member_id = ? AND d.class_id = ? AND d.class_date > ?
+              AND d.status NOT IN ('SWAPPED_OUT', 'LEAVE')
+            ORDER BY d.class_date, s.period LIMIT 1`, [me.id, classId, tomorrow]
+        );
+        if (nRows.length) {
+          const d = nRows[0];
+          const slot = week.dutySlotOf(d, shifts, d.week)
+            || { day: d.day_of_week, period: d.period };
+          const [peers] = await pool.query(
+            `SELECT m.name, m.group_tag FROM duty d JOIN member m ON m.id = d.member_id
+              WHERE d.session_id = ? AND d.week = ? AND d.member_id != ? AND d.status != 'SWAPPED_OUT'`,
+            [d.session_id, d.week, me.id]
+          );
+          myNextDuty = {
+            id: d.id, dutyId: d.id, sessionId: d.session_id,
+            classDate: String(d.class_date).slice(0, 10),
+            period: slot.period, courseName: d.courseName,
+            room: d.room || '', groupScope: d.group_scope,
+            kind: d.sessionKind || 'COURSE',
+            status: week.effectiveStatus(d, periods),
+            periodTime: (d.sessionKind === 'CLEAN') ? null : (periods[slot.period] || null),
+            peers: peers.map(p => ({ name: p.name, groupTag: p.group_tag }))
+          };
+        }
+      }
+
       /* 1.0.8.84 首页 Hero ②「课前演讲」：本人今天/明天的演讲场次。
          只回**已发布**的周（草稿不给同学看）；已演讲判定用服务端东八区时钟，
-         与值日页 speechList.clock 同口径（上午 08:10 / 下午 14:40 为界）。 */
-      const [speechRows] = await pool.query(
+         与值日页 speechList.clock 同口径（上午 08:10 / 下午 14:40 为界）。
+         2026-12-06：今明都没有时，补未来 7 天内最近 1 条已发布演讲（同样 SQL 硬锁 PUBLISHED）。 */
+      let [speechRows] = await pool.query(
         `SELECT sp.id, sp.class_date, sp.slot, sp.scope,
                 pu.status AS publishStatus
            FROM speech sp
@@ -190,6 +230,19 @@ const routes = {
             AND sp.status <> 'SWAPPED_OUT'
           ORDER BY sp.class_date, sp.slot`, [classId, me.id, today, tomorrow]
       );
+      if (!speechRows.some(r => r.publishStatus === 'PUBLISHED')) {
+        const weekEnd = week.fmtDate(new Date(Date.now() + 7 * DAY_MS));
+        const [future] = await pool.query(
+          `SELECT sp.id, sp.class_date, sp.slot, sp.scope,
+                  pu.status AS publishStatus
+             FROM speech sp
+             JOIN speech_publish pu ON pu.class_id = sp.class_id AND pu.week = sp.week AND pu.status = 'PUBLISHED'
+            WHERE sp.class_id = ? AND sp.member_id = ? AND sp.class_date > ? AND sp.class_date <= ?
+              AND sp.status <> 'SWAPPED_OUT'
+            ORDER BY sp.class_date, sp.slot LIMIT 1`, [classId, me.id, tomorrow, weekEnd]
+        );
+        speechRows = future;
+      }
       const nowHHmm = week.nowHHmm();
       const mySpeech = speechRows
         .filter(r => r.publishStatus === 'PUBLISHED')
@@ -328,8 +381,10 @@ const routes = {
         // 班级全称（2026-10-09）：首页课堂情况弹层用。空串兜底（查不到就让前端显示占位）。
         className,
         myDuty,
-        /* 1.0.8.84 首页 Hero：明天值日 + 我的课前演讲（今天/明天，已发布） */
+        /* 1.0.8.84 首页 Hero：明天值日 + 我的课前演讲（今天/明天，已发布）
+           2026-12-06：今明为空时追加 myNextDuty（未来最近一次已发布值日）与未来 7 天已发布演讲 */
         myTomorrowDuty,
+        myNextDuty,
         mySpeech,
         sessions: todaySessions,
         tomorrowSessions,

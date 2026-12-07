@@ -29,7 +29,7 @@ const FILTERS = [
 const STATUS_OPTS = [
   { key: 'NORMAL', text: '正常', hint: '清除异常标记' },
   { key: 'ABSENT', text: '旷课', hint: '记为缺勤 / 旷课' },
-  { key: 'LATE', text: '迟到', hint: '可填迟到分钟数' }
+  { key: 'LATE', text: '迟到', hint: '分钟数选填，可不填' }
 ];
 const LATE_PRESETS = [1, 2, 3, 5, 10, 15];
 // 与 pages/home/index.js 的 PERIOD_BIG_TEXT 同口径（课堂情况模板的真源），
@@ -46,12 +46,20 @@ function pad2(n) {
   return s.length >= 2 ? s : ('0' + s);
 }
 
+/** 迟到分钟归一化（M5 单一真源，与后端 attendanceSave 同口径）：
+ *  选填——未填 / 0 直接存 0；填了收敛到 1~120 的整数。 */
+function normLate(n) {
+  const v = Number(n) || 0;
+  return v > 0 ? Math.min(120, Math.max(1, Math.round(v))) : 0;
+}
+
 Page({
   data: {
     tClass: theme.rootClass(),
     statusBarHeight: 20,
     classId: 0,
     navTitle: '课堂考勤',
+    className: '',
     canEdit: false,
     // 名单档位：与成员页同口径——超管 / 辅导员走 manage（含学号全量），班委走 read
     canManage: false,
@@ -64,15 +72,25 @@ Page({
     sessions: [],
     sessionIndex: 0,
     sessionLabel: '',
-    sessionScope: '',
-    // 课次分组筛选（展示层，决定显示哪些课次）
-    sessionFilter: 'ALL',
-    // 成员分组筛选
-    filter: 'ALL',
+    // 唯一分组真源（上方「选择课次」区 segmented）：同时驱动课次、成员与「应点 N 人」。
+    // 下方不再有第二处分组切换；课次适用组优先——点 A/B 组课即吸附到该组（见 onSessionTap）。
+    groupFilter: 'ALL',
     filters: FILTERS,
     members: [],
     viewMembers: [],
     scopeCount: 0,
+    // 2026-12-04 方案一：实时状态计数（从本组未搜索过滤的卡片派生，不被展示层筛选污染）
+    statusCounts: { normal: 0, leave: 0, late: 0, absent: 0 },
+    // 展示层筛选：学号尾号 / 姓名搜索 + 仅看异常。只作用于 viewMembers，不碰保存集合。
+    searchKey: '',
+    onlyAbnormal: false,
+    // 未保存变更数（主保存按钮实时显示）；_savedAtt 是挂在 this 上的基线快照，不进 data。
+    dirtyCount: 0,
+    // 离开确认（站内 dialog）：与点名 bottom-sheet 用两个开关，绝不共用 sheetShow（M3）
+    guardShow: false,
+    guardTitle: '',
+    guardContent: '',
+    guardConfirmText: '放弃更改并继续',
     loading: true,
     // 请假 / 考勤
     leaveMap: {},
@@ -82,7 +100,8 @@ Page({
     actId: 0,
     actName: '',
     actStatus: 'NORMAL',
-    actLateMinutes: 5,
+    // 迟到分钟选填：默认不预选档位；仅编辑既有 >0 记录时正常回显（见 onMemberTap）
+    actLateMinutes: 0,
     actLateCustom: '',
     actLeaveText: '',
     statusOpts: STATUS_OPTS,
@@ -102,15 +121,31 @@ Page({
     const p = (app && app.globalData && app.globalData.profile) || null;
     const canManage = !!(app && app.isSuper && app.isSuper()) || !!(p && p.groupTag === 'X');
     const g = (p && p.groupTag === 'A') || (p && p.groupTag === 'B') ? p.groupTag : '';
+    // 2026-12-04 方案一：首页「去考勤」直达参数。课次适用组优先——A/B 组课吸附该组，
+    // 全班课（scope 传空串）用全体，名单与保存范围不漏人；不破坏默认跟随本账号分组的口径。
+    const dateParam = /^\d{4}-\d{2}-\d{2}$/.test(String(o.date || '')) ? String(o.date) : util.todayStr();
+    this._targetSessionId = Number(o.sessionId) || 0;
+    const hasScope = o.scope !== undefined && o.scope !== null;
+    const scopeParam = hasScope ? ((o.scope === 'A' || o.scope === 'B') ? o.scope : 'ALL') : '';
+    const initGroup = scopeParam || g || 'ALL';
+    // 脏态基线 / 展示层筛选：切号、重载一律重置（M5 状态语义不残留）
+    this._savedAtt = {};
+    this._pendingAction = null;
+    // 本次页面会话中「点名人显式点选过状态」的成员集合；保存时请假人只有显式点选才落库
+    this._explicitIds = {};
     this.setData({
       statusBarHeight: (app.globalData && app.globalData.statusBarHeight) || 20,
       classId,
       canEdit,
       canManage,
       myGroup: g,
-      sessionFilter: g || 'ALL',
-      filter: g || 'ALL',
-      date: util.todayStr(),
+      groupFilter: initGroup,
+      className: name,
+      date: dateParam,
+      searchKey: '',
+      onlyAbnormal: false,
+      dirtyCount: 0,
+      guardShow: false,
       navTitle: name ? (name + ' · 考勤') : '课堂考勤'
     });
     if (!canEdit) {
@@ -133,15 +168,15 @@ Page({
         const needGroup = g2 !== this.data.myGroup;
         // 只有本账号分组真的变了才重算筛选，避免重复请求覆盖用户手动选择
         const patch = needGroup
-          ? { canManage: m2, myGroup: g2, sessionFilter: g2 || 'ALL', filter: g2 || 'ALL' }
+          ? { canManage: m2, myGroup: g2, groupFilter: g2 || 'ALL' }
           : { canManage: m2 };
         if ((l || r) && !this.data.canEdit) {
           this.setData(Object.assign({ canEdit: true }, patch), () => {
-            if (needGroup) this._applySessions(); else this._loadAll();
+            if (needGroup) this._applySessions(true); else this._loadAll();
           });
         } else if (m2 !== this.data.canManage || needGroup) {
           this.setData(patch, () => {
-            if (needGroup) this._applySessions(); else this._loadMembers();
+            if (needGroup) this._applySessions(true); else this._loadMembers();
           });
         }
       }).catch(() => {});
@@ -155,6 +190,10 @@ Page({
 
   onUnload() {
     theme.unmount(this);
+    // 2026-12-04：页面销毁时必须关系统返回守卫，避免影响后续页面（无脏数据也不误拦）
+    if (typeof wx.disableAlertBeforeUnload === 'function') {
+      try { wx.disableAlertBeforeUnload(); } catch (e) { /* 旧基础库静默降级 */ }
+    }
   },
 
   _payload(extra) {
@@ -208,7 +247,7 @@ Page({
             scope: s.groupScope === 'A' || s.groupScope === 'B' ? s.groupScope : '',
             scopeText: s.groupScope === 'A' ? 'A 组' : (s.groupScope === 'B' ? 'B 组' : '全班')
           }));
-        this.setData({ sessionsRaw: list }, () => this._applySessions());
+        this.setData({ sessionsRaw: list }, () => this._applySessions(true));
       })
       .catch(() => this.setData({ sessionsRaw: [], sessions: [], sessionLabel: '', sessionScope: '' }, () => this._decorate()));
   },
@@ -218,31 +257,57 @@ Page({
    * · classDate === 所选日期：周次规则 / 调课 / 放假已由后端落进 classDate，这里只比实际日期；
    * · 分组筛选变 → 只留该组课 + 全班课，无分组账号选 ALL 时看到当天全部课；
    * · 当前选中的课次若被筛掉，落到第一条，并重新拉该课次考勤；
-   * · 成员筛选按课次适用组联动：分组课锁该组，全班课回到本账号分组。
+   * · 成员、人数、保存范围全部由唯一 groupFilter 派生，不再有第二处筛选入口。
    */
-  _applySessions() {
+  _applySessions(snapGroup) {
     const date = this.data.date;
-    const sf = this.data.sessionFilter || 'ALL';
+    const sf = this.data.groupFilter || 'ALL';
     const raw = this.data.sessionsRaw || [];
-    const list = raw.filter((s) => {
+    let list = raw.filter((s) => {
       if (!s.classDate || s.classDate !== date) return false;
       if (sf === 'ALL') return true;
       return !s.scope || s.scope === sf;
     });
     const curId = (this.data.sessions[this.data.sessionIndex] || {}).id;
+    const indexOf = (arr, id) => {
+      for (let i = 0; i < arr.length; i++) { if (arr[i].id === id) return i; }
+      return -1;
+    };
     let idx = -1;
-    for (let i = 0; i < list.length; i++) { if (list[i].id === curId) { idx = i; break; } }
+    // 2026-12-04：首页直达指定课次——按 sessionId 精确定位（config/名单晚到会二次
+    // _applySessions，找到前保留目标，找到后清空，不干扰后续用户手动切课）。
+    const target = this._targetSessionId || 0;
+    if (target) {
+      idx = indexOf(list, target);
+      if (idx >= 0) this._targetSessionId = 0;
+    }
+    if (idx < 0) idx = indexOf(list, curId);
     if (idx < 0) idx = 0;
-    const cur = list[idx] || null;
+    let cur = list[idx] || null;
+    // 单组课自动吸附：首屏 / 切日期 / 切课次时以课次适用组为硬边界，
+    // 无分组账号（超管/辅导员）在「全体」下也不会把另一组写进单组课（M5）。
+    // 用户手动切 groupFilter 时 snapGroup 为假，允许切到 ALL/A/B 查看其它组课次。
+    // 首页直达已按 scope 收敛 initGroup，与吸附同向；吸附换组后按同一 id 重新定位。
+    let eff = sf;
+    if (snapGroup && cur && (cur.scope === 'A' || cur.scope === 'B') && cur.scope !== eff) {
+      eff = cur.scope;
+      list = raw.filter((s) => {
+        if (!s.classDate || s.classDate !== date) return false;
+        if (eff === 'ALL') return true;
+        return !s.scope || s.scope === eff;
+      });
+      idx = indexOf(list, cur.id);
+      if (idx < 0) idx = 0;
+      cur = list[idx] || null;
+    }
     this.setData({
       sessions: list,
       sessionIndex: idx,
+      groupFilter: eff,
       // 星期文案从所选日期现算，不依赖已移除的 dow 变量（1.0.9.25 曾漏改此处 ⇒ 抛
       // ReferenceError 令 _applySessions 整体失败、课次恒空；1.0.9.26 修复）。
       weekdayText: util.weekdayShort(util.weekdayOfNum(date)),
-      sessionLabel: cur ? cur.label : '',
-      sessionScope: cur ? cur.scope : '',
-      filter: cur && cur.scope ? cur.scope : (this.data.myGroup || 'ALL')
+      sessionLabel: cur ? cur.label : ''
     }, () => {
       this._decorate();
       this._loadAttendance();
@@ -284,6 +349,16 @@ Page({
   _loadAttendance() {
     const s = this.data.sessions[this.data.sessionIndex] || null;
     const sessionId = s ? s.id : 0;
+    // 当天无课次时不能带 sessionId=0 请求：后端仅在 sessionId>0 才按课次过滤，
+    // 会把当天别的课次/别组考勤拉回来串显（M5 状态语义漂移）。直接清空本页派生态并回调装饰。
+    if (!sessionId) {
+      this._explicitIds = {};
+      this.setData({ attMap: {} }, () => {
+        this._savedAtt = this._snapAtt();
+        this._decorate();
+      });
+      return;
+    }
     api.attendanceList(this._payload({ date: this.data.date, sessionId }), { toast: false })
       .then((r) => {
         const map = {};
@@ -295,16 +370,59 @@ Page({
             lateMinutes: Math.max(0, Number(x.lateMinutes) || 0)
           };
         });
-        this.setData({ attMap: map }, () => this._decorate());
+        this.setData({ attMap: map }, () => {
+          // 2026-12-04：每次从云端拉回都是新的权威基线，dirtyCount 归零
+          this._savedAtt = this._snapAtt();
+          this._decorate();
+        });
       })
-      .catch(() => {});
+      .catch((e) => {
+        // M3：重拉失败不静默吞掉；保留现有 attMap，不把用户眼前的数据清空
+        console.error('[attendance] 考勤记录重拉失败', e && (e.errMsg || e.stack) ? (e.errMsg || e.stack) : e);
+        util.toast('考勤记录加载失败，请重试');
+      });
+  },
+
+  /** 2026-12-04：attMap 权威快照 / 未保存变更数。纯函数式，门禁可真跑。 */
+  _snapAtt() {
+    const m = {};
+    Object.keys(this.data.attMap || {}).forEach((k) => {
+      const a = this.data.attMap[k] || {};
+      m[k] = { status: a.status || 'NORMAL', lateMinutes: Number(a.lateMinutes) || 0 };
+    });
+    return m;
+  },
+
+  /** 与基线逐人比对：新增 / 改状态 / 改分钟都算 1 处未保存；缺记录回落 NORMAL。 */
+  _dirtyOf() {
+    const base = this._savedAtt || {};
+    const cur = this._snapAtt();
+    const keys = {};
+    Object.keys(base).forEach((k) => { keys[k] = 1; });
+    Object.keys(cur).forEach((k) => { keys[k] = 1; });
+    let n = 0;
+    Object.keys(keys).forEach((k) => {
+      const a = base[k] || { status: 'NORMAL', lateMinutes: 0 };
+      const b = cur[k] || { status: 'NORMAL', lateMinutes: 0 };
+      if (a.status !== b.status || a.lateMinutes !== b.lateMinutes) n += 1;
+    });
+    return n;
+  },
+
+  /** 系统右滑 / 物理返回兜底：无脏数据时及时关闭，不误拦正常返回。 */
+  _syncAlert() {
+    if (typeof wx.enableAlertBeforeUnload !== 'function') return;
+    try {
+      if (this.data.dirtyCount > 0) wx.enableAlertBeforeUnload({ message: '有未保存的点名，确定要离开吗？' });
+      else if (typeof wx.disableAlertBeforeUnload === 'function') wx.disableAlertBeforeUnload();
+    } catch (e) { /* 旧基础库不支持时静默降级，站内 dialog 仍生效 */ }
   },
 
   /** 派生卡片展示数据：WXML 只读现成字段，不调函数 */
   _decorate() {
     const all = this.data.members || [];
-    const scope = this.data.sessionScope || '';
-    const filter = this.data.filter || 'ALL';
+    // 唯一分组真源：成员列表与「应点 N 人」都从它派生，切组时二者必然同步。
+    const group = this.data.groupFilter || 'ALL';
     const att = this.data.attMap || {};
     const lv = this.data.leaveMap || {};
     const mk = (m) => {
@@ -315,7 +433,8 @@ Page({
       if (a && a.status === 'ABSENT') {
         cardStatus = 'absent'; tag = '旷课';
       } else if (a && a.status === 'LATE') {
-        cardStatus = 'late'; tag = '迟到 ' + a.lateMinutes + ' 分';
+        // 迟到分钟选填：>0 才拼「X 分」，未填只显示「迟到」（不出现「迟到 0 分」）
+        cardStatus = 'late'; tag = normLate(a.lateMinutes) > 0 ? ('迟到 ' + normLate(a.lateMinutes) + ' 分') : '迟到';
       } else if (l) {
         cardStatus = 'leave'; tag = l.text;
       }
@@ -329,52 +448,124 @@ Page({
         hasLeave: !!l
       });
     };
-    const scoped = all.filter((m) => !scope || m.groupTag === scope);
-    const view = scoped.filter((m) => filter === 'ALL' || m.groupTag === filter).map(mk);
-    this.setData({ viewMembers: view, scopeCount: scoped.length });
+    const scoped = all.filter((m) => group === 'ALL' || m.groupTag === group);
+    const cards = scoped.map(mk);
+    // 状态计数从「本组全部卡片」派生，搜索/仅看异常只改 viewMembers，不污染人数真源。
+    const counts = { normal: 0, leave: 0, late: 0, absent: 0 };
+    cards.forEach((c) => { counts[c.cardStatus] = (counts[c.cardStatus] || 0) + 1; });
+    const key = String(this.data.searchKey || '').trim().toLowerCase();
+    const view = cards.filter((c) => {
+      if (this.data.onlyAbnormal && c.cardStatus === 'normal') return false;
+      if (!key) return true;
+      return String(c.name || '').toLowerCase().indexOf(key) >= 0 ||
+        String(c.noText || '').indexOf(key) >= 0 ||
+        String(c.studentNo || '').slice(-2).indexOf(key) >= 0;
+    });
+    this.setData({
+      viewMembers: view,
+      scopeCount: scoped.length,
+      statusCounts: counts,
+      dirtyCount: this._dirtyOf()
+    }, () => this._syncAlert());
   },
 
   /* ---------------- 交互 ---------------- */
 
+  /** 2026-12-04 离开守卫：有未保存点名先弹站内 dialog，确认后才执行 fn。
+   *  独立 guardShow 开关，绝不复用点名 bottom-sheet 的 sheetShow（M3 静默冲突）。 */
+  _guardThen(fn) {
+    if (this.data.dirtyCount > 0) {
+      this._pendingAction = fn;
+      this.setData({
+        guardShow: true,
+        guardTitle: '有未保存的点名',
+        guardContent: '当前有 ' + this.data.dirtyCount + ' 处点名还没保存，继续会丢弃这些更改。',
+        guardConfirmText: '放弃更改并继续'
+      });
+      return true;
+    }
+    return false;
+  },
+
+  onGuardCancel() {
+    this._pendingAction = null;
+    this.setData({ guardShow: false });
+  },
+
+  onGuardConfirm() {
+    const fn = this._pendingAction;
+    this._pendingAction = null;
+    this.setData({ guardShow: false }, () => { if (typeof fn === 'function') fn(); });
+  },
+
   onDateChange(e) {
     const d = String((e.detail && e.detail.value) || '');
     if (!d || d === this.data.date) return;
+    if (this._guardThen(() => this._doDateChange(d))) return;
+    this._doDateChange(d);
+  },
+
+  _doDateChange(d) {
     const weekChanged = this._weekOf(d) !== this._weekOf(this.data.date);
-    this.setData({ date: d, sheetShow: false }, () => {
+    this._explicitIds = {};
+    this.setData({ date: d, searchKey: '', onlyAbnormal: false, sheetShow: false }, () => {
       this._loadLeave();
       // 跨周则重拉该周真源课次；同周内换日只需按 classDate 重筛（全在 sessionsRaw 内）
+      // 两条路径都带 snapGroup：换日后单组课自动吸附到课次适用组
       if (weekChanged) this._loadSessions();
-      else this._applySessions();
+      else this._applySessions(true);
     });
   },
 
-  /** 课次分组筛选：只改展示层，保存仍覆盖当前课次适用组全部成员 */
-  onSessionFilterChange(e) {
+  /** 唯一分组切换：上方 segmented 同时驱动课次、成员与「应点 N 人」。
+   *  若当前课次不在新分组内，_applySessions 会落到该组第一条，三者始终同步。 */
+  onGroupFilterChange(e) {
     const key = (e.detail && e.detail.key) || 'ALL';
-    if (key === this.data.sessionFilter) return;
-    this.setData({ sessionFilter: key, sheetShow: false }, () => this._applySessions());
+    if (key === this.data.groupFilter) return;
+    if (this._guardThen(() => this._doGroupFilter(key))) return;
+    this._doGroupFilter(key);
   },
 
-  onFilterChange(e) {
-    const key = (e.detail && e.detail.key) || 'ALL';
-    if (key === this.data.filter) return;
-    this.setData({ filter: key, sheetShow: false }, () => this._decorate());
+  _doGroupFilter(key) {
+    // 手动切组不吸附（snapGroup 为假）：保证能切到 ALL/A/B 查看其它组课次
+    this._explicitIds = {};
+    this.setData({ groupFilter: key, searchKey: '', onlyAbnormal: false, sheetShow: false }, () => this._applySessions());
   },
 
   onSessionTap(e) {
     const i = Number(e.currentTarget.dataset.i);
     if (!Number.isFinite(i) || i === this.data.sessionIndex) return;
+    if (this._guardThen(() => this._doSessionTap(i))) return;
+    this._doSessionTap(i);
+  },
+
+  _doSessionTap(i) {
     const s = this.data.sessions[i] || null;
+    // 课次适用组优先：点 A/B 组课即把唯一分组开关吸附到该组，名单 / 人数 /
+    // 保存范围随之收敛；全班课保持用户当前分组。避免切组后名单不变或保存写错组（M5）。
+    const group = s && (s.scope === 'A' || s.scope === 'B') ? s.scope : this.data.groupFilter;
+    this._explicitIds = {};
     this.setData({
       sessionIndex: i,
       sessionLabel: s ? s.label : '',
-      sessionScope: s ? s.scope : '',
-      // 分组课锁该组；全班课回到本账号分组（而非上一次任意选择）
-      filter: s && s.scope ? s.scope : (this.data.myGroup || 'ALL'),
+      groupFilter: group,
+      searchKey: '',
+      onlyAbnormal: false,
       sheetShow: false
     }, () => {
-      this._loadAttendance();
+      // group 已按课次 scope 显式吸附，这里不再二次吸附
+      this._applySessions();
     });
+  },
+
+  /** 展示层搜索：学号尾号 / 姓名关键字，只改 viewMembers，不碰保存集合和人数真源 */
+  onSearchInput(e) {
+    this.setData({ searchKey: String((e.detail && e.detail.value) || '') }, () => this._decorate());
+  },
+
+  /** 仅看异常：请假 / 迟到 / 旷课，正常成员不逐行铺开 */
+  onOnlyAbnormalTap() {
+    this.setData({ onlyAbnormal: !this.data.onlyAbnormal }, () => this._decorate());
   },
 
   onMemberTap(e) {
@@ -391,7 +582,7 @@ Page({
       actId: id,
       actName: m.name,
       actStatus: (a && a.status) || 'NORMAL',
-      actLateMinutes: (a && a.status === 'LATE' && a.lateMinutes) ? a.lateMinutes : 5,
+      actLateMinutes: (a && a.status === 'LATE') ? normLate(a.lateMinutes) : 0,
       actLateCustom: '',
       actLeaveText: l ? (l.text + ' · 该成员当日请假，无需记旷课') : ''
     });
@@ -403,8 +594,10 @@ Page({
   },
 
   onLatePreset(e) {
-    const n = Number(e.currentTarget.dataset.n) || 5;
-    this.setData({ actLateMinutes: n, actLateCustom: '' });
+    const n = Number(e.currentTarget.dataset.n) || 0;
+    // 再点已选中的档位可取消选中（回到不填/0）；点其它档位则改选并清掉自定义输入
+    const same = !this.data.actLateCustom && this.data.actLateMinutes === n;
+    this.setData({ actLateMinutes: same ? 0 : n, actLateCustom: '' });
   },
 
   onLateInput(e) {
@@ -421,11 +614,15 @@ Page({
     const id = this.data.actId;
     if (!id) return;
     const status = this.data.actStatus;
-    let minutes = Number(this.data.actLateCustom) || this.data.actLateMinutes;
-    if (status === 'LATE') minutes = Math.min(120, Math.max(1, minutes));
-    else minutes = 0;
+    // 自定义输入非空的空串语义要保留：填了 '0' 就是 0（未填），不能回落成档位值
+    const custom = this.data.actLateCustom;
+    const raw = custom !== '' ? Number(custom) : Number(this.data.actLateMinutes);
+    const minutes = status === 'LATE' ? normLate(raw) : 0;
     const map = Object.assign({}, this.data.attMap);
     map[id] = { status, lateMinutes: minutes };
+    // 显式点选：本次保存对请假人也落库，作为「到场覆盖请假」的显式状态
+    if (!this._explicitIds) this._explicitIds = {};
+    this._explicitIds[id] = 1;
     this.setData({ attMap: map, sheetShow: false }, () => this._decorate());
   },
 
@@ -435,24 +632,38 @@ Page({
     const s = this.data.sessions[this.data.sessionIndex] || null;
     if (!s || !s.id) { util.toast('请先选择课次'); return; }
     if (this.data.saving) return;
-    const scope = this.data.sessionScope || '';
-    const scoped = (this.data.members || []).filter((m) => !scope || m.groupTag === scope);
+    // 课次 scope 是保存的硬边界：单组课只写该组成员，groupFilter 只是展示 / 全班课的收敛条件
+    const scope = s.scope === 'A' || s.scope === 'B' ? s.scope : '';
+    const group = scope || this.data.groupFilter || 'ALL';
+    const scoped = (this.data.members || []).filter((m) => group === 'ALL' || m.groupTag === group);
     if (!scoped.length) { util.toast('本班还没有可点名的成员'); return; }
     const att = this.data.attMap || {};
+    const lv = this.data.leaveMap || {};
+    const explicit = this._explicitIds || {};
     const records = scoped.map((m) => {
+      // 请假为权威：当日有生效请假且本次未显式点选的成员不写考勤（既不记 NORMAL 也不
+      // 覆盖迟到/旷课），否则历史把同一人既算出勤又算请假（协查缺陷①）；点名人显式
+      // 点选 NORMAL/LATE/ABSENT 才落库，作为「到场覆盖请假」的显式状态。
+      // 两版合一后只保留这一条条件——功能线的无条件跳过会让显式覆盖成死代码。
       const a = att[m.id];
       const st = (a && a.status) || 'NORMAL';
+      if (lv[m.id] && !explicit[m.id]) return null;
       return {
         memberId: m.id,
         status: st,
-        lateMinutes: st === 'LATE' ? Math.max(1, Number(a.lateMinutes) || 1) : 0
+        lateMinutes: st === 'LATE' ? normLate(a.lateMinutes) : 0
       };
-    });
+    }).filter(Boolean);
+    if (!records.length) { util.toast('均为请假成员，无需保存考勤'); return; }
     this.setData({ saving: true });
     api.attendanceSave(this._payload({ date: this.data.date, sessionId: s.id, records }), { toast: false })
       .then(() => {
         this.setData({ saving: false });
         util.toast('考勤已保存');
+        // 显式「到场覆盖请假」已落库，基线就地前移：即便随后重拉失败，也不误弹未保存拦截。
+        this._explicitIds = {};
+        this._savedAtt = this._snapAtt();
+        this._decorate();
         this._loadAttendance();
       })
       .catch((err) => {
@@ -461,7 +672,16 @@ Page({
       });
   },
 
+  /** 历史考勤：独立只读页，不复用本页弹层（避免两个 bottom-sheet 共用 sheetShow） */
+  onHistoryOpen() {
+    wx.navigateTo({
+      url: '/pages/attendance-history/index?classId=' + this.data.classId +
+        '&name=' + encodeURIComponent(this.data.className || '')
+    });
+  },
+
   onBack() {
+    if (this._guardThen(() => wx.navigateBack())) return;
     wx.navigateBack();
   }
 });

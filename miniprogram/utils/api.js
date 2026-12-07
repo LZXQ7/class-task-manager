@@ -210,6 +210,8 @@ module.exports = {
   leaveApprove: C('adjust', 'leaveApprove'),
   leaveMyList: C('adjust', 'leaveMyList'),
   leavePendingList: C('adjust', 'leavePendingList'),
+  /* 2026-12-07 方案3：审批人已处理回看（只读，超管跨班 / 非超管本班，最近 50 条） */
+  leaveReviewedList: C('adjust', 'leaveReviewedList'),
   leaveMyCancel: C('adjust', 'leaveMyCancel'),
   /* 2026-12-02：本人侧滑删除自己的申请（PENDING/REJECTED/CANCELLED；APPROVED 后端拒）。
    * ⚠️ 物理删除且连带删假条图，前端须二次确认，与 leaveDelete（班委用）是两条线。 */
@@ -222,6 +224,12 @@ module.exports = {
    * attendanceSave → { saved, date, sessionId }（按 (班,课次,日期,成员) upsert 覆盖） */
   attendanceList: C('adjust', 'attendanceList'),
   attendanceSave: C('adjust', 'attendanceSave'),
+  /** 历史考勤（只读）：list = 按课次×日期的汇总，detail = 成员级明细 */
+  attendanceHistory: C('adjust', 'attendanceHistory'),
+  attendanceHistoryDetail: C('adjust', 'attendanceHistoryDetail'),
+  /** 2026-12-04 方案二：历史考勤「按成员」只读聚合 + 成员异常课次明细 */
+  attendanceMemberStats: C('adjust', 'attendanceMemberStats'),
+  attendanceMemberDetail: C('adjust', 'attendanceMemberDetail'),
 
   /* ---------- 倒数日（2026-11-03）：个人自定义倒数事件 ----------
    * 🔴 这三条**只操作自己的数据**：后端每条 SQL 都带 `member_id = me.id`，
@@ -231,6 +239,7 @@ module.exports = {
    *    · countdownDelete → { deleted }（越权删别人的返回 40003） */
   countdownList: C('adjust', 'countdownList'),
   countdownAdd: C('adjust', 'countdownAdd'),
+  countdownUpdate: C('adjust', 'countdownUpdate'),
   countdownDelete: C('adjust', 'countdownDelete'),
 
   /* ---------- media（仅语音通知相关；值日照片凭证已下线） ---------- */

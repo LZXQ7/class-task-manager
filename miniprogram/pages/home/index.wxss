@@ -257,6 +257,8 @@
 .course-row.current .course-room { color: rgba(255, 255, 255, 0.85); }
 /* 「进行中」角标：白底品牌字，在蓝底行上醒目 */
 .tag.now { background: var(--bg-card); color: var(--brand); font-weight: 600; }
+/* 2026-12-05 方案2：「下一节 / XX分后」角标，浅底品牌字；颜色一律走主题令牌 */
+.tag.next { background: var(--brand-light); color: var(--brand); font-weight: 600; }
 .no-course {
   height: 128rpx;
   display: flex;
@@ -573,6 +575,22 @@
   background: var(--brand);
   border-radius: 999rpx;
 }
+/* 2026-12-04：课堂情况 footer「去考勤」次按钮——主按钮仍是「复制课堂情况」，
+   次按钮描边弱化，二者并排且各自可点，catchtap 防冒泡误关弹层。 */
+.ci-go {
+  flex: 0 0 200rpx;
+  height: 88rpx;
+  margin-right: 16rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--brand);
+  background: var(--brand-light);
+  border: 1rpx solid var(--brand);
+  border-radius: 999rpx;
+}
 
 /* ===== 关注的学生（2026-11-14 从成员页迁回首页顶部，仅辅导员）=====
  * ⚠️ 这些类是**首页私有**：WXSS 页面级作用域，成员页的同名样式不会跨页生效。
@@ -721,3 +739,43 @@
   color: var(--brand);
 }
 .act-arrow { flex-shrink: 0; margin-left: 8rpx; font-size: 36rpx; line-height: 48rpx; color: var(--text-3); }
+
+/* ---------- 2026-12-05 方案2：普通成员「课次信息」只读弹层 ----------
+   ⚠️ 颜色一律走主题令牌；浅色兜底只在首帧 tClass 未挂上时生效。 */
+.cb { padding: 8rpx 0 40rpx; }
+.cb-name {
+  margin: 0 32rpx 20rpx;
+  font-size: 34rpx;
+  font-weight: 600;
+  line-height: 48rpx;
+  color: var(--text-1);
+}
+.cb-row {
+  display: flex;
+  align-items: flex-start;
+  min-height: 72rpx;
+  padding: 16rpx 32rpx;
+  border-bottom: 2rpx solid var(--line-1);
+}
+.cb-row:last-child { border-bottom: none; }
+.cb-k {
+  flex: 0 0 160rpx;
+  font-size: 26rpx;
+  line-height: 40rpx;
+  color: var(--text-3);
+}
+.cb-v {
+  flex: 1;
+  min-width: 0;
+  font-size: 28rpx;
+  line-height: 40rpx;
+  color: var(--text-1);
+}
+
+/* 2026-12-06 未来最近值日预告（.hero.next）：继续走 plain 玻璃底 + 主题令牌字色，
+   不新增卡片、不改 st 档位；副文案信息量更大（日期/星期/天数/课次），字号略收避免换行拥挤。
+   字色由 JS 内联的 hero.titleColor / hero.subColor（var(--text-1)/var(--text-2)）下发，深色模式安全。 */
+.hero.next .hero-sub {
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
