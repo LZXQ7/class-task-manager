@@ -820,7 +820,7 @@
   </bottom-sheet>
 
   <!-- ===== 演讲：双向对调选人（1.0.8.69）：列本周已排在其它场次的人 ===== -->
-  <bottom-sheet show="{{spExchangeShow}}" title="双向对调 · 选另一位同学" height="{{1080}}" tabbar="{{false}}" bind:close="onSpExchangeClose">
+  <bottom-sheet show="{{spExchangeShow}}" title="双向对调 · 选另一位同学" height="{{1080}}" tabbar="{{true}}" bind:close="onSpExchangeClose">
     <view wx:if="{{!spExchangeCandidates.length}}" class="sp-empty-sub">本周没有其它已排场次的同学</view>
     <view wx:else class="sp-swap-list">
       <view data-pressable

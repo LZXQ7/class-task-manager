@@ -280,17 +280,24 @@ Page({
        排除同一课次的人（对调自己没意义）与本人。对调要拿到对方那条 duty.id，
        所以候选项上挂 dutyId，选中后由 _submit 取出。 */
     if (mode === 'SWAP') {
+      /* 🔴 候选必须来自全量 daysRaw：this.data.days 是 onlyUnfilled 过滤后的展示态，
+         开启「只看未满」后已满课次的人会整体丢失（M3 静默失败）。同时先跳过当前场次
+         与当前行本人，避免同人跨场次混入候选或被 byMember 误覆盖成错误 dutyId。 */
+      const self = (session.members || []).find(m => m.dutyId === dutyId);
+      const selfMemberId = self ? self.memberId : 0;
       const byMember = {};
-      (this.data.days || []).forEach(d => {
+      (this.data.daysRaw || []).forEach(d => {
         (d.sessions || []).forEach(s => {
+          if (d.date === date && s.sessionId === sessionId) return;   // 当前课次
           (s.members || []).forEach(m => {
-            if (!m.memberId) return;
-            const label = (d.weekdayText || '') + ' ' + util.whenText(s.kind, s.period);
+            if (!m.memberId || m.dutyId === dutyId) return;
+            if (m.memberId === selfMemberId) return;                   // 本人（含跨场次行）
+            const label = util.weekdayCn(d.weekday) + ' ' + util.whenText(s.kind, s.period);
             if (!byMember[m.memberId]) byMember[m.memberId] = { id: m.memberId, name: m.name || '', dutyId: m.dutyId, where: label };
           });
         });
       });
-      const all = Object.keys(byMember).map(k => byMember[k]).filter(x => x.dutyId && x.dutyId !== dutyId);
+      const all = Object.keys(byMember).map(k => byMember[k]).filter(x => x.dutyId);
       this.pickerAll = all.map(x => Object.assign({}, x, { seqText: '', disabled: false, badge: '', badgeBad: false }));
       this._swapCandidates = all;
       this.setData({

@@ -2523,6 +2523,21 @@ const routes = {
         const b = duties.find(d => d.id === dutyIdB);
         if (!a || !b) throw new BizError(41001, '值日不存在');
         if (a.member_id === b.member_id) throw new BizError(41001, '两人相同，无需对调');
+        /* 🔴 uq_duty(session_id,week,member_id) 不含 status：同一课次同一周内两人对调无意义，
+           且两阶段 UPDATE 会撞中间态唯一键报 500 ⇒ 事务内友好拒绝（M3）。 */
+        if (a.session_id === b.session_id && a.week === b.week) {
+          throw new BizError(41001, '两位同学在同一课次同一周，无需对调');
+        }
+        /* 🔴 目标课次同周预检：uq_duty 唯一键不含 status，若对方同学已占用目标课次同周
+           （含历史 SWAPPED_OUT 占位行），直接两阶段 UPDATE 必撞键 500 ⇒ 友好拒绝，
+           不覆盖他人业务数据。全程事务，异常回滚。 */
+        const [conflicts] = await conn.query(
+          `SELECT id FROM duty WHERE class_id = ?
+             AND ((session_id = ? AND week = ? AND member_id = ?)
+               OR (session_id = ? AND week = ? AND member_id = ?))`,
+          [classId, a.session_id, a.week, b.member_id, b.session_id, b.week, a.member_id]
+        );
+        if (conflicts.length) throw new BizError(41001, '对方同学已在该课次该周值日，无法对调');
         /* 分组校验：A 课只能换进 A 组的人、B 课换进 B 组的人（全体课不限） */
         for (const pair of [[a, b.member_id], [b, a.member_id]]) {
           const duty = pair[0], incoming = pair[1];
@@ -3174,6 +3189,33 @@ const routes = {
         const b = rows.find(r => r.id === idB);
         if (!a || !b) throw new BizError(41005, '演讲安排不存在');
         if (a.member_id === b.member_id) throw new BizError(41001, '两人相同，无需对调');
+        /* 🔴 uq_speech(class_id,week,class_date,slot,member_id) 不含 status：
+           同场次（week+class_date+slot 全同）对调无意义，且两阶段 member_id 互换会撞
+           中间态唯一键报 500 ⇒ 事务内友好拒绝（M3）。 */
+        if (a.week === b.week && a.class_date === b.class_date && a.slot === b.slot) {
+          throw new BizError(41007, '两条演讲在同一场次，无需对调');
+        }
+        /* 🔴 目标场次预检：一次性读出对方同学在本场的全部行（含历史 SWAPPED_OUT 占位行）。
+           uq_speech 不含 status，直接 UPDATE member_id 会撞键报 500：
+           · 已有有效行 ⇒ 对方已在这场名单里，友好拒绝，不覆盖他人业务数据；
+           · 仅历史 SWAPPED_OUT 行 ⇒ 按 speechReassign 既有口径就地复活，
+             不删数据、不动游标与发布态，异常全回滚。 */
+        const [aTargets] = await conn.query(
+          "SELECT id, status FROM speech WHERE class_id = ? AND week = ? AND class_date = ? AND slot = ? AND member_id = ?",
+          [classId, a.week, a.class_date, a.slot, b.member_id]
+        );
+        const [bTargets] = await conn.query(
+          "SELECT id, status FROM speech WHERE class_id = ? AND week = ? AND class_date = ? AND slot = ? AND member_id = ?",
+          [classId, b.week, b.class_date, b.slot, a.member_id]
+        );
+        const aReuse = aTargets[0];
+        const bReuse = bTargets[0];
+        if (aReuse && aReuse.status !== 'SWAPPED_OUT') {
+          throw new BizError(41007, '对方同学已在该场次演讲名单里，无法对调');
+        }
+        if (bReuse && bReuse.status !== 'SWAPPED_OUT') {
+          throw new BizError(41007, '对方同学已在该场次演讲名单里，无法对调');
+        }
         /* 分组校验：A 组/B 组的课只能换同组的人（ALL 全体课不限）。
            换入方必须是本班可演讲名册内的人（活跃、非教职工/测试号）。 */
         for (const pair of [[a, b.member_id], [b, a.member_id]]) {
@@ -3187,11 +3229,34 @@ const routes = {
             throw new BizError(41006, '对方与该场次分组不符');
           }
         }
-        /* 两阶段换人：① A 行临时负值挪开 → ② B 行换成 A 原 member → ③ A 行换成 B 原 member */
-        const tmpMember = -idA;
-        await conn.query('UPDATE speech SET member_id = ? WHERE id = ? AND class_id = ?', [tmpMember, idA, classId]);
-        await conn.query('UPDATE speech SET member_id = ? WHERE id = ? AND class_id = ?', [a.member_id, idB, classId]);
-        await conn.query('UPDATE speech SET member_id = ? WHERE id = ? AND class_id = ?', [b.member_id, idA, classId]);
+        /* 两阶段换人：无历史占位行的一侧照旧「临时负值 → 归位」；有历史 SWAPPED_OUT 行的
+           一侧改为「原行标换出 + 历史行就地复活为 MANUAL/PENDING」（与 speechReassign 同口径，
+           scope 取当场次，避免 A/B 组语义漂移）。不删任何行、不动游标与发布态，异常全回滚。 */
+        if (aReuse) {
+          await conn.query("UPDATE speech SET status = 'SWAPPED_OUT' WHERE id = ?", [idA]);
+          await conn.query(
+            "UPDATE speech SET status = 'PENDING', source = 'MANUAL', scope = ? WHERE id = ? AND class_id = ?",
+            [a.scope, aReuse.id, classId]
+          );
+        }
+        if (bReuse) {
+          await conn.query("UPDATE speech SET status = 'SWAPPED_OUT' WHERE id = ?", [idB]);
+          await conn.query(
+            "UPDATE speech SET status = 'PENDING', source = 'MANUAL', scope = ? WHERE id = ? AND class_id = ?",
+            [b.scope, bReuse.id, classId]
+          );
+        }
+        if (!aReuse && !bReuse) {
+          const tmpMember = -idA;
+          await conn.query('UPDATE speech SET member_id = ? WHERE id = ? AND class_id = ?', [tmpMember, idA, classId]);
+          await conn.query('UPDATE speech SET member_id = ? WHERE id = ? AND class_id = ?', [a.member_id, idB, classId]);
+          await conn.query('UPDATE speech SET member_id = ? WHERE id = ? AND class_id = ?', [b.member_id, idA, classId]);
+        } else if (!aReuse) {
+          /* A 侧键已预检为空，直接归位即可；B 侧的历史占位行已复活承担该场次 */
+          await conn.query('UPDATE speech SET member_id = ? WHERE id = ? AND class_id = ?', [b.member_id, idA, classId]);
+        } else if (!bReuse) {
+          await conn.query('UPDATE speech SET member_id = ? WHERE id = ? AND class_id = ?', [a.member_id, idB, classId]);
+        }
         await conn.commit();
         console.log(JSON.stringify({ fn: 'schedule', action: 'speechSwap', member: ctx.member.id, classId,
           a: { id: idA, from: a.member_id, to: b.member_id }, b: { id: idB, from: b.member_id, to: a.member_id } }));

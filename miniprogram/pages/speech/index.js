@@ -251,18 +251,25 @@ Page({
     /* 双向对调（1.0.8.69）：候选 = 本周已排在其他场次的人（带场次标注），
        排除同一场次的人。候选项挂 speechId（后端要两条 speech.id）。 */
     if (mode === 'SWAP') {
+      /* 🔴 与 manual 严格同构（M1）：候选取全量 daysRaw，先跳过当前场次与本人。
+         this.data.days 被 onlyUnfilled 过滤，已满场次的候选会静默丢失（M3）。 */
+      const self = (session.members || []).find(m => m.id === speechId);
+      const selfMemberId = self ? self.memberId : 0;
       const byMember = {};
-      (this.data.days || []).forEach(d => {
+      (this.data.daysRaw || []).forEach(d => {
         (d.sessions || []).forEach(s => {
+          if (d.date === date && s.sessionId === sessionId) return;   // 当前场次
           (s.members || []).forEach(m => {
-            if (!m.memberId) return;
+            if (!m.memberId || m.id === speechId) return;
+            if (m.memberId === selfMemberId) return;                   // 本人（含跨场次行）
             if (!byMember[m.memberId]) {
-              byMember[m.memberId] = { id: m.memberId, name: m.name || '', speechId: m.id, where: (d.weekdayText || '') + ' ' + (s.whenText || s.slot || '') };
+              const label = util.weekdayCn(util.weekdayOfNum(d.date)) + ' ' + (s.whenText || s.slot || '');
+              byMember[m.memberId] = { id: m.memberId, name: m.name || '', speechId: m.id, where: label };
             }
           });
         });
       });
-      const all = Object.keys(byMember).map(k => byMember[k]).filter(x => x.speechId && x.speechId !== speechId);
+      const all = Object.keys(byMember).map(k => byMember[k]).filter(x => x.speechId);
       this.pickerAll = all.map(x => Object.assign({}, x, { seqText: '', disabled: false, badge: '', badgeBad: false }));
       this._swapCandidates = all;
       this.setData({

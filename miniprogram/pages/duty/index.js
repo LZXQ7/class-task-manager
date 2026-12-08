@@ -1160,16 +1160,29 @@ Page({
   onSpActionExchange() {
     const t = this.data.spActionTarget;
     if (!t) return;
-    const byMember = {};
+    /* spActionTarget 只有 id/name，先在 speechDays 里定位当前目标所在的同学与场次，
+       用于过滤「同场次其他同学」与「本人排在其他场次的行」（后端已对这两种冲突友好拒绝）。 */
+    let selfMemberId = 0, selfDate = '', selfSlot = '';
     (this.data.speechDays || []).forEach(d => {
       ['am', 'pm'].forEach(slot => {
         (d[slot] || []).forEach(m => {
+          if (m.id && m.id === t.id) { selfMemberId = m.memberId; selfDate = d.date; selfSlot = slot; }
+        });
+      });
+    });
+    const byMember = {};
+    (this.data.speechDays || []).forEach(d => {
+      ['am', 'pm'].forEach(slot => {
+        if (d.date === selfDate && slot === selfSlot) return;   // 当前场次（含同场其他人）
+        (d[slot] || []).forEach(m => {
           if (!m.memberId || !m.id || m.id === t.id) return;
+          if (selfMemberId && m.memberId === selfMemberId) return; // 本人跨场次
           if (!byMember[m.memberId]) {
             const seq = util.seqOf && util.seqOf(m.studentNo);
             byMember[m.memberId] = Object.assign({}, m, {
               seqText: seq ? String(seq) : '',
-              where: (d.weekdayText || '') + ' ' + (m.time ? '课前 ' + m.time : (slot === 'AM' ? '上午' : '下午'))
+              /* 🔴 遍历用的是小写 am/pm，文案判断必须同步小写，否则上午永远回退成「下午」 */
+              where: (d.weekdayText || '') + ' ' + (m.time ? '课前 ' + m.time : (slot === 'am' ? '上午' : '下午'))
             });
           }
         });
@@ -1178,14 +1191,18 @@ Page({
     const candidates = Object.keys(byMember).map(k => byMember[k]);
     this.setData({ spActionShow: false, spExchangeShow: true, spExchangeCandidates: candidates });
   },
-  onSpExchangeClose() { this.setData({ spExchangeShow: false }); },
+  onSpExchangeClose() { this._spExchangeBusy = false; this.setData({ spExchangeShow: false }); },
   onSpExchangePick(e) {
+    /* 连点防重入：与 onSpSwapPick 同构，一次对调只发一次请求 */
+    if (this._spExchangeBusy) return;
     const otherId = Number(e.currentTarget.dataset.sid);
     const t = this.data.spActionTarget;
     if (!otherId || !t) return;
+    this._spExchangeBusy = true;
     api.speechSwap({ idA: t.id, idB: otherId }, { toast: false }).then(() => {
+      this._spExchangeBusy = false;
       this.setData({ spExchangeShow: false }); util.toast('已对调'); this.loadSpeech();
-    }).catch((e) => util.toast((e && e.errMsg) || '对调失败'));
+    }).catch((e) => { this._spExchangeBusy = false; util.toast((e && e.errMsg) || '对调失败'); });
   },
   onSpActionRemove() {
     const t = this.data.spActionTarget;
