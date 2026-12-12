@@ -99,9 +99,10 @@
       <!-- 只看我的：演讲视图同款（两视图共用 data.onlyMine） -->
       <view data-pressable class="dt-admin-btn dt-mine-btn {{onlyMine ? 'on' : ''}}" bindtap="onOnlyMine" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{onlyMine ? '只看我的 ✓' : '只看我的'}}</view>
     </block>
-    <!-- 「历史」按钮并入本排最右（2026-11-17 用户要求）；只在有已结束日子时出现（check-duty-ended 断言此 wx:if） -->
+    <!-- 「历史」按钮并入本排最右（2026-11-17 用户要求）；两视图共用：值日看 pastDays，演讲看 speechPastDays。
+         只在当前视图有已结束日子时出现（check-duty-ended 断言两个分支都在） -->
     <view data-pressable
-      wx:if="{{pastDays.length && viewMode === 'duty'}}"
+      wx:if="{{(viewMode === 'duty' && pastDays.length) || (viewMode === 'speech' && speechPastDays.length)}}"
       class="dt-admin-btn dt-hist"
       bindtap="onEndedOpen"
       hover-class="press-dim"
@@ -265,12 +266,22 @@
         <view class="sp-empty-title">本周暂无演讲安排</view>
         <view wx:if="{{canSpeech}}" class="sp-empty-sub">点「一键生成」按课表排一周</view>
       </view>
+      <!-- 方案2（2026-12-11）：本人演讲全在已结束里 → 主列表按 onlyMine 全隐藏，给明确引导而非空白 -->
+      <view wx:elif="{{onlyMine && speechMineCount && !speechActiveMineCount}}" class="sp-empty">
+        <view class="sp-empty-title">本周你的演讲已全部结束</view>
+        <view class="sp-empty-sub">点上方「历史」查看，或关掉「只看我的」看全班安排</view>
+      </view>
+      <!-- 方案2：有安排但主列表全被折进历史 → 引导点「历史」，不误显「本周暂无演讲安排」 -->
+      <view wx:elif="{{!speechActiveDays.length}}" class="sp-empty">
+        <view class="sp-empty-title">本周演讲已全部结束</view>
+        <view class="sp-empty-sub">点上方「历史」查看已结束的演讲</view>
+      </view>
       <!-- 本人聚焦空态（2026-12-02）：全班有安排但本周没有「我」时给明确提示 -->
-      <view wx:if="{{onlyMine && !speechMineCount}}" class="sp-empty">
+      <view wx:elif="{{onlyMine && !speechMineCount}}" class="sp-empty">
         <view class="sp-empty-title">本周没有你的演讲</view>
         <view class="sp-empty-sub">关掉「只看我的」可查看全班安排</view>
       </view>
-      <view hidden="{{onlyMine && !item.mineCount}}" wx:for="{{speechDays}}" wx:key="date" class="sp-day card">
+      <view hidden="{{onlyMine && !item.mineCount}}" wx:for="{{speechActiveDays}}" wx:key="date" class="sp-day card">
         <view class="sp-day-head">
           <text class="sp-date">{{item.date}}</text>
           <text class="sp-wd">{{item.weekdayText}}</text>
@@ -455,6 +466,8 @@
        不含「加值日生」——过去的日子不该再补排。 -->
   <bottom-sheet show="{{endedSheetShow}}" title="历史 · 本周" height="{{1240}}" bind:close="onEndedClose">
     <view class="dt-ended-list">
+      <!-- 值日视图：原 pastDays 卡（版式与按日主列表同构，改主列表那张卡时这里要跟着改） -->
+      <block wx:if="{{viewMode === 'duty'}}">
       <view wx:for="{{pastDays}}" wx:key="date" class="dt-daycard card">
         <view class="dt-dayhead" style="{{item.ghFlip}}">
           <text class="dt-daytitle">{{item.weekdayText}} {{item.dateText}}</text>
@@ -496,6 +509,59 @@
         </view>
         <view class="dt-dayfoot">本日 {{item.duties.length}} 次值日</view>
       </view>
+      </block>
+      <!-- 方案2（2026-12-11）：演讲视图渲染 speechPastDays，与主列表演讲卡同构；
+           不含值日「加值日生」；「只看我的」同样按 mineCount 就地在主列表隐藏。 -->
+      <block wx:if="{{viewMode === 'speech'}}">
+        <view hidden="{{onlyMine && !item.mineCount}}" wx:for="{{speechPastDays}}" wx:key="date" class="sp-day card">
+          <view class="sp-day-head">
+            <text class="sp-date">{{item.date}}</text>
+            <text class="sp-wd">{{item.weekdayText}}</text>
+          </view>
+          <view class="sp-slot {{item.amGroups.length > 1 ? 'split' : ''}}">
+            <view class="sp-slot-tag am">上午</view>
+            <view wx:if="{{item.amGroups.length}}" class="sp-lines">
+              <view hidden="{{onlyMine && !grp.mineCount}}" wx:for="{{item.amGroups}}" wx:for-item="grp" wx:key="scope" class="sp-line">
+                <text class="sp-line-tag {{grp.scope === 'ALL' ? 'all' : ''}}">{{grp.label}}</text>
+                <view class="sp-persons">
+                  <view hidden="{{onlyMine && !p.isMine}}" wx:for="{{grp.people}}" wx:for-item="p" wx:key="id" class="sp-person" data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-id="{{p.id}}" data-name="{{p.name}}" bindtap="onSpSwapTap">
+                    <view wx:if="{{p.isMine}}" class="sp-mine-ring"></view>
+                    <view class="sp-name {{p.wide ? 'wide' : ''}}">
+                      <text wx:for="{{p.chars}}" wx:for-item="c" wx:key="k" class="sp-char">{{c.c}}</text>
+                    </view>
+                    <text class="sp-no">{{p.seqText}}</text>
+                  </view>
+                </view>
+                <status-pill status="{{grp.done ? 'DONE' : 'PENDING'}}" text="{{grp.done ? '已演讲' : '未演讲'}}" size="sm" />
+              </view>
+            </view>
+            <view wx:else class="sp-none">—</view>
+          </view>
+          <view class="sp-slot {{item.pmGroups.length > 1 ? 'split' : ''}}">
+            <view class="sp-slot-tag pm">下午</view>
+            <view wx:if="{{item.pmGroups.length}}" class="sp-lines">
+              <view hidden="{{onlyMine && !grp.mineCount}}" wx:for="{{item.pmGroups}}" wx:for-item="grp" wx:key="scope" class="sp-line">
+                <text class="sp-line-tag {{grp.scope === 'ALL' ? 'all' : ''}}">{{grp.label}}</text>
+                <view class="sp-persons">
+                  <view hidden="{{onlyMine && !p.isMine}}" wx:for="{{grp.people}}" wx:for-item="p" wx:key="id" class="sp-person" data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-id="{{p.id}}" data-name="{{p.name}}" bindtap="onSpSwapTap">
+                    <view wx:if="{{p.isMine}}" class="sp-mine-ring"></view>
+                    <view class="sp-name {{p.wide ? 'wide' : ''}}">
+                      <text wx:for="{{p.chars}}" wx:for-item="c" wx:key="k" class="sp-char">{{c.c}}</text>
+                    </view>
+                    <text class="sp-no">{{p.seqText}}</text>
+                  </view>
+                </view>
+                <status-pill status="{{grp.done ? 'DONE' : 'PENDING'}}" text="{{grp.done ? '已演讲' : '未演讲'}}" size="sm" />
+              </view>
+            </view>
+            <view wx:else class="sp-none">—</view>
+          </view>
+        </view>
+        <view wx:if="{{onlyMine && !speechPastMineCount}}" class="sp-empty">
+          <view class="sp-empty-title">历史里没有你的演讲</view>
+          <view class="sp-empty-sub">关掉「只看我的」可查看全班已结束的演讲</view>
+        </view>
+      </block>
     </view>
   </bottom-sheet>
 

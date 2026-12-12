@@ -146,8 +146,9 @@ function evalAll(s) {
     pastDayDone: pastDayDone === true,
     futureDayNot: futureDayNot === true,
     fallbackOk: fallbackOk === true,
-    pills: rowPills.length === 2,
-    pillText: rowPills.length === 2 && rowPills.every((p) => /已演讲/.test(p) && /未演讲/.test(p)),
+    /* 2026-12-11 方案2：主列表 + 历史弹层各两处（共 4） */
+    pills: rowPills.length === 4,
+    pillText: rowPills.length === 4 && rowPills.every((p) => /已演讲/.test(p) && /未演讲/.test(p)),
     noSummaryCard: noSummaryCard,
     keepsGroups: keepsGroups,
     wired: amWired && pmWired && deriveAm && derivePm && srvClock
@@ -173,7 +174,7 @@ check(S.keepsGroups, '保留 amGroups/pmGroups 原样（既有分组门禁的变
 check(S.wired, 'loadSpeech 优先取服务端 clock 按 day×slot 派生 done 写到每组');
 
 console.log('\n── ③ 渲染');
-check(S.pills, '上午/下午两处 sp-line 行尾各有一枚 status-pill');
+check(S.pills, '主列表与历史弹层的 sp-line 行尾各有 status-pill（共 4 枚）');
 check(S.pillText, 'pill 文案为「已演讲 / 未演讲」');
 check(S.noSummaryCard, '1.0.8.82 的顶部汇总卡已移除（用户明确不要）');
 

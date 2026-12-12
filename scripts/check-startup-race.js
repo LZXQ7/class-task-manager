@@ -86,6 +86,8 @@ function runOnShow(homeSrc) {
     },
     _refreshNoticeBadge() {},
     _refreshDoneFlags() {}, _scheduleDoneTimer() {}, _scheduleLeaveWindowTimer() {},
+    /* 2026-12-12：首页新增静默倒数日提醒（纯展示，不影响启动竞态断言） */
+    _loadCountdownReminder() {},
     load(force) { loads.push({ force: !!force, atAuthReady: authResolved }); }
   };
   runner(self);

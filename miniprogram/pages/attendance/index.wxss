@@ -45,6 +45,9 @@
   background: var(--glass-bg-strong); border: 1rpx solid var(--line-1);
 }
 .at-stat-i { flex: 1; display: flex; flex-direction: column; align-items: center; }
+/* 2026-12-09：单态筛选命中态（可点，点击只改展示层 viewMembers） */
+.at-stat-i.on { border-radius: var(--r-md); background: var(--brand-light); }
+.at-stat-i.on .at-stat-l { color: var(--brand); font-weight: 600; }
 .at-stat-n { font-size: 30rpx; font-weight: 700; line-height: 38rpx; }
 .at-stat-l { margin-top: 2rpx; font-size: 20rpx; color: var(--text-3); }
 .at-stat-n.ok { color: var(--brand); }
@@ -59,12 +62,21 @@
   border: 1rpx solid var(--line-1); border-radius: var(--r-md);
   background: var(--glass-bg-strong); color: var(--text-1); font-size: 25rpx;
 }
+/* 2026-12-09：搜索清空按钮（仅 searchKey 非空时渲染） */
+.at-search-clear {
+  margin-left: 12rpx; padding: 0 4rpx;
+  font-size: 22rpx; color: var(--brand); white-space: nowrap;
+}
 .at-abnormal {
   margin-left: 16rpx; padding: 14rpx 20rpx;
   border: 1rpx solid var(--line-1); border-radius: var(--r-pill);
   background: var(--glass-bg-strong); color: var(--text-2); font-size: 23rpx; white-space: nowrap;
 }
 .at-abnormal.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
+
+/* 2026-12-09：同源「复制考勤汇报」入口（与历史考勤同款轻链接） */
+.at-report-row { display: flex; flex-direction: row; justify-content: flex-end; margin-top: 4rpx; }
+.at-report { font-size: 23rpx; color: var(--brand); padding: 6rpx 0; }
 
 /* 历史考勤入口：右上角轻链接，不抢课次选择的视觉权重 */
 .at-history {

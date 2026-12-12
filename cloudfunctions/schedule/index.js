@@ -2473,6 +2473,14 @@ const routes = {
       const [cur] = await pool.query('SELECT * FROM duty WHERE id = ?', [rec.duty_id]);
       const duty = cur[0];
       if (!duty) throw new BizError(41001, '该值日已被删除，无法还原');
+      /* 🔴 跨班隔离（2026-12-09）：duty_reassign 表没有 class_id 列，按 rec.duty_id 查出的
+         duty 才是权威归属。超管保留跨班（admin-web 票据桥接 / 超管切班还原）；非超管
+         生活委员只可还原本班，伪造他班 reassignId / dutyId 一律拒绝。
+         校验必须在任何 UPDATE 之前，拒绝时零写入。 */
+      if (!guard.isSuper(ctx.member || ctx.realMember)
+        && Number(duty.class_id) !== Number(guard.classIdOf(ctx))) {
+        throw new BizError(40003, '无权操作其他班级值日');
+      }
       // 只有当前确实还是「换上来的那个人」才允许还原，否则会覆盖掉之后的操作
       if (duty.member_id !== rec.to_member) throw new BizError(41001, '这条值日后来又被改过，无法还原这次换人');
 

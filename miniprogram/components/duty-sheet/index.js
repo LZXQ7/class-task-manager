@@ -164,7 +164,8 @@ Component({
 
     /**
      * 双向对调候选（1.0.8.70）：只用页面下发的「本周已排在其它场次」名单。
-     * 排除：本人 / 当前这条值日 / 与对方课次分组不符（双方都要满足对方课次的组别）。
+     * 排除：本人 / 当前这条值日 / 同场次他人 / 与对方课次分组不符（双方都要满足对方课次的组别）。
+     * 去重下沉到这里（页面层只按可对调态收口、不再截断）：同一人多条时保留第一条可用场次；
      * 后端 dutySwap 还会再校验一次，这里先滤一遍免得用户点了才被拒。
      */
     _dualCandidates() {
@@ -173,6 +174,8 @@ Component({
       const seen = {};
       return (this.data.swapCandidates || []).filter((x) => {
         if (!x || !x.dutyId || x.dutyId === d.id || x.id === d.memberId) return false;
+        // 同课次同场次他人：后端 uq_duty(session_id,week,member_id) 会拒，提前滤掉（M3）
+        if (x.sessionId && d.sessionId && x.sessionId === d.sessionId) return false;
         if (x.groupTag && d.groupScope && x.groupTag !== d.groupScope) return false;
         if (d.groupTag && x.sessionScope && d.groupTag !== x.sessionScope) return false;
         if (seen[x.id]) return false;

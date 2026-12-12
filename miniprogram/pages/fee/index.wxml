@@ -74,6 +74,11 @@
         <text class="fee-bal-num">¥{{feeActive.balanceText}}</text>
         <!-- 只读小字：总额 / 已消费，用来核对 -->
         <text class="fee-bal-sub">总额 ¥{{feeActive.totalText}} · 已消费 ¥{{feeActive.expenseText}}</text>
+        <!-- 2026-12-09 方案三：消耗进度条（已支出占总额比例；0%/超支/低余额/深浅色均有确定态） -->
+        <view class="fee-prog {{feeProgress.cls}}">
+          <view class="fee-prog-track"><view class="fee-prog-fill" style="width:{{feeProgress.width}}"></view></view>
+          <text class="fee-prog-label">已消费 {{feeProgress.text}}{{feeProgress.over ? ' · 已超支' : (feeProgress.low ? ' · 余额偏低' : '')}}</text>
+        </view>
       </view>
 
       <!-- 列表视图：增加消费 + 消费明细
@@ -88,11 +93,29 @@
         <!-- 2026-12-03 方案二：本地搜索（备注/经手人）+ 按「YYYY年M月」分组展示月小计与笔数。
              ⚠️ 全部是展示层派生（JS 的 feeGroups），不改动 feeClass/feeLeague 与余额口径。 -->
         <input class="fee-search" value="{{feeSearch}}" placeholder="搜索备注或经手人" placeholder-class="f-ph" bindinput="onFeeSearchInput" />
-        <view class="fee-month" wx:for="{{feeGroups}}" wx:for-item="grp" wx:key="key">
-          <view class="fee-month-head">
+        <view class="fee-month" wx:for="{{feeGroups}}" wx:for-item="grp" wx:for-index="monthIdx" wx:key="key">
+          <!-- 2026-12-09 方案三：月头可点折叠/展开（纯展示层）；「复制本月」catchtap 阻断冒泡不误折叠 -->
+          <view
+            class="fee-month-head"
+            data-i="{{monthIdx}}"
+            catchtap="onFeeMonthTap"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >
+            <text class="fee-month-arrow {{grp.open ? 'on' : ''}}">›</text>
             <text class="fee-month-label">{{grp.label}}</text>
             <text class="fee-month-sum">小计 ¥{{grp.amountText}} · {{grp.count}} 笔</text>
+            <text
+              class="fee-month-copy"
+              data-i="{{monthIdx}}"
+              catchtap="onFeeCopyMonth"
+              hover-class="press-dim"
+              hover-start-time="0"
+              hover-stay-time="60"
+            >复制本月</text>
           </view>
+          <block wx:if="{{grp.open}}">
           <!-- 每条记录 = 一张独立卡片（.card 已带圆角/玻璃/降级，自身即裁切层，不会出现四角色斑） -->
           <view class="card fee-rec {{feeCanManage ? 'has-ops' : ''}}" wx:for="{{grp.records}}" wx:for-item="rec" wx:key="id">
             <view class="fee-rec-main">
@@ -116,6 +139,7 @@
               <view data-pressable class="fee-rec-del" data-id="{{rec.id}}" data-note="{{rec.note}}" bindtap="onFeeDeleteTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">删除</view>
             </view>
           </view>
+          </block>
         </view>
         <view class="fee-rec-empty" wx:if="{{!feeMatchCount}}">{{feeSearch ? '没有匹配的消费记录' : '还没有消费记录'}}</view>
        </view>

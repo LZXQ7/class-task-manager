@@ -20,6 +20,11 @@
   background: var(--glass-bg-strong); color: var(--text-2); font-size: 23rpx;
 }
 .hs-quick-p.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
+/* 2026-12-10：按成员视角的即时搜索 / 一键清空 / 仅看异常（令牌色，深浅色共用） */
+.hs-search-row .hs-sec-t { white-space: nowrap; }
+.hs-search { flex: 1; margin: 0 12rpx; padding: 10rpx 16rpx; border: 1rpx solid var(--line-1); border-radius: var(--r-md); background: var(--glass-bg-strong); color: var(--text-1); font-size: 24rpx; }
+.hs-ph { color: var(--text-3); }
+.hs-clear { color: var(--brand); font-size: 23rpx; }
 .hs-date {
   margin-left: auto; padding: 10rpx 18rpx;
   border: 1rpx solid var(--line-1); border-radius: var(--r-md);
@@ -27,7 +32,11 @@
 }
 
 /* ---- 区间汇总 ---- */
-.hs-stat { display: flex; flex-direction: row; margin-top: 20rpx; padding: 20rpx 0; }
+.hs-stat { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 20rpx; padding: 20rpx 0; }
+.hs-stat-row { display: flex; flex-direction: row; width: 100%; }
+.hs-stat-copy { width: 100%; margin-top: 14rpx; padding-top: 12rpx; border-top: 1rpx solid var(--line-1); text-align: center; }
+.hs-copy { padding: 8rpx 24rpx; border: 1rpx solid var(--line-1); border-radius: var(--r-pill); background: var(--glass-bg-strong); color: var(--brand); font-size: 22rpx; }
+.hs-detail-copy { margin-top: 12rpx; padding-top: 10rpx; border-top: 1rpx solid var(--line-1); text-align: right; }
 .hs-stat-i { flex: 1; display: flex; flex-direction: column; align-items: center; }
 .hs-stat-n { font-size: 34rpx; font-weight: 700; line-height: 44rpx; }
 .hs-stat-l { margin-top: 4rpx; font-size: 21rpx; color: var(--text-3); }

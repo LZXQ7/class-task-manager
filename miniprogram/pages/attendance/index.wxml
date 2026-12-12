@@ -53,12 +53,52 @@
       <text class="at-count">应点 {{scopeCount}} 人</text>
     </view>
 
-    <!-- 2026-12-04 实时状态计数：从本组全部卡片派生，搜索/仅看异常不改变这些数（人数真源） -->
+    <!-- 2026-12-09 方案二：同源「复制考勤汇报」入口（未保存时先提示保存） -->
+    <view class="at-report-row">
+      <view
+        class="at-report"
+        catchtap="onCopyReport"
+        hover-class="press-shrink"
+        hover-start-time="0"
+        hover-stay-time="60"
+      >复制考勤汇报</view>
+    </view>
+
+    <!-- 2026-12-04 实时状态计数：从本组全部卡片派生，搜索/筛选不改变这些数（人数真源）。
+         2026-12-09：四格可点击单态筛选（再点取消回全部），只改展示层 viewMembers。 -->
     <view class="at-statbar">
-      <view class="at-stat-i"><text class="at-stat-n ok">{{statusCounts.normal}}</text><text class="at-stat-l">正常</text></view>
-      <view class="at-stat-i"><text class="at-stat-n lv">{{statusCounts.leave}}</text><text class="at-stat-l">请假</text></view>
-      <view class="at-stat-i"><text class="at-stat-n lt">{{statusCounts.late}}</text><text class="at-stat-l">迟到</text></view>
-      <view class="at-stat-i"><text class="at-stat-n ab">{{statusCounts.absent}}</text><text class="at-stat-l">旷课</text></view>
+      <view
+        data-k="normal"
+        class="at-stat-i {{statusFilter === 'normal' ? 'on' : ''}}"
+        catchtap="onStatusFilterTap"
+        hover-class="press-shrink"
+        hover-start-time="0"
+        hover-stay-time="60"
+      ><text class="at-stat-n ok">{{statusCounts.normal}}</text><text class="at-stat-l">正常</text></view>
+      <view
+        data-k="leave"
+        class="at-stat-i {{statusFilter === 'leave' ? 'on' : ''}}"
+        catchtap="onStatusFilterTap"
+        hover-class="press-shrink"
+        hover-start-time="0"
+        hover-stay-time="60"
+      ><text class="at-stat-n lv">{{statusCounts.leave}}</text><text class="at-stat-l">请假</text></view>
+      <view
+        data-k="late"
+        class="at-stat-i {{statusFilter === 'late' ? 'on' : ''}}"
+        catchtap="onStatusFilterTap"
+        hover-class="press-shrink"
+        hover-start-time="0"
+        hover-stay-time="60"
+      ><text class="at-stat-n lt">{{statusCounts.late}}</text><text class="at-stat-l">迟到</text></view>
+      <view
+        data-k="absent"
+        class="at-stat-i {{statusFilter === 'absent' ? 'on' : ''}}"
+        catchtap="onStatusFilterTap"
+        hover-class="press-shrink"
+        hover-start-time="0"
+        hover-stay-time="60"
+      ><text class="at-stat-n ab">{{statusCounts.absent}}</text><text class="at-stat-l">旷课</text></view>
     </view>
 
     <!-- 展示层筛选：学号尾号 / 姓名搜索 + 仅看异常。只作用于 viewMembers，保存仍覆盖本组全员 -->
@@ -71,6 +111,15 @@
         placeholder-class="f-ph"
         bindinput="onSearchInput"
       />
+      <!-- 2026-12-09：搜索非空时一键清空，清空后立即重算 viewMembers -->
+      <view
+        wx:if="{{searchKey}}"
+        class="at-search-clear"
+        catchtap="onSearchClear"
+        hover-class="press-shrink"
+        hover-start-time="0"
+        hover-stay-time="60"
+      >清空</view>
       <view
         class="at-abnormal {{onlyAbnormal ? 'on' : ''}}"
         catchtap="onOnlyAbnormalTap"

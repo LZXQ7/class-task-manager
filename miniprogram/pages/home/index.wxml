@@ -185,13 +185,21 @@
         </block>
         <!-- 课前演讲（1.0.8.84）：同一张 Hero 卡里显示今天/明天的演讲场次与进度。
              后端只回已发布场次，dayText/slotText/doneText 由 JS 派生，wxml 不计算。 -->
-        <view wx:if="{{mySpeech.length}}" class="hero-speech">
+        <!-- 2026-12-12 方案3：catchtap 阻断冒泡，点演讲只直达值日演讲页，不误弹值日详情 -->
+        <view wx:if="{{mySpeech.length}}" class="hero-speech" catchtap="onHeroSpeech" data-date="{{mySpeech[0].date}}">
           <text class="hero-speech-label">课前演讲</text>
-          <view wx:for="{{mySpeech}}" wx:key="id" class="hero-speech-row">
+          <view wx:for="{{mySpeech}}" wx:key="id" class="hero-speech-row"
+            catchtap="onHeroSpeech" data-date="{{item.date}}">
             <text class="hero-speech-day">{{item.dayText}}</text>
             <text class="hero-speech-time">{{item.slotText}} {{item.time}}</text>
             <text class="hero-speech-done {{item.done ? 'done' : ''}}">{{item.doneText}}</text>
           </view>
+        </view>
+        <!-- 2026-12-12 方案3：临近倒数日单行提醒（非辅导员且 <=7 天才显；不是 st-item，不动入场档位） -->
+        <view wx:if="{{cdRemindText}}" class="cd-remind" catchtap="onCountdownRemind">
+          <text class="cd-remind-dot"></text>
+          <text class="cd-remind-text">{{cdRemindText}}</text>
+          <text class="cd-remind-go">查看 ›</text>
         </view>
       </view>
       </tilt-card>
@@ -292,7 +300,11 @@
         <block wx:if="{{tomorrowSessions.length}}">
           <!-- 同今日课次：wx:key 用预计算的 `key`（选修课 p<pid>、全班课次 s<sessionId>），
                选修课显「选修」角标而非「全体」 -->
-          <view wx:for="{{tomorrowSessions}}" wx:key="key" class="course-row">
+          <!-- 2026-12-11 方案2：明日课次只读详情，所有身份（含班委/超管）一致；
+               isPersonal 沿用今日课次守卫（纯展示行、hover 为空，不弹「全体」误导） -->
+          <view data-pressable wx:for="{{tomorrowSessions}}" wx:key="key" wx:for-index="ti"
+            class="course-row" bindtap="onTomorrowCourseTap" data-idx="{{ti}}"
+            hover-class="{{item.isPersonal ? '' : 'press-dim'}}" hover-start-time="0" hover-stay-time="60">
             <view class="course-bar"></view>
             <view class="course-side">
               <text class="course-time">{{item.periodTime ? item.periodTime.start + '-' + item.periodTime.end : '第' + item.period + '节'}}</text>

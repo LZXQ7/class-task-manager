@@ -20,7 +20,8 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
-const HOME_PATH = 'miniprogram/pages/home/index.js';
+// 2026-12-09：文本拼装抽为 utils/course-info-text.js 单一真源，本门禁随真源迁移，判据不删。
+const HOME_PATH = 'miniprogram/utils/course-info-text.js';
 let HOME = fs.readFileSync(path.join(ROOT, HOME_PATH), 'utf8');
 
 let bad = 0;
@@ -42,9 +43,9 @@ function methodBody(src, name) {
   throw new Error('方法未闭合 ' + name);
 }
 
-/** 用给定源码构造一个可调用的 build(s,roster,leaveList,today) → {patch} */
+/** 用给定源码构造一个可调用的 build(s,roster,leaveList,today) → 真源结果对象 */
 function makeBuild(src) {
-  const body = methodBody(src, '_buildCourseInfo');
+  const body = methodBody(src, 'buildCourseInfoText');
   const sandbox = {
     console,
     __today: '2026-11-21',
@@ -54,16 +55,17 @@ function makeBuild(src) {
       todayStr() { return sandbox.__today; },
       weekdayShort() { return '五'; },
       todayWeekday() { return 5; },
+      weekdayOfNum() { return 5; },
       md() { return '11月21日'; }
     },
     bigPeriodText() { return '上午第一大节'; }
   };
-  vm.runInNewContext('function build(s, roster, leaveList){\n' + body + '\n}\nglobalThis.build = build;', sandbox);
+  vm.runInNewContext('function build(s, roster, leaveList, attList, dayStr){\n' + body + '\n}\nglobalThis.build = build;', sandbox);
   return (s, roster, leaveList, today) => {
     sandbox.__today = today;
     sandbox.__patch = null;
-    sandbox.build(s, roster, leaveList);
-    return sandbox.__patch || {};
+    // 单一真源为纯函数：显式传日期与空考勤，直接取返回值
+    return sandbox.build(s, roster, leaveList, [], today) || {};
   };
 }
 
@@ -75,7 +77,7 @@ const LEAVE = {
 const ROSTER = [{ name: '张三', groupTag: 'A', studentNo: '20260101' }];
 const DAY = { groupScope: '', period: 1, name: '语文', periodTime: { start: '08:00', end: '12:00' } };
 const EVE = { groupScope: '', period: 5, name: '晚自习', periodTime: { start: '18:00', end: '21:00' } };
-const absent = (build, s, leave, today) => (build(s, ROSTER, [leave], today).courseInfoAbsentees || []).length > 0;
+const absent = (build, s, leave, today) => (build(s, ROSTER, [leave], today).absentees || []).length > 0;
 
 /* ── 用例表：[标签, 课次, 请假行, 今天, 是否应算请假] ── */
 const CASES = [
@@ -112,8 +114,8 @@ function runCases(build, quiet) {
 
 console.log('── ① 真源码行为：跨天连续区间 + 单日旧语义回归');
 const build = makeBuild(HOME);
-chk(!!methodBody(HOME, '_buildCourseInfo'), '能从 home/index.js 真源码抽出 _buildCourseInfo');
-chk(/d0 !== d1/.test(methodBody(HOME, '_buildCourseInfo')), '真源码含跨天分支（d0 !== d1）');
+chk(!!methodBody(HOME, 'buildCourseInfoText'), '能从单一真源抽出 buildCourseInfoText');
+chk(/d0 !== d1/.test(methodBody(HOME, 'buildCourseInfoText')), '真源码含跨天分支（d0 !== d1）');
 const mainBad = runCases(build, false);
 chk(mainBad === 0, '10 条行为用例全通过（失败=' + mainBad + '）');
 
@@ -121,10 +123,10 @@ console.log('\n── ② 变异自证（改坏真源码 → 相应用例必须�
 /** 每个变异：{name, apply(src)->src, mustRed:[用例下标]} */
 const MUTATIONS = [
   {
-    // ⚠️ 锚点必须锚到 _buildCourseInfo 独有的 `const s = …` 行：
+    // ⚠️ 锚点必须锚到单一真源独有的 `const s = …` 行：
     //    `if (d0 && d1 && d0 !== d1)` 在 markOver 里也有一份，只匹配它会删错对象。
     name: '去掉整个跨天分支（退回单日时段交集 = 本 bug 本身）',
-    apply: (s) => s.replace(/      if \(d0 && d1 && d0 !== d1\) \{\n        const s = String\(x\.startTime\)[\s\S]*?\n      \}\n/, ''),
+    apply: (s) => s.replace(/    if \(d0 && d1 && d0 !== d1\) \{\n      const s = String\(x\.startTime\)[\s\S]*?\n    \}\n/, ''),
     // 退回单日后只有「白天课」翻红；晚自习因 ∩20:00 仍在假内不变
     mustRed: [0, 2]
   },
@@ -141,8 +143,8 @@ const MUTATIONS = [
   },
   {
     name: '中间日误按单日交集（return true 改成旧交集表达式）',
-    apply: (s) => s.replace('        return true;                     // 中间整天（含晚上）连续',
-      '        return s <= ce && e >= cs;'),
+    apply: (s) => s.replace('      return true;                     // 中间整天（含晚上）连续',
+      '      return s <= ce && e >= cs;'),
     // 中间日白天课翻红；中间日晚自习因 20:00 在 18:00-21:00 内仍命中，不翻红
     mustRed: [0]
   },

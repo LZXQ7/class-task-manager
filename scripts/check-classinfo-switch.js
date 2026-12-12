@@ -89,6 +89,11 @@ function makeHarness(profile, opts, src) {
     '../../utils/api': api,
     '../../utils/util': util,
     '../../utils/notice': { read: () => null, unackedCount: () => 0 },
+    /* 2026-12-12：倒数日 7 天临近抽到共享纯函数，harness 给一个等口径桩 */
+    '../../utils/countdown-proximity': {
+      enrichCountdowns: (list) => (list || []).slice(),
+      nearestWithinDays: () => null
+    },
     '../../utils/page-anim': { playReady: () => {} },
     '../../utils/theme': { mount: () => {}, unmount: () => {}, rootClass: () => 't-light' },
     /* 2026-10-28 性能优化：班级信息页引入 utils/mem 做 SWR 缓存。这里给一个**真实**的内存

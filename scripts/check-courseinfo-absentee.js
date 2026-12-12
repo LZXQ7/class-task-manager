@@ -1,14 +1,15 @@
-// 真跑验证 _buildCourseInfo 的实到人数（用户 2026-10-09 实拍：上午有人请了一上午假，
+// 真跑验证课堂情况单一真源的实到人数（用户 2026-10-09 实拍：上午有人请了一上午假，
 // 课堂情况却显示应到28 实到28）。用内存夹具 + 抽出的纯逻辑，不写盘、不依赖小程序运行时。
+// 2026-12-09：文本拼装抽到 utils/course-info-text.js，本门禁随真源迁移，判据不删。
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 
 // 从真实源码里抠出 overlap / 实到那段逻辑跑（避免抄一份漂移）
-const src = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/home/index.js'), 'utf8');
+const src = fs.readFileSync(path.join(ROOT, 'miniprogram/utils/course-info-text.js'), 'utf8');
 
 function extractOverlap() {
-  const m = /const overlap = \(x\) => \{([\s\S]*?)\n {4}\};\n/.exec(src);
+  const m = /const overlap = \(x\) => \{([\s\S]*?)\n {2}\};\n/.exec(src);
   if (!m) throw new Error('抠不出 overlap');
   return new Function('cs', 'ce', 'day', 'return function(x) {' + m[1] + '\n}')(null, null, '2026-10-09');
 }
@@ -44,7 +45,7 @@ if (hit.length === 1) {
 // 边界：下午的课不该算上午的假
 const AFTERNOON = '14:40', AFTERNOON_END = '16:20';
 const overlap2 = new Function('cs', 'ce', 'day', 'return function(x) {' +
-  /const overlap = \(x\) => \{([\s\S]*?)\n {4}\};\n/.exec(src)[1] + '\n}')(AFTERNOON, AFTERNOON_END, '2026-10-09');
+  /const overlap = \(x\) => \{([\s\S]*?)\n {2}\};\n/.exec(src)[1] + '\n}')(AFTERNOON, AFTERNOON_END, '2026-10-09');
 const hit2 = LEAVE.filter(overlap2);
 console.log('\n下午课 ' + AFTERNOON + '-' + AFTERNOON_END + ' ⇒ 命中', hit2.length, '人',
   hit2.length === 0 ? '✓ PASS 正确（时段无交集）' : '✗ FAIL 不该命中');

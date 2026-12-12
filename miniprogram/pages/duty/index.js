@@ -128,6 +128,20 @@ function markSpeechMine(days, meId) {
 }
 
 /**
+ * 课前演讲「本周已结束折叠」纯函数（2026-12-11 方案2）。
+ * 与值日 `_paint` 的 pastDays/activeDays 同口径：只折当前周里严格早于今天的日子，
+ * 今天及以后留在主列表；非本周整周不折（历史周本就是回顾）。
+ * ⚠️ 日期 'YYYY-MM-DD' 定宽字符串，字典序即日期序；严格 `<`（不能 `<=`，否则今天被折走）。
+ * 底层完整 days 由调用方继续下发，换人/对调/只看我的等 handler 仍按全周取数。
+ */
+function splitSpeechDays(days, isCurrentWeek, today) {
+  const list = Array.isArray(days) ? days : [];
+  const speechPastDays = isCurrentWeek ? list.filter(d => String(d.date) < today) : [];
+  const speechActiveDays = isCurrentWeek ? list.filter(d => String(d.date) >= today) : list;
+  return { speechPastDays, speechActiveDays };
+}
+
+/**
  * 排班方式入口摘要（v4）：把 10 格网格压成一句人话，wxml 不做计算。
  * 全是默认 2 人 → 「默认每场 2 人」；有个别 1 人格子 → 列出来（最多 2 个，超出用「等」）。
  */
@@ -348,6 +362,12 @@ Page({
     speechUnpublished: false,
     speechLoading: false,
     speechDays: [],
+    /** 方案2（2026-12-11）：本周演讲的渲染拆分。底层 speechDays 整周保留不动，
+     *  只把主列表渲染源换成 speechActiveDays，已结束日进 speechPastDays 交给历史弹层。 */
+    speechActiveDays: [],
+    speechPastDays: [],
+    speechActiveMineCount: 0,   // 主列表里「只看我的」可见的本人演讲场次（空态用）
+    speechPastMineCount: 0,     // 历史弹层里「只看我的」可见的本人演讲场次（空态用，与整周计数分开，防白屏）
     speechSetting: { cursorA: 0, cursorB: 0 },
     speechRoster: [],          // 换人候选（speechList 下发）
     /* 演讲设置弹层：当前进度双游标 */
@@ -409,7 +429,24 @@ Page({
 
   onShow() {
     const app = getApp();
-    // 按当前分段上报：停留在「课前演讲」段再切回本页时仍算演讲，不被算成值日。
+    /* 2026-12-12 方案3：消费首页演讲直达的一次性意图——读到即清空，
+       从值日页再切走/切回不得被残留意图二次强切；切周复用既有 onWeekChange，
+       _weekManual 由 _applyWeek 置位，后续 _syncWeek 不再把周次拉回当前周。 */
+    const speechIntent = app.globalData && app.globalData.speechIntent;
+    if (speechIntent) {
+      app.globalData.speechIntent = null;
+      if (speechIntent.viewMode === 'speech') {
+        this.setData({ viewMode: 'speech', viewAnim: 'vp-anim' });
+        const targetWeek = Number(speechIntent.week);
+        if (targetWeek >= 1 && targetWeek <= Number(this.data.totalWeeks)
+          && targetWeek !== Number(this.data.week)) {
+          this.onWeekChange({ detail: { week: targetWeek } });
+        } else {
+          this.loadSpeech();
+        }
+      }
+    }
+    // 按当前分段上报：停留在「课前演讲」段再切回本页时仍算演讲（意图已切换 viewMode）。
     if (app.track) app.track.pageView(dutyViewEvent(this.data.viewMode));
     app.setTabBar(3);
     // v0.7.31：不再立即播 —— 等「身份(app.ready) + 首屏数据(loading=false)」就绪、或 READY_MS 兜底超时再统一开播
@@ -713,14 +750,18 @@ Page({
        值日详情弹层复用在首页，那边没有整周数据 ⇒ 由本页下发，首页不显示对调入口。
        ⚠️ 用 listWeek 的 days（后端权威），不要从 mergedDuties 合成行取——那只是展示层。 */
     const swapCandidates = [];
-    const seenMember = {};
+    /* 只收口到与 schedule.dutySwap 一致的可对调态（PENDING/ONGOING/EXPIRED），
+       并补传 sessionId —— 组件据此排除同场次他人；DONE / SWAPPED_OUT 不再下发。
+       ⚠️ 不在页面层按人截断：同一人本周多节时，首条不可对调会连累后续可对调场次，
+       去重下沉到 duty-sheet._dualCandidates 在全部排除完成后按 memberId 做。 */
+    const SWAPPABLE = ['PENDING', 'ONGOING', 'EXPIRED'];
     days.forEach(d => ((d.duties || [])).forEach(x => {
-      if (!x.memberId || seenMember[x.memberId]) return;
-      seenMember[x.memberId] = true;
+      if (!x.memberId || SWAPPABLE.indexOf(x.status) < 0) return;
       swapCandidates.push({
         id: x.memberId,
         name: x.name,
         dutyId: x.id,
+        sessionId: x.sessionId,
         seq: x.seq,
         groupTag: x.groupTag,
         sessionScope: x.groupScope,
@@ -899,6 +940,14 @@ Page({
         const meId = Number((getApp().globalData.profile || {}).id) || 0;
         markSpeechMine(days, meId);
         const speechMineCount = days.reduce((n, d) => n + (d.mineCount || 0), 0);
+        /* 方案2（2026-12-11）：与值日 pastDays 同口径拆演讲。底层 days 整周保留不下发删减，
+           主列表只渲染 speechActiveDays；「只看我的」空态按主列表可见的本人场次算，
+           本人演讲全在已结束里时给明确引导而不是空白。 */
+        const isCurrentWeek = Number(this.data.week) === Number(this.data.current);
+        const today = util.fmtDate(new Date());
+        const split = splitSpeechDays(days, isCurrentWeek, today);
+        const speechActiveMineCount = split.speechActiveDays.reduce((n, d) => n + (d.mineCount || 0), 0);
+        const speechPastMineCount = split.speechPastDays.reduce((n, d) => n + (d.mineCount || 0), 0);
         /* 演讲进度（1.0.8.84）：每组行尾标「已演讲/未演讲」。同一场所有人状态相同，
            按 day × slot 算一次后写到该组上。时段固定 08:00-08:10 / 14:30-14:40，
            过了结束时刻即已讲完。🔴 时钟优先取服务端 speechList.clock（东八区墙钟），
@@ -931,6 +980,10 @@ Page({
           speechUnpublished: !!(r && r.unpublished),
           speechDays: days,
           speechMineCount,
+          speechActiveDays: split.speechActiveDays,
+          speechPastDays: split.speechPastDays,
+          speechActiveMineCount,
+          speechPastMineCount,
           speechSetting: (r && r.setting) || this.data.speechSetting,
           spSlotRules: slotRules,
           spGridRows: gridRows,
@@ -1135,7 +1188,8 @@ Page({
      原生 showActionSheet（后者无法跟随深色主题）。真拦截在云函数 speechAuth。 */
   onSpSwapTap(e) {
     const d = e.currentTarget.dataset;
-    this.setData({ spActionShow: true, spActionTarget: { id: d.id, name: d.name } });
+    // 从历史弹层点人名会叠出两层 bottom-sheet：先收起历史，与值日视图 onRow 同口径。
+    this.setData({ endedSheetShow: false, spActionShow: true, spActionTarget: { id: d.id, name: d.name } });
   },
   onSpActionClose() { this.setData({ spActionShow: false }); },
   onSpActionReassign() {
@@ -1325,11 +1379,15 @@ Page({
       });
   },
 
-  /* ---------------- 「已结束」（2026-10-04 需求） ----------------
-   * 本周里早于今天的日子不进「按日」主列表，收进这里；今天及以后照常显示。
-   * 查看历史周时不折（pastDays 为空 → 入口不渲染）。 */
+  /* ---------------- 「已结束」（2026-10-04 需求，2026-12-11 演讲同款） ----------------
+   * 本周里早于今天的日子不进主列表，收进这里；今天及以后照常显示。
+   * 查看历史周时不折（pastDays / speechPastDays 为空 → 入口不渲染）。
+   * 两视图共用一个弹层：按 viewMode 取各自的已结束列表做空列表守卫。 */
   onEndedOpen() {
-    if (!this.data.pastDays.length) return;
+    const hasPast = this.data.viewMode === 'speech'
+      ? (this.data.speechPastDays || []).length
+      : (this.data.pastDays || []).length;
+    if (!hasPast) return;
     this.setData({ endedSheetShow: true });
   },
   onEndedClose() { this.setData({ endedSheetShow: false }); },

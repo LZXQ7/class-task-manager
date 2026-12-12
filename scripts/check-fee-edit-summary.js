@@ -105,8 +105,8 @@ function judge(X) {
   }
   const refresh = methodBody(js, '_refreshGroups');
   p(/this\._deriveGroups\(/.test(refresh), '_refreshGroups 未调用 _deriveGroups');
-  p(/feeGroups: groups/.test(refresh) && /feeMatchCount: count/.test(refresh),
-    '_refreshGroups 未写入展示派生态');
+  p(/feeGroups: view/.test(refresh) && /feeMatchCount: count/.test(refresh),
+    '_refreshGroups 未写入展示派生态（2026-12-09 起带折叠 open 态）');
   p(!/feeClass:|feeLeague:|feeActive:/.test(refresh),
     '_refreshGroups 篡改了底层 funds（M5 状态语义契约）');
   p(/feeSearch:/.test(methodBody(js, 'onFeeSearchInput')) && /_refreshGroups\(\)/.test(methodBody(js, 'onFeeSearchInput')),
@@ -176,8 +176,8 @@ const MUT = [
     "      String(r.operatorName || '').toLowerCase().indexOf(kw) >= 0\n    ) : list;",
     '      false\n    ) : list;'],
   ['_refreshGroups 篡改底层 feeClass', 'pageJs',
-    'this.setData({ feeGroups: groups, feeMatchCount: count });',
-    'this.setData({ feeGroups: groups, feeMatchCount: count, feeClass: {} });'],
+    '      feeGroups: view,\n      feeMatchCount: count,',
+    '      feeGroups: view,\n      feeMatchCount: count,\n      feeClass: {},'],
   ['编辑态误走图片上传', 'pageJs',
     "      api.feeUpdateRecord({ type: this.data.feeType, id: editId, amount, note: this.data.feeNote.trim() })",
     "      request.uploadFile('x', 'y');\n      api.feeUpdateRecord({ type: this.data.feeType, id: editId, amount, note: this.data.feeNote.trim() })"],

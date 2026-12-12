@@ -209,7 +209,7 @@ const mutants = [
     name: '四项弹层打开时页面滚动未锁',
     expect: 'pageMetaLock',
     build: () => {
-      const wxml = mutate(raw.wxml, 'cellActionShow) ?', 'cellActionLock) ?');
+      const wxml = mutate(raw.wxml, 'cellActionShow || courseShow) ?', 'courseShow) ?');
       return wxml === null ? null : Object.assign({}, raw, { wxml });
     }
   },

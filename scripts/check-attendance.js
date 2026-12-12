@@ -17,6 +17,8 @@ const P = {
   review: 'cloudfunctions/common/review-demo.js',
   sql: 'scripts/migrate-attendance.sql',
   home: 'miniprogram/pages/home/index.js',
+  // 2026-12-09：课堂情况文本拼装单一真源（行为回放从此处抽，判据不删）
+  course: 'miniprogram/utils/course-info-text.js',
   homeWxml: 'miniprogram/pages/home/index.wxml',
   rosterJs: 'miniprogram/pages/roster/index.js',
   rosterWxml: 'miniprogram/pages/roster/index.wxml',
@@ -159,8 +161,8 @@ function fails(S) {
   // ② 首屏 / 切日期自动吸附；手动切组不吸附
   ck(/_applySessions\(snapGroup\)/.test(S.pageJs) && (S.pageJs.split('this._applySessions(true)').length - 1) >= 2,
     '首屏 / 切日期 / 切课次自动吸附课次适用组');
-  ck(/groupFilter: key, searchKey: '', onlyAbnormal: false, sheetShow: false \}, \(\) => this\._applySessions\(\)\);/.test(S.pageJs),
-    '手动切 groupFilter 不吸附，仍能查看其它组课次');
+  ck(/groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false \}, \(\) => this\._applySessions\(\)\);/.test(S.pageJs),
+    '手动切 groupFilter 不吸附，仍能查看其它组课次（并重置展示筛选态）');
   // ③ 两端读端同源：课次 scope 过滤 + 请假权威去重
   ck(/const gt = String\(x\.groupTag \|\| ''\);/.test(S.adjust) &&
     /if \(\(y\.scope === 'A' \|\| y\.scope === 'B'\) && gt !== y\.scope\) return;/.test(S.adjust),
@@ -288,26 +290,26 @@ function fails(S) {
   /* ---- 首页联动（静态） ---- */
   ck(/api\.attendanceList\([\s\S]{0,300}sessionId/.test(S.home), '课堂情况补拉该课次考勤');
   ck(/\.catch\(\(\) => \{ this\._courseAtt = \[\]; \}\)/.test(S.home), '考勤失败降级为空，不阻塞课堂情况');
-  ck(/const attList = this\._courseAtt \|\| \[\];/.test(S.home), '_buildCourseInfo 取显式考勤入参');
+  ck(/const attList = this\._courseAtt \|\| \[\];/.test(S.home), '首页包装层取显式考勤入参并交给单一真源');
 
   /* ---- 法律文本与实际能力一致 ---- */
   ck(!/不提供打卡、考勤或身份核验功能/.test(S.legal), '用户协议不再声称「不提供考勤」');
   ck(/课堂考勤记录：/.test(S.legal), '隐私政策登记课堂考勤记录');
 
-  /* ---- 行为回放：真跑 _buildCourseInfo ---- */
-  const body = /_buildCourseInfo\(s, roster, leaveList\)\s*\{([\s\S]*?)\n  \},/.exec(S.home);
-  ck(!!body, '能抽到 _buildCourseInfo 函数体');
+  /* ---- 行为回放：真跑单一真源 buildCourseInfoText ---- */
+  const body = /function buildCourseInfoText\(s, roster, leaveList, attList, dayStr\)\s*\{([\s\S]*?)\n\}/.exec(S.course);
+  ck(!!body, '能抽到单一真源 buildCourseInfoText 函数体');
   if (body) {
     const utilStub = {
       todayStr: () => '2026-12-03',
       md: (s) => { const p = String(s).split('-'); return (+p[1]) + '月' + (+p[2]) + '日'; },
       weekdayShort: (n) => ['一', '二', '三', '四', '五', '六', '日'][n - 1] || '',
-      todayWeekday: () => 4
+      weekdayOfNum: () => 4
     };
     const bpt = (p) => ({ 3: '下午第一大节' }[p] || ('第' + p + '大节'));
     const run = new Function('util', 'bigPeriodText',
-      'return function(s, roster, leaveList, att){ var out=null; var self={data:{},_courseAtt:att,setData:function(o){out=o;}};'
-      + '(function(){' + body[1].replace(/this\.setData/g, 'self.setData') + '\n}).call(self,s,roster,leaveList); return out; };'
+      'return function(s, roster, leaveList, attList, dayStr){'
+      + ' return (function(){' + body[1] + '\n}).call(null,s,roster,leaveList,attList,dayStr); };'
     )(utilStub, bpt);
     const s = { period: 3, name: '儿童文学', groupScope: '' };
     const roster = [
@@ -319,7 +321,7 @@ function fails(S) {
       memberId: id, name, studentNo: no, groupTag: 'A', reason,
       startDate: today, endDate: today, startTime: '', endTime: '', periods: []
     });
-    const linesOf = (leave, att) => run(s, roster, leave, att).courseInfoText.split('\n');
+    const linesOf = (leave, att) => run(s, roster, leave, att, today).text.split('\n');
     let L = linesOf([], []);
     ck(L[L.length - 1] === '无迟到旷课情况', '无考勤时仍输出兜底句');
     L = linesOf([], [{ memberId: 1, status: 'LATE', lateMinutes: 5 }, { memberId: 2, status: 'ABSENT', lateMinutes: 0 }]);
@@ -330,10 +332,10 @@ function fails(S) {
     ck(L.filter((x) => x === '张三 000000000301').length === 1, '请假 + 旷课并存不重复列出');
     const sA = { period: 3, name: '儿童文学', groupScope: 'A' };
     const runA = new Function('util', 'bigPeriodText',
-      'return function(s, roster, leaveList, att){ var out=null; var self={data:{},_courseAtt:att,setData:function(o){out=o;}};'
-      + '(function(){' + body[1].replace(/this\.setData/g, 'self.setData') + '\n}).call(self,s,roster,leaveList); return out; };'
+      'return function(s, roster, leaveList, attList, dayStr){'
+      + ' return (function(){' + body[1] + '\n}).call(null,s,roster,leaveList,attList,dayStr); };'
     )(utilStub, bpt);
-    const linesA = runA(sA, roster, [], [{ memberId: 2, status: 'ABSENT', lateMinutes: 0 }]).courseInfoText.split('\n');
+    const linesA = runA(sA, roster, [], [{ memberId: 2, status: 'ABSENT', lateMinutes: 0 }], today).text.split('\n');
     ck(linesA.indexOf('旷课：') < 0 && linesA[linesA.length - 1] === '无迟到旷课情况',
       'A 组课只计 A 组考勤；B 组异常不串入');
   }
@@ -359,9 +361,9 @@ variant('删掉 attendanceSave 的 upsert', (V) => { V.adjust = V.adjust.replace
 variant('演示班写名单漏掉 attendanceSave', (V) => { V.review = V.review.replace("  'attendanceSave',\n", ''); });
 variant('SQL 唯一键去掉 class_date', (V) => { V.sql = V.sql.replace('class_id, session_id, class_date, member_id', 'class_id, session_id, member_id'); });
 variant('兜底句改成无条件输出', (V) => {
-  V.home = V.home.replace("if (!lateRows.length && !absentRows.length) lines.push('无迟到旷课情况');", "lines.push('无迟到旷课情况');");
+  V.course = V.course.replace("if (!lateRows.length && !absentRows.length) lines.push('无迟到旷课情况');", "lines.push('无迟到旷课情况');");
 });
-variant('去掉请假去重', (V) => { V.home = V.home.replace('if (!m || !inScope(m) || leaveIds[id]) return;', 'if (!m || !inScope(m)) return;'); });
+variant('去掉请假去重', (V) => { V.course = V.course.replace('if (!m || !inScope(m) || leaveIds[id]) return;', 'if (!m || !inScope(m)) return;'); });
 variant('成员页考勤入口权限收紧为 canRosterEdit', (V) => {
   V.rosterWxml = V.rosterWxml.replace('wx:if="{{canLeave || canRosterEdit}}" class="mb-act mb-act-primary" bindtap="onAttendanceOpen"', 'wx:if="{{canRosterEdit}}" class="mb-act mb-act-primary" bindtap="onAttendanceOpen"');
 });
@@ -435,8 +437,8 @@ variant('首屏 / 切日期不再吸附课次适用组', (V) => {
   V.pageJs = V.pageJs.split('this._applySessions(true)').join('this._applySessions()');
 });
 variant('手动切组也吸附（无法查看其它组）', (V) => {
-  V.pageJs = V.pageJs.replace("groupFilter: key, searchKey: '', onlyAbnormal: false, sheetShow: false }, () => this._applySessions());",
-    "groupFilter: key, searchKey: '', onlyAbnormal: false, sheetShow: false }, () => this._applySessions(true));");
+  V.pageJs = V.pageJs.replace("groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false }, () => this._applySessions());",
+    "groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false }, () => this._applySessions(true));");
 });
 variant('adjust 汇总请假又串组', (V) => {
   V.adjust = V.adjust.replace("if ((y.scope === 'A' || y.scope === 'B') && gt !== y.scope) return;", '');

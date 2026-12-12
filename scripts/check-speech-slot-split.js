@@ -187,12 +187,12 @@ function evalAll(s) {
     emptyOk: !!(empty && empty.length === 0),
     /* WXML：两个时段都走分组数组，且不再平铺原始 am/pm */
     wxmlGroups: hasAmGroups && hasPmGroups && !flatAm,
-    /* WXML：两处时段各一个行首组别标签 */
-    lineTag: labelCount === 2,
+    /* WXML：主列表 + 历史弹层各两处时段，共 4 个行首组别标签（2026-12-11 方案2） */
+    lineTag: labelCount === 4,
     /* WXML：行首标签无条件显示（单组/全体课也要有） */
     tagUnguarded,
     /* WXML：时段块里姓名后面不再挂组别小字 */
-    noPerNameTag: slotChunks.length === 2 && !perNameTag,
+    noPerNameTag: slotChunks.length === 4 && !perNameTag,
     /* 预览那套 sp-scope 与样式都还在（别误删） */
     previewTag,
     /* 姓名逐字拆分：两字/三字都拆对，key 唯一，原 name 保留 */
@@ -204,8 +204,8 @@ function evalAll(s) {
     cellsSurrogate: !!(cSur && charsOf(cSur) === '𠮷野' && cSur.chars.length === 2),
     /* 4 字及以上不参与定宽（否则挤成一团），但仍逐字 */
     cellsWide: !!(c4 && charsOf(c4) === '欧阳娜娜' && c4.wide === true && charsKeyed(c4)),
-    /* WXML：两处时段都逐字渲染，且不再整串塞一个 text */
-    wxmlChars: charLoops === 2 && !plainName,
+    /* WXML：主列表 + 历史弹层共 4 处时段都逐字渲染，且不再整串塞一个 text */
+    wxmlChars: charLoops === 4 && !plainName,
     /* 样式：定宽 78rpx（26rpx × 3）+ 两端对齐 + 超长放开 + 字色 */
     nameJustify: /display:\s*flex/.test(cssName) && /justify-content:\s*space-between/.test(cssName),
     nameWidth: /width:\s*78rpx/.test(cssName),
@@ -231,7 +231,7 @@ check(S.threeRows, 'A+B+脏 scope → 3 行，顺序 A→B→全体（未知 sco
 check(S.emptyOk, '空场次 → 返回空数组（渲染走「—」占位）');
 
 console.log('\n── ② 页面接线');
-check(S.slotBodies === 2, '上午 / 下午两个时段块都在（找到 ' + S.slotBodies + ' 个）');
+check(S.slotBodies === 4, '主列表与历史弹层各两个时段块都在（找到 ' + S.slotBodies + ' 个）');
 check(S.dataWired, 'loadSpeech 给每天算出 amGroups / pmGroups（调 ' + FN + '）');
 check(S.wxmlGroups, '上午 / 下午两处都按 amGroups / pmGroups 渲染，且不再平铺 item.am / item.pm');
 check(S.lineTag, '两处时段各有一个行首组别标签 {{grp.label}}');

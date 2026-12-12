@@ -11,6 +11,9 @@
 const api = require('../../utils/api');
 const util = require('../../utils/util');
 const theme = require('../../utils/theme');
+// 2026-12-10：搜索与文案均为单一真源纯函数，展示层派生、零网络、零缓存
+const memberSearch = require('../../utils/member-search');
+const historyCopy = require('../../utils/attendance-history-copy');
 
 const FILTERS = [
   { key: 'ALL', text: '全体' },
@@ -60,6 +63,10 @@ Page({
     quickRange: 'custom',       // week / month / term / custom（自定义起止日期时无胶囊高亮）
     memberList: [],
     memberStat: { absent: 0, late: 0, lateMinutes: 0, leave: 0 },
+    // 2026-12-10：搜索 / 仅看异常只派生展示数组，绝不改 memberList 与 memberStat（M5）
+    searchKey: '',
+    onlyAnomaly: false,
+    viewMemberList: [],
     expandedMemberId: 0,
     memberDetailLoading: false,
     memberDetailTitle: '',
@@ -129,13 +136,23 @@ Page({
 
   /** 切筛选 / 切区间 / 切视角：展开态一律重置，避免旧明细残留（M5） */
   _resetExpand() {
-    this.setData({ expandedKey: '', detailList: [], expandedMemberId: 0, memberDetailList: [] });
+    this.setData({
+      expandedKey: '', detailList: [], expandedMemberId: 0, memberDetailList: [],
+      searchKey: '', onlyAnomaly: false, viewMemberList: []
+    });
   },
 
   _reload() {
     this._resetExpand();
     if (this.data.viewMode === 'member') this._loadMembers();
     else this._load();
+  },
+
+  /** 2026-12-10：搜索 + 仅看异常只派生 viewMemberList，原始数据与顶部汇总一律不动 */
+  _applyMemberView() {
+    const found = memberSearch.displayMembers(this.data.memberList || [], this.data.searchKey);
+    const view = this.data.onlyAnomaly ? found.filter((m) => Number(m.anomaly) > 0) : found;
+    this.setData({ viewMemberList: view });
   },
 
   onViewModeChange(e) {
@@ -273,13 +290,13 @@ Page({
           loading: false,
           memberList: list,
           memberStat: (r && r.stat) || { absent: 0, late: 0, lateMinutes: 0, leave: 0 }
-        });
+        }, () => this._applyMemberView());
       })
       .catch(() => this.setData({
         loading: false,
         memberList: [],
         memberStat: { absent: 0, late: 0, lateMinutes: 0, leave: 0 }
-      }));
+      }, () => this._applyMemberView()));
   },
 
   /** 点成员行：行内展开异常课次明细（只查一个人，不 N+1）；再点收起 */
@@ -290,7 +307,7 @@ Page({
       this.setData({ expandedMemberId: 0, memberDetailList: [] });
       return;
     }
-    const row = (this.data.memberList || []).filter((x) => x.memberId === id)[0] || {};
+    const row = (this.data.viewMemberList || []).filter((x) => x.memberId === id)[0] || {};
     this.setData({
       expandedMemberId: id,
       memberDetailLoading: true,
@@ -315,6 +332,64 @@ Page({
         this.setData({ memberDetailLoading: false, memberDetailList: list });
       })
       .catch(() => this.setData({ memberDetailLoading: false, memberDetailList: [] }));
+  },
+
+  /* ---- 2026-12-10 方案一：即时筛查 + 同源复制（纯展示层） ---- */
+  onSearchInput(e) {
+    const key = String((e && e.detail && e.detail.value) || '');
+    if (key === this.data.searchKey) return;
+    this.setData({ searchKey: key }, () => this._applyMemberView());
+  },
+
+  onSearchClear() {
+    if (!this.data.searchKey) return;
+    this.setData({ searchKey: '' }, () => this._applyMemberView());
+  },
+
+  onOnlyAnomalyTap() {
+    this.setData({ onlyAnomaly: !this.data.onlyAnomaly }, () => this._applyMemberView());
+  },
+
+  _copyText(text) {
+    if (!text) { util.toast('暂无可复制的内容'); return; }
+    wx.setClipboardData({
+      data: text,
+      success: () => util.toast('已复制，可发到群里'),
+      fail: () => util.toast('复制失败，请重试')
+    });
+  },
+
+  onCopyPhaseSummary() {
+    const d = this.data;
+    const group = FILTERS.filter((f) => f.key === d.groupFilter)[0] || FILTERS[0];
+    this._copyText(historyCopy.phaseSummaryText({
+      className: d.className,
+      viewMode: d.viewMode,
+      dateFrom: d.dateFrom,
+      dateTo: d.dateTo,
+      groupText: group.text,
+      stat: d.stat,
+      memberStat: d.memberStat,
+      members: d.viewMode === 'member' ? d.viewMemberList : d.memberList,
+      rows: d.list
+    }));
+  },
+
+  onCopySessionAnomaly(e) {
+    const key = String(((e && e.currentTarget && e.currentTarget.dataset) || {}).key || '');
+    if (this.data.expandedKey !== key || this.data.detailLoading) {
+      util.toast('请先展开本节课的异常明细');
+      return;
+    }
+    const row = (this.data.list || []).filter((x) => x.key === key)[0];
+    if (!row) return;
+    this._copyText(historyCopy.sessionAnomalyText({
+      dateText: row.dateText,
+      periodText: row.periodText,
+      courseName: row.courseName,
+      scopeText: row.scopeText,
+      details: this.data.detailList
+    }));
   },
 
   onBack() {

@@ -175,18 +175,61 @@ function counselGuardsOk(src) {
     && !!fb && /!isCounselor/.test(fb);
 }
 check('辅导员看不到切周 / A-B 分组 / 调课与编辑入口（逐入口点名）', counselGuardsOk(ttWxml));
-/** 「校历」入口（超管专用）：同样必须同时带 hasTimetable 与 !isCounselor。
- *  ⚠️ 用「>校历</text>」锚定到这个具体入口，而非第一个 tt-nav-btn —— 课表页现在有三个
- *  tt-nav-btn（适配申请 / 校历 / 导入课表），re.exec 只返回第一个，会误判适配申请那枚。 */
-function calGuardOk(src) {
-  const cal = openTagWithClass(src, /<text\b[^>]*class="tt-nav-btn"[^>]*>校历<\/text>/);
-  return !!cal && /!isCounselor/.test(cal) && /hasTimetable/.test(cal);
+/** 校历入口与写权限（2026-12-11 方案3：用户已拍板全员只读校历，口径翻转）。
+ *  ① 入口「有课表全员可见」：必须带 hasTimetable，且不得再带 isSuper / !isCounselor；
+ *  ② 写操作：弹层内所有 .cal-del 删除/取消按钮与 .cal-form 表单必须 wx:if="{{isSuper}}" 隐藏；
+ *  ③ JS 侧 onHolidaySave/Del 守 isSuper，onShiftSave/Del 守 data-cal（保留班委临时调课能力）；
+ *  ④ 跳周：条目带 onCalJump + data-week，onCalJump 关弹层后走 onWeekChange 并做范围守卫。
+ *  ⚠️ 用「>校历</text>」锚定具体入口，而非第一个 tt-nav-btn（三个导航按钮会误判）。 */
+function calNavTag(src) {
+  return openTagWithClass(src, /<text\b[^>]*class="tt-nav-btn"[^>]*>校历<\/text>/);
 }
-check('辅导员看不到「校历」入口', calGuardOk(ttWxml));
+function calSheetOf(src) {
+  const i = src.indexOf('<bottom-sheet show="{{calShow}}"');
+  if (i < 0) return '';
+  const j = src.indexOf('</bottom-sheet>', i);
+  return j < 0 ? src.slice(i) : src.slice(i, j + '</bottom-sheet>'.length);
+}
+function calWriteTags(sheet) {
+  const out = [];
+  const re = /<(?:view|text)\b[^>]*class="(?:cal-del|cal-form)"[^>]*>/g;
+  let m;
+  while ((m = re.exec(sheet))) out.push(m[0]);
+  return out;
+}
+function jsMethod(js, name) {
+  const i = js.indexOf('  ' + name + '(');
+  if (i < 0) return '';
+  const s = js.indexOf('{', i);
+  let d = 0;
+  for (let k = s; k < js.length; k++) {
+    if (js[k] === '{') d++;
+    else if (js[k] === '}') { d--; if (d === 0) return js.slice(s, k + 1); }
+  }
+  return '';
+}
+function calGuardOk(js, src) {
+  const nav = calNavTag(src);
+  if (!nav || !/hasTimetable/.test(nav) || /isSuper|isCounselor/.test(nav)) return false;
+  const sheet = calSheetOf(src);
+  if (!sheet) return false;
+  // 2 处 .cal-del（节假日删除 / 调课取消）+ 2 处 .cal-form（节假日表单 / 调课表单）
+  const writes = calWriteTags(sheet);
+  if (writes.length !== 4 || !writes.every(t => /wx:if\s*=\s*"\{\{isSuper\}\}"/.test(t))) return false;
+  if (!/bindtap="onCalJump"/.test(sheet) || !/data-week="\{\{item\.jumpWeek\}\}"/.test(sheet)) return false;
+  const jump = jsMethod(js, 'onCalJump');
+  if (!/calShow:\s*false/.test(jump) || !/onWeekChange\(/.test(jump) || !/wk >= 1 && wk <=/.test(jump)) return false;
+  if (!/if \(!this\.data\.isSuper\) return;/.test(jsMethod(js, 'onHolidaySave'))) return false;
+  if (!/if \(!this\.data\.isSuper\) return;/.test(jsMethod(js, 'onHolidayDel'))) return false;
+  if (!/dataset\.cal\) return;/.test(jsMethod(js, 'onShiftSave'))) return false;
+  if (!/dataset\.cal\) return;/.test(jsMethod(js, 'onShiftDel'))) return false;
+  return true;
+}
+check('有课表全员可见「校历」入口，非超管严格看不到任何校历写入口', calGuardOk(ttJs, ttWxml));
 /* 双向自证：拆掉任一个入口的守卫都必须被抓到；原样必须通过（好样本不误报）。
    没有自证的话，哪天 wxml 结构一改、三个抽取正则全都取不到标签，
    `!!tag` 那几项会把它判失败（不会静默放过），但也没人能证明它「本来是对的」。 */
-check('自证：原样判为通过', counselGuardsOk(ttWxml) && calGuardOk(ttWxml));
+check('自证：原样判为通过', counselGuardsOk(ttWxml) && calGuardOk(ttJs, ttWxml));
 check('自证：摘掉 .fab-menu 的辅导员守卫会被抓到',
   // ⚠️ 锚点必须是**当前真实代码行**（2026-10 二次升级后 fab-menu 守卫改为
   // `!loading && ((canSwitchClass && classList.length) || (!isCounselor && hasTimetable))`）。
@@ -196,9 +239,25 @@ check('自证：摘掉切周条的辅导员守卫（只留 hasTimetable）会被
   // ⚠️ 2026-10 切周条守卫改为 `(!isCounselor && hasTimetable) || (canSwitchClass && classList.length)`。
   !counselGuardsOk(ttWxml.replace('wx:if="{{(!isCounselor && hasTimetable) || (canSwitchClass && classList.length)}}"',
     'wx:if="{{(hasTimetable) || (canSwitchClass && classList.length)}}"')));
-check('自证：摘掉校历入口的辅导员守卫会被抓到',
-  !calGuardOk(ttWxml.replace('wx:if="{{isSuper && hasTimetable && !isCounselor}}"',
-    'wx:if="{{isSuper && hasTimetable}}"')));
+check('自证：把校历入口收回超管专属（加回 isSuper）会被抓到',
+  !calGuardOk(ttJs, ttWxml.replace('wx:if="{{hasTimetable}}"', 'wx:if="{{isSuper && hasTimetable}}"')));
+check('自证：放漏节假日表单的 isSuper（非超管可见新增入口）会被抓到',
+  !calGuardOk(ttJs, ttWxml.replace('<view wx:if="{{isSuper}}" class="cal-form">', '<view class="cal-form">')));
+check('自证：放漏调课表单的 isSuper 会被抓到',
+  !calGuardOk(ttJs, ttWxml.replace('<view wx:if="{{isSuper}}" class="cal-form">\n          <view class="cal-two">\n            <picker mode="date" value="{{shiftForm.from}}"',
+    '<view class="cal-form">\n          <view class="cal-two">\n            <picker mode="date" value="{{shiftForm.from}}"')));
+check('自证：放漏节假日删除按钮的 isSuper 会被抓到',
+  !calGuardOk(ttJs, ttWxml.replace('<text wx:if="{{isSuper}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-del" data-cal="1" data-date="{{item.date}}"',
+    '<text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-del" data-cal="1" data-date="{{item.date}}"')));
+check('自证：放漏调课取消按钮的 isSuper 会被抓到',
+  !calGuardOk(ttJs, ttWxml.replace('<text wx:if="{{isSuper}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-del" data-cal="1" data-id="{{item.id}}"',
+    '<text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-del" data-cal="1" data-id="{{item.id}}"')));
+check('自证：删掉 onHolidaySave 的 isSuper 守卫会被抓到',
+  !calGuardOk(ttJs.replace('onHolidaySave() {\n    if (!this.data.isSuper) return;', 'onHolidaySave() {'), ttWxml));
+check('自证：删掉 onShiftDel 的校历写守卫会被抓到',
+  !calGuardOk(ttJs.replace('onShiftDel(e) {\n    if (!this.data.isSuper && e && e.currentTarget && e.currentTarget.dataset.cal) return;', 'onShiftDel(e) {'), ttWxml));
+check('自证：删掉条目跳周接线会被抓到',
+  !calGuardOk(ttJs, ttWxml.split('bindtap="onCalJump"').join('')));
 check('学生空态留了「课表待接入教务系统」说明标记（仅非辅导员/非课表班学生）',
   /!canSwitchClass && !hasTimetable/.test(ttWxml) && /课表待接入教务系统/.test(ttWxml));
 
@@ -275,6 +334,188 @@ check('自证：动态守卫锚点存在（防漂移，否则下一项是假绿�
 check('自证：节次校验回退成写死 7 会被抓到',
   periodGuardMax(courseMutated) === 7 && /week\.periodCount\(cfg\)/.test(courseMutated),
   '变异后上界 = ' + periodGuardMax(courseMutated));
+
+/* ---------- ⑦-b 校历周次派生与一键跳周回放（2026-12-11 方案3） ---------- */
+console.log('\n--- 校历周次派生与跳周回放 ---');
+function topFn(js, name) {
+  const sig = 'function ' + name + '(';
+  const i = js.indexOf(sig);
+  if (i < 0) return null;
+  const b = js.indexOf('{', i);
+  let d = 0;
+  for (let k = b; k < js.length; k++) {
+    if (js[k] === '{') d++;
+    else if (js[k] === '}') { d--; if (d === 0) return js.slice(i, k + 1); }
+  }
+  return null;
+}
+const cwSrc = topFn(ttJs, 'calWeekInfo');
+const dcSrc = topFn(ttJs, 'decorateCalList');
+check('校历周次纯函数可被抽取回放（calWeekInfo / decorateCalList）', !!cwSrc && !!dcSrc);
+if (cwSrc && dcSrc) {
+  const makeCal = (src) => new Function('tt',
+    'var calWeekInfo = ' + src + ';\nvar decorateCalList = ' + dcSrc + ';\n'
+      + 'return { calWeekInfo: calWeekInfo, decorateCalList: decorateCalList };')({
+        weekOfDate: (d) => ({ '2026-09-14': 1, '2026-09-28': 3, '2026-10-05': 4, '2027-01-01': 20 }[d] || 0)
+      });
+  const inRange = (mod) => {
+    const a = mod.calWeekInfo('2026-09-28', 18);
+    const b = mod.calWeekInfo('2027-01-01', 18);
+    return a.jumpable && a.jumpWeek === 3 && a.weekLabel === '第3周'
+      && !b.jumpable && b.jumpWeek === 0 && b.weekLabel === '';
+  };
+  const calM = makeCal(cwSrc);
+  check('学期内派生第3周可跳，超学期范围不可跳', inRange(calM));
+  const hol = calM.decorateCalList([{ date: '2026-09-28', name: '测试' }], 'date', '', 18);
+  check('节假日列表补周次字段', hol[0].jumpWeek === 3 && hol[0].weekLabel === '第3周');
+  const sh = calM.decorateCalList([{ from: '2026-09-28', to: '2026-10-05' }], 'from', 'to', 18);
+  check('调课列表显调出→调入周且跳调出周', sh[0].weekLabel === '第3周→第4周' && sh[0].jumpWeek === 3, JSON.stringify(sh[0]));
+  const mutSrc = cwSrc.replace('const jumpable = wk >= 1 && wk <= total;', 'const jumpable = true;');
+  check('自证：放宽范围守卫（超范围也可跳）会被抓到', mutSrc !== cwSrc && !inRange(makeCal(mutSrc)));
+}
+/* onCalJump 行为回放：真跑方法体，验证关弹层 + 走既有切周链 + 范围守卫 */
+const jumpSrc = jsMethod(ttJs, 'onCalJump');
+check('onCalJump 可被抽取回放', !!jumpSrc);
+if (jumpSrc) {
+  const inner = jumpSrc.slice(jumpSrc.indexOf('{') + 1, -1);
+  const runJump = (wk) => {
+    let closed = null, changed = null;
+    const ctx = {
+      data: { totalWeeks: 18 },
+      setData: (p) => { closed = p.calShow; },
+      onWeekChange: (ev) => { changed = ev.detail.week; }
+    };
+    new Function('return function onCalJump(e){' + inner + '};')()
+      .call(ctx, { currentTarget: { dataset: { week: wk } } });
+    return { closed, changed };
+  };
+  const okJump = runJump(3);
+  check('跳周：关弹层并调用既有切周链到目标周', okJump.closed === false && okJump.changed === 3, JSON.stringify(okJump));
+  const badJump = runJump(20);
+  check('跳周：超范围只关弹层不误跳', badJump.closed === false && !badJump.changed, JSON.stringify(badJump));
+}
+
+/* ---------- ⑦-c 校历云端静默对账（2026-12-12 修 M3 静默失效） ----------
+ * 本地 Storage 只是断网兜底；原先 onCalOpen 只读本机，普通成员/换机超管永远看到
+ * 静态种子与空「暂无调课」。本节真抽 _syncCalendarFromCloud 方法体回放：
+ * 零白屏先本地渲染 → 云端回包覆盖 → 代次守卫 → 空数组语义区分 → 网络失败静默。 */
+console.log('\n--- 校历云端静默对账回放 ---');
+const calSyncSrc = jsMethod(ttJs, '_syncCalendarFromCloud');
+function calSyncWired(js) {
+  const m = jsMethod(js, '_syncCalendarFromCloud');
+  return /api\.calendarList\(\{\},\s*\{ toast: false \}\)/.test(m)
+    && /this\._syncCalendarFromCloud\(\)/.test(jsMethod(js, 'onCalOpen'))
+    && /this\._syncCalendarFromCloud\(\)/.test(jsMethod(js, '_syncFromCloud'))
+    && !/calendarList/.test(jsMethod(js, 'load'));   // load() 必须保持纯本地
+}
+check('校历云端同步已接线：独立方法、onCalOpen/_syncFromCloud 均调用、load() 仍纯本地',
+  calSyncWired(ttJs));
+check('校历云端同步有代次守卫 + 空数组语义区分 + 静默失败',
+  /_calSyncToken/.test(calSyncSrc)
+  && /before !== JSON\.stringify/.test(calSyncSrc)
+  && /Array\.isArray\(res\.shifts\)/.test(calSyncSrc)
+  && /Array\.isArray\(res\.holidays\) && res\.holidays\.length/.test(calSyncSrc)
+  && /\.catch\(\(\) => \{/.test(calSyncSrc));
+
+/** 同步 thenable：让方法体里的 .then().catch() 在本脚本里同步跑完，无需改门禁为异步 */
+function syncThen(value, reject) {
+  const p = {
+    then(fn) {
+      if (reject) return p;
+      const r = fn(value);
+      return (r && typeof r.then === 'function') ? r : syncThen(r, false);
+    },
+    catch(fn) { if (reject) fn(reject === true ? new Error('net') : reject); return p; }
+  };
+  return p;
+}
+function runCalSync(src, o) {
+  const saved = { holidays: null, shifts: null };
+  const calls = [];
+  const state = { holidays: (o.holidays || []).slice(), shifts: (o.shifts || []).slice() };
+  const ttM = {
+    holidays: () => state.holidays.slice(),
+    shifts: () => state.shifts.slice(),
+    saveHolidays: (v) => { saved.holidays = v.slice(); state.holidays = v.slice(); },
+    saveShifts: (v) => { saved.shifts = v.slice(); state.shifts = v.slice(); }
+  };
+  let reloaded = 0, loads = 0;
+  const ctx = {
+    _calSyncToken: 0,
+    data: { calShow: o.calShow !== false },
+    _reloadCal: () => { reloaded++; return syncThen(null, false); },
+    load: () => { loads++; }
+  };
+  const apiM = {
+    calendarList: (p, opt) => {
+      calls.push({ p, opt });
+      if (o.mutateToken) ctx._calSyncToken++;
+      if (o.mutateLocal) state.holidays.push({ date: '2026-12-12', name: '本地新增' });
+      return syncThen(o.res, o.reject);
+    }
+  };
+  const inner = src.slice(src.indexOf('{') + 1, -1);
+  new Function('api', 'tt', 'return function _syncCalendarFromCloud(){' + inner + '};')(apiM, ttM).call(ctx);
+  return { saved, calls, reloaded, loads };
+}
+const cloudRes = {
+  holidays: [{ date: '2026-10-01', name: '国庆', kind: 'OFF' }],
+  shifts: [{ id: 1, from: '2026-10-08', to: '2026-10-09' }]
+};
+if (calSyncSrc) {
+  const r1 = runCalSync(calSyncSrc, { holidays: [{ date: '2026-09-14', name: '种子' }], shifts: [], res: cloudRes });
+  check('回放：静默调用 api.calendarList({}, {toast:false})',
+    r1.calls.length === 1 && JSON.stringify(r1.calls[0].p) === '{}' && r1.calls[0].opt.toast === false);
+  check('回放：云端调课全量覆盖本地', JSON.stringify(r1.saved.shifts) === JSON.stringify(cloudRes.shifts));
+  check('回放：云端节假日覆盖本地种子', JSON.stringify(r1.saved.holidays) === JSON.stringify(cloudRes.holidays));
+  check('回放：弹层开着时刷新弹层并重算网格角标', r1.reloaded === 1 && r1.loads === 1);
+  const r2 = runCalSync(calSyncSrc, {
+    holidays: [{ date: '2026-09-14', name: '种子' }], shifts: [{ id: 9, from: 'x', to: 'y' }],
+    res: { holidays: [], shifts: [] }
+  });
+  check('回放：云端空调课数组可覆盖（删光调课也能同步）',
+    Array.isArray(r2.saved.shifts) && r2.saved.shifts.length === 0);
+  check('回放：远端未建表返回空节假日不清空法定种子', r2.saved.holidays === null);
+  const r3 = runCalSync(calSyncSrc, { res: cloudRes, calShow: false });
+  check('回放：弹层已关只重算网格不刷弹层', r3.reloaded === 0 && r3.loads === 1);
+  const r4 = runCalSync(calSyncSrc, { res: cloudRes, mutateToken: true });
+  check('回放：过期回包被代次守卫丢弃', r4.saved.shifts === null && r4.saved.holidays === null && r4.loads === 0);
+  const r5 = runCalSync(calSyncSrc, { res: cloudRes, mutateLocal: true });
+  check('回放：本地刚写入不被过期回包覆盖（M5）', r5.saved.shifts === null && r5.saved.holidays === null);
+  const r6 = runCalSync(calSyncSrc, { res: null, reject: true });
+  check('回放：网络失败静默保留本地、不报错', r6.saved.shifts === null && r6.saved.holidays === null && r6.loads === 0);
+
+  const emptyShiftSync = (s) => {
+    const r = runCalSync(s, { shifts: [{ id: 9, from: 'x', to: 'y' }], res: { holidays: [], shifts: [] } });
+    return Array.isArray(r.saved.shifts) && r.saved.shifts.length === 0;
+  };
+  const mutShift = calSyncSrc.replace('if (res && Array.isArray(res.shifts)) tt.saveShifts(res.shifts);',
+    'if (res && Array.isArray(res.shifts) && res.shifts.length) tt.saveShifts(res.shifts);');
+  check('自证：空调课不再覆盖（删光调课不同步）会被抓到',
+    mutShift !== calSyncSrc && emptyShiftSync(calSyncSrc) && !emptyShiftSync(mutShift));
+  const seedKept = (s) => {
+    const r = runCalSync(s, { holidays: [{ date: '2026-09-14', name: '种子' }], res: { holidays: [], shifts: [] } });
+    return r.saved.holidays === null;
+  };
+  const mutHol = calSyncSrc.replace('if (res && Array.isArray(res.holidays) && res.holidays.length) tt.saveHolidays(res.holidays);',
+    'if (res && Array.isArray(res.holidays)) tt.saveHolidays(res.holidays);');
+  check('自证：远端空节假日误清空种子会被抓到',
+    mutHol !== calSyncSrc && seedKept(calSyncSrc) && !seedKept(mutHol));
+  const mutGuard = calSyncSrc.replace('if (token !== this._calSyncToken) return;', 'if (false) return;');
+  const staleSync = (s) => {
+    const r = runCalSync(s, { res: cloudRes, mutateToken: true });
+    return r.saved.shifts === null && r.loads === 0;
+  };
+  check('自证：去掉代次守卫（过期回包覆盖）会被抓到',
+    mutGuard !== calSyncSrc && staleSync(calSyncSrc) && !staleSync(mutGuard));
+}
+check('自证：onCalOpen 漏调云端同步会被抓到',
+  !calSyncWired(ttJs.replace('this._syncCalendarFromCloud();   // 先本地即时渲染零白屏，再静默拉云端覆盖', '')));
+check('自证：课表同步漏校准历会被抓到',
+  !calSyncWired(ttJs.replace('this._syncCalendarFromCloud();            // 校历随课表一起对账（静默，不影响本次渲染）', '')));
+check('自证：load() 里塞进请求（破坏纯本地约束）会被抓到',
+  !calSyncWired(ttJs.replace("  load() {\n    this.setData({ loading: false, failed: false, failMsg: '' });",
+    "  load() {\n    api.calendarList({}, { toast: false });\n    this.setData({ loading: false, failed: false, failMsg: '' });")));
 
 console.log('\n' + (fail === 0 ? '全部通过 ✅' : fail + ' 项失败 ❌'));
 process.exit(fail === 0 ? 0 : 1);

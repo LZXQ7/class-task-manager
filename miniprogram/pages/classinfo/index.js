@@ -18,6 +18,8 @@ const pageAnim = require('../../utils/page-anim');
 const theme = require('../../utils/theme');
 const mem = require('../../utils/mem');
 const notice = require('../../utils/notice');
+/** 2026-12-12：倒数日 7 天临近分层单一真源（classinfo 与首页共用） */
+const countdownProximity = require('../../utils/countdown-proximity');
 
 /** 班级概况这类低频变化的数据：Tab 切回 / 短间隔重进时，新鲜窗口内不打接口（与首页 STALE_MS 同源）。 */
 const STALE_MS = 20000;
@@ -395,31 +397,10 @@ Page({
 
   /**
    * 纯展示层派生：未到期（diff>=0）置顶且 7 天内临近高亮；已过期（diff<0）沉底折叠。
-   * 天数优先用后端按北京日期算的 days，缺失时才本地兜底，避免手机时区漂移。
+   * 2026-12-12：分层口径抽到 utils/countdown-proximity.js 单一真源，首页提醒条同源。
    */
   _enrichCd(list) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return (list || [])
-      .slice()
-      .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
-      .map((it) => {
-        let diff = Number(it.days);
-        if (!Number.isFinite(diff)) {
-          const t = new Date((it.date || '1970-01-01') + 'T00:00:00');
-          diff = Math.round((t - today) / 86400000);
-        }
-        let dayText;
-        if (diff > 0) dayText = diff + '天';
-        else if (diff === 0) dayText = '今天';
-        else dayText = '已过 ' + (-diff) + ' 天';
-        return Object.assign({}, it, {
-          diff,
-          dayText,
-          near: diff >= 0 && diff <= 7,
-          passed: diff < 0
-        });
-      });
+    return countdownProximity.enrichCountdowns(list, new Date());
   },
 
   onCdAdd() {

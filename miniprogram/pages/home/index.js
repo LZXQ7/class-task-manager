@@ -10,6 +10,10 @@ const notice = require('../../utils/notice');
 const request = require('../../utils/request');
 const impersonate = require('../../utils/impersonate');
 const theme = require('../../utils/theme');
+// 2026-12-09 方案二：课堂情况文本拼装单一真源（首页与考勤页复制汇报共用）
+const courseInfoText = require('../../utils/course-info-text');
+// 2026-12-12 方案3：倒数日 7 天临近单一真源（首页提醒条与信息页分层同源）
+const countdownProximity = require('../../utils/countdown-proximity');
 
 /* 首页不再消费 remote-config 的 homeBanner：远程配置仍在 app.js 全局拉取，
  * 只是顶部横幅随 2026-11-28 作业功能下线一并移除。 */
@@ -41,19 +45,6 @@ function decorateLeaveType(x) {
     reasonClass: 'lv-reason-' + key,
     reasonText: LEAVE_TYPE_TEXT[key] + (note ? '·' + note : '')
   });
-}
-
-/**
- * 课堂情况模板的「大节」描述（2026-11-18 用户需求）。
- * 全校一天 5 大节：上午 2 + 下午 2 + 晚上 1。session.period 就是 1~5 的大节序号：
- *   1→上午第一大节 2→上午第二大节 3→下午第一大节 4→下午第二大节 5→晚上第一大节
- * 用中文数字，与用户模板「第一大节」口径一致；6 及以上（自定义课表）兜底「第N大节」。
- */
-const PERIOD_BIG_TEXT = ['', '上午第一大节', '上午第二大节', '下午第一大节', '下午第二大节', '晚上第一大节'];
-const CN_NUM = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
-function bigPeriodText(period) {
-  const n = Number(period) || 0;
-  return PERIOD_BIG_TEXT[n] || ('第' + (CN_NUM[n] || n) + '大节');
 }
 
 /**
@@ -167,6 +158,8 @@ Page({
     heroNext: false,
     /** 1.0.8.84：我的课前演讲（今天/明天/未来已发布）；[{id,date,slot,scope,time,done}] */
     mySpeech: [],
+    /** 2026-12-12 方案3：临近倒数日单行提醒（静默只读，失败恒为空串） */
+    cdRemindText: '',
     sessions: [],
     /** 明日课次（后端按「实际上课日期」算，放假 / 调课 / 跨周都已考虑） */
     tomorrowSessions: [],
@@ -365,6 +358,7 @@ Page({
         const fp2 = this._identityFpOf(p2);
         this._identityFp = fp2;
         this.load(true);   // 无条件兜底重拉：登录前那次若失败，这里必补回来
+        this._loadCountdownReminder();  // 身份就绪后再判辅导员隐藏边界
       });
     }
     // 角标：从 utils/notice 缓存同步读取（命中即有，无需网络）。空缓存保持 0。
@@ -396,6 +390,8 @@ Page({
     if (!this._authGatePending) {
       this.load(identityChanged || swapDirty || dutyDirty || rosterDirty || classChanged);
     }
+    // 2026-12-12 方案3：临近倒数日提醒静默读取，绝不 await、不设 loading、不阻塞 paReady
+    this._loadCountdownReminder();
     // 今日课次灰化/进行中计时器：先按当前时刻刷新一遍（回前台可能跨过上课/下课点），再续排到点翻面
     this._refreshDoneFlags();
     this._scheduleDoneTimer();
@@ -1054,130 +1050,19 @@ Page({
    * @param leaveList今天有生效请假的人（**日期口径全列** leaveBoard.list，含 startTime/endTime）
    */
   _buildCourseInfo(s, roster, leaveList) {
-    const rows = roster || [];
-    /* 2026-12-03 课堂考勤：由 _loadCourseRoster 并行拉好后挂在 this._courseAtt 上。
-     * 不改三参签名——两个既有门禁按字面抽取 `_buildCourseInfo(s, roster, leaveList)`，
-     * 且直接以 `self.data = {}` 真跑本函数体；未传考勤时这里恒为 []，旧判据全部保持。
-     * 这是显式入参（调用前写入），不是从 data 里读中间态。 */
+    /* 2026-12-09 方案二：文本拼装抽到 utils/course-info-text.js 单一真源，
+     * 首页与考勤页「复制考勤汇报」共用（M1）。这里只保留三参签名与 setData 接线，
+     * 不改调用点、不改 data 字段，既有门禁的 UI 判据全部保持。 */
     const attList = this._courseAtt || [];
-    // 应到 = 课次涉及的组（groupScope 空 = 全体）
-    const scope = String((s && s.groupScope) || '').trim();
-    const inScope = (x) => (!scope || String(x.groupTag || '') === scope);
-    const expected = rows.filter(inScope).length;
-    // 🔴 请假者口径（2026-10-09 用户实拍「B 组上午一人请假 ⇒ 课堂情况却显示实到 28」）：
-    //    原来传的是**实时**名单（`leaveHomeNowList`，此刻在时段内才算数）——
-    //    于是上午的假到了下午就「不在名单里」，那节上午的课算成实到 28。
-    //    课堂情况问的是「**这节课谁没来**」，答案是「**在这节课的时间范围内请过假**的人」，
-    //    与「此刻还在不在假」无关（人下午回来了，但那节上午的课他确实缺了）。
-    //    ⇒ 改用 `leaveBoard.list`（日期口径全列），按「时段与本节课有交集」筛。
-    const pt = (s && s.periodTime) || null;
-    const cs = String((pt && pt.start) || '');
-    const ce = String((pt && pt.end) || '');
-    // ⚠️ 同一天才有交集可言；跨天假（startDate≠ 上课时那天）按日期覆盖判。
-    const day = String(util.todayStr());
-    const overlap = (x) => {
-      // ⚠️⚠️ **不要用 `x.over` 过滤**（2026-10-09 用户实踩，我自己的 bug）：
-      //    `over` 是「**已过时段**」的意思（此刻不在 [startTime,endTime] 内），
-      //    **不是「已撤销」**。上午 08:00-12:00 的假到了下午 `over === true`
-      //    ⇒ 我用它当"撤销"过滤 ⇒ **那节上午的课被算成实到 = 应到**
-      //    （用户实拍「明明上午有人请了一上午假，课堂情况却显示没人请假」）。
-      //    撤销的记录**根本不会出现在这份 list 里** —— 后端 leaveBoard 的 SQL是
-      //    `WHERE l.status = 'APPROVED'`，已撤销的直接查不出来，不需要前端再判。
-      const d0 = String(x.startDate || '');
-      const d1 = String(x.endDate || d0);
-      if (day && (d0 > day || d1 < day)) return false;   // 假期不覆盖上课那天
-      // 整天假（无时段）⇒ 整天都算
-      if (!x.startTime || !x.endTime) return true;
-      // ⚠️ 课次没拿到时段（periodTime 为 null）⇒ 退化为「当天请假就算」，
-      //    比"什么都不算"更接近真相（宁可多算，不可漏算——漏算会让班长把缺席的人报成全勤）。
-      if (!cs || !ce) return true;
-      /* v1.0.8.81 跨天连续区间（与后端 inLeaveWindow / 请假卡 markOver 同构）：
-       *   首日只卡下界、末日只卡上界、中间整天（含晚上）连续。
-       *   课堂情况问「这节课谁没来」，跨天假判「课程时段 [cs,ce] 与连续区间有无交集」：
-       *     首日 ⇒ 课程结束 ≥ 请假开始；末日 ⇒ 课程开始 ≤ 请假结束；中间 ⇒ 恒命中。
-       *   ⚠️ 单日仍走下方旧语义（时段交集），写法一字不动守门禁的变异自证。 */
-      if (d0 && d1 && d0 !== d1) {
-        const s = String(x.startTime), e = String(x.endTime);
-        if (day <= d0) return ce >= s;   // 首日：只看下界（课程结束 ≥ 请假开始）
-        if (day >= d1) return cs <= e;   // 末日：只看上界（课程开始 ≤ 请假结束）
-        return true;                     // 中间整天（含晚上）连续
-      }
-      // 有交集：leaveStart <= courseEnd 且 leaveEnd >= courseStart
-      return String(x.startTime) <= ce && String(x.endTime) >= cs;
-    };
-    // 请假者也必须落在同一组口径内：单组课里，别组的人请假不该扣这节课的应到
-    const absentees = (leaveList || []).filter(inScope).filter(overlap);
-    const actual = Math.max(0, expected - absentees.length);
-    // ============ 新模板（2026-11-18 用户需求）============
-    //  M月D日星期X
-    //  上午第一大节
-    //  课程:课程名
-    //  请假人员：
-    //  姓名 学号
-    //  公假人员:
-    //  姓名 学号
-    //  无迟到旷课情况
-    // ⚠️ 首尾**不加**【】括号（2026-11-18 用户明确要求：初版照模板加了包裹符，用户要求去掉）。
-    // ⚠️ 事由分流：reason=PUBLIC → 公假人员；其余（病假/事假/其他/老数据无事由）→ 请假人员。
-    // ⚠️ 空段整段省略（用户选「整段省略」）：没有请假人员就不写「请假人员：」标题，公假同理。
-    // ⚠️ 每行「姓名 学号」姓名在前、完整学号在后（用户模板顺序），中间一个空格。
-    const isPublic = (x) => String(x.reason || '') === 'PUBLIC';
-    const publicRows = absentees.filter(isPublic);
-    const leaveRows = absentees.filter((x) => !isPublic(x));
-    const dateText = util.md(util.todayStr()) + '星期' + util.weekdayShort(util.todayWeekday());
-    const lines = [
-      dateText,
-      bigPeriodText(s && s.period),
-      '课程:' + ((s && s.name) || '')
-    ];
-    if (leaveRows.length) {
-      lines.push('请假人员：');
-      leaveRows.forEach((x) => {
-        lines.push((x.name || '') + ' ' + String(x.studentNo || ''));
-      });
-    }
-    if (publicRows.length) {
-      lines.push('公假人员:');
-      publicRows.forEach((x) => {
-        lines.push((x.name || '') + ' ' + String(x.studentNo || ''));
-      });
-    }
-    // 2026-12-03 新增：迟到 / 旷课两段，来自本班该课次的考勤记录。
-    // ⚠️ 只认本课次适用组（inScope），且请假者已在前两段出现时不再重复列入（不重复扣减）。
-    // ⚠️ 按 memberId 反查名单取完整学号（考勤表只存 memberId，不存姓名/学号）。
-    const byId = {};
-    rows.forEach((m) => { byId[Number(m.id)] = m; });
-    const leaveIds = {};
-    absentees.forEach((x) => { leaveIds[Number(x.memberId)] = true; });
-    const lateRows = [];
-    const absentRows = [];
-    (attList || []).forEach((a) => {
-      const id = Number(a && a.memberId) || 0;
-      const m = byId[id];
-      if (!m || !inScope(m) || leaveIds[id]) return;
-      const line = (m.name || '') + ' ' + String(m.studentNo || '');
-      if (a.status === 'ABSENT') absentRows.push(line);
-      else if (a.status === 'LATE') lateRows.push(line);
-    });
-    if (lateRows.length) {
-      lines.push('迟到：');
-      lateRows.forEach((line) => lines.push(line));
-    }
-    if (absentRows.length) {
-      lines.push('旷课：');
-      absentRows.forEach((line) => lines.push(line));
-    }
-    // 仅当迟到与旷课都为空（含未考勤）才输出兜底句；一旦有任一异常就不输出。
-    if (!lateRows.length && !absentRows.length) lines.push('无迟到旷课情况');
-    const text = lines.filter((l) => !!l).join('\n');
+    const result = courseInfoText.buildCourseInfoText(s, roster, leaveList, attList, util.todayStr());
     this.setData({
       courseInfoLoading: false,
-      courseInfoText: text,
+      courseInfoText: result.text,
       // 预览行与复制文本同源（都由 text 拆出），不会再出现「看到的≠复制的」
-      courseInfoLines: text.split('\n'),
-      courseInfoExpected: expected,
-      courseInfoActual: actual,
-      courseInfoAbsentees: absentees
+      courseInfoLines: result.lines,
+      courseInfoExpected: result.expected,
+      courseInfoActual: result.actual,
+      courseInfoAbsentees: result.absentees
     });
   },
 
@@ -1188,6 +1073,28 @@ Page({
   /** 2026-12-05：普通成员「课次信息」只读弹层关闭 */
   onCourseBriefClose() {
     this.setData({ courseBriefShow: false });
+  },
+
+  /**
+   * 2026-12-11 方案2：明日课次只读详情。
+   * 🔴 所有身份（含班委/超管）一律只读 —— 明日课次还没到，绝不能进「课堂情况」或去考勤；
+   *    不读 canCourseInfo、不拉名单、不写库，复用今日普通成员同款 courseBriefShow 弹层。
+   * isPersonal 严格沿用今日 onCourseTap 的守卫：个人选修课保持纯展示行，不弹「全体」误导。
+   */
+  onTomorrowCourseTap(e) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    const s = (this.data.tomorrowSessions || [])[idx];
+    if (!s || s.isPersonal) return;
+    this.setData({
+      courseBriefShow: true,
+      courseBrief: {
+        name: s.name || '',
+        periodText: s.periodTime ? (s.periodTime.start + '-' + s.periodTime.end) : ('第' + s.period + '节'),
+        teacher: s.teacher || '',
+        room: s.room || '',
+        groupScope: s.groupScope || ''
+      }
+    });
   },
 
   /** 2026-12-04：课堂情况 1 跳直达该课次考勤。
@@ -1881,6 +1788,55 @@ Page({
     const d = this.data.heroDuty || this.data.myDuty || this.data.tomorrowDuty || this.data.nextDuty;
     if (!d || !d.id) return;
     this.setData({ sheetShow: true, sheetDutyId: d.id });
+  },
+
+  /* ---------------- 2026-12-12 方案3：首页直达 ---------------- */
+  /**
+   * 课前演讲直达：catchtap 阻断冒泡，绝不触发父级 onHero（不误弹值日详情）。
+   * 一次性意图写入 globalData 后 switchTab 值日页，失败立即回滚，防残留强切。
+   */
+  onHeroSpeech(e) {
+    const app = getApp();
+    const tapped = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.date) || '';
+    const first = (this.data.mySpeech || [])[0] || {};
+    const date = tapped || first.date || '';
+    let wk = tt.weekOfDate(date);
+    const cfg = (app && app.globalData && app.globalData.config) || {};
+    const total = Number(cfg.totalWeeks) || tt.TOTAL_WEEKS;
+    if (!(wk >= 1 && wk <= total)) wk = 0;
+    if (app && app.globalData) {
+      app.globalData.speechIntent = { viewMode: 'speech', week: wk, at: Date.now() };
+    }
+    wx.switchTab({
+      url: '/pages/duty/index',
+      fail: () => {
+        if (app && app.globalData) app.globalData.speechIntent = null;
+        wx.showToast({ title: '打开值日页失败，请重试', icon: 'none' });
+      }
+    });
+  },
+  /** 临近倒数日提醒条：只做站内 switchTab，catchtap 防冒泡到 Hero */
+  onCountdownRemind() {
+    wx.switchTab({ url: '/pages/classinfo/index' });
+  },
+  /**
+   * 静默读取倒数日（命中 app.js 预热缓存，不发新请求）；失败吞掉、不设 loading。
+   * 仅非辅导员且存在 <=7 天未到期倒数日时给一行文案，否则恒为空串。
+   */
+  _loadCountdownReminder() {
+    const app = getApp();
+    const p = (app && app.globalData && app.globalData.profile) || {};
+    if (p.groupTag === 'X' || this.data.isCounselor) {
+      if (this.data.cdRemindText) this.setData({ cdRemindText: '' });
+      return;
+    }
+    api.countdownList({}, { toast: false })
+      .then((d) => {
+        const hit = countdownProximity.nearestWithinDays((d && d.list) || [], 7);
+        const text = hit ? ('临近倒数日：' + (hit.name || '') + ' ' + hit.dayText) : '';
+        if (text !== this.data.cdRemindText) this.setData({ cdRemindText: text });
+      })
+      .catch(() => { /* 静默降级：提醒条保持隐藏，绝不阻塞首屏 */ });
   },
 
   onSheetClose() { this.setData({ sheetShow: false }); },

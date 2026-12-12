@@ -79,6 +79,20 @@ async function nextJoinToken(pool) {
   throw new BizError(50001, '口令分配失败');
 }
 
+/**
+ * 班级管辖硬闸（2026-12-09 跨班越权修复）：
+ *   超管       → 放行（保留 admin-web 票据桥接与超管跨班管理）；
+ *   辅导员(X)  → 必须在 staff_class 管辖集合内，否则 40003；
+ *   其余身份   → 各路由前置守卫已拒绝，正常到不了这里（仍显式兜底拒绝）。
+ * 所有写入路由在拿到 cid 后、任何 UPDATE/DELETE 之前调用。
+ */
+async function requireManagedClass(pool, me, cid) {
+  if (guard.isSuper(me)) return;
+  if (!guard.isCounselor(me)) throw new BizError(40003, '无权操作该班级');
+  const ids = await guard.staffClassIds(pool, me);
+  if (!ids.includes(Number(cid))) throw new BizError(40003, '无权操作非管辖班级');
+}
+
 const routes = {
   /** 班级列表：超管/辅导员看全部启用班；普通用户只看本班 */
   list: {
@@ -125,6 +139,11 @@ const routes = {
       if (cid !== guard.classIdOf(ctx) && !(guard.isSuper(me) || guard.isCounselor(me))) {
         throw new BizError(40003, '仅超级管理员或辅导员可查看其它班级');
       }
+      // 2026-12-09：辅导员只可看 staff_class 管辖内的班级（超管仍可跨班）
+      // 2026-12-10：普通成员查本班已在上一行放行，不能再过管辖硬闸（否则被 40003）
+      if (guard.isCounselor(me) && !guard.isSuper(me)) {
+        await requireManagedClass(pool, me, cid);
+      }
       const [rows] = await pool.query('SELECT * FROM `class` WHERE id = ? LIMIT 1', [cid]);
       if (!rows.length) throw new BizError(41001, '班级不存在');
       return maskRow(rows[0]);
@@ -162,6 +181,21 @@ const routes = {
          VALUES (?, ?, ?, ?, ?, 1, ?, 1)`,
         [name, joinToken, inviteCode, termStart, totalWeeks, JSON.stringify(periodTime)]
       );
+      /* 2026-12-09：非超管辅导员建班后必须同步 staff_class，否则收紧 detail/update/delete/
+         randomToken 校验后「建完的班自己管不了」。列名是 staff_id（见 init.sql /
+         migrate-staff-class.sql，不是 member_id）。
+         ⚠️ guard.staffClassIds 只在「无任何映射行」时才回退主班：若辅导员此前靠主班回退
+         管着原班，只插新班会让首条映射生效、原主班反而丢权（M5）⇒ 同时保底插入原主班。
+         INSERT IGNORE 幂等，重复建/已有映射均无副作用。 */
+      if (!guard.isSuper(me) && guard.isCounselor(me)) {
+        const bindIds = [r.insertId];
+        const main = Number(me.class_id) || 0;
+        if (main > 0 && main !== r.insertId) bindIds.push(main);
+        await pool.query(
+          'INSERT IGNORE INTO staff_class (staff_id, class_id) VALUES ' + bindIds.map(() => '(?, ?)').join(', '),
+          bindIds.reduce((acc, id) => acc.concat([me.id, id]), [])
+        );
+      }
       const [row] = await pool.query('SELECT * FROM `class` WHERE id = ? LIMIT 1', [r.insertId]);
       return maskRow(row[0]);
     }
@@ -182,6 +216,8 @@ const routes = {
       const pool = getPool();
       const [rows] = await pool.query('SELECT * FROM `class` WHERE id = ? LIMIT 1', [cid]);
       if (!rows.length) throw new BizError(41001, '班级不存在');
+      // 2026-12-09：辅导员只可改管辖班级（超管保留跨班；各字段超管专属校验不变）
+      await requireManagedClass(pool, me, cid);
       const sets = [];
       const args = [];
       if (payload.name !== undefined) {
@@ -253,6 +289,8 @@ const routes = {
       const pool = getPool();
       const [rows] = await pool.query('SELECT * FROM `class` WHERE id = ? LIMIT 1', [cid]);
       if (!rows.length) throw new BizError(41001, '班级不存在');
+      // 2026-12-09：辅导员只可删管辖班级（超管保留跨班）
+      await requireManagedClass(pool, me, cid);
       const [cnt] = await pool.query('SELECT COUNT(*) AS c FROM member WHERE class_id = ? AND ' + NOT_TEST(), [cid]);
       const memberCount = Number((cnt[0] && cnt[0].c) || 0);
       if (memberCount > 0) {
@@ -281,6 +319,8 @@ const routes = {
       const pool = getPool();
       const [rows] = await pool.query('SELECT * FROM `class` WHERE id = ? LIMIT 1', [cid]);
       if (!rows.length) throw new BizError(41001, '班级不存在');
+      // 2026-12-09：辅导员只可重置管辖班级口令（超管保留跨班）
+      await requireManagedClass(pool, me, cid);
       const token = await nextJoinToken(pool);
       await pool.query('UPDATE `class` SET join_token = ? WHERE id = ?', [token, cid]);
       console.log(JSON.stringify({ fn: 'class', action: 'randomToken', classId: cid, operator: me.id }));

@@ -19,6 +19,8 @@
 const api = require('../../utils/api');
 const util = require('../../utils/util');
 const theme = require('../../utils/theme');
+// 2026-12-09 方案二：课堂情况 / 考勤汇报文本单一真源（首页与考勤页共用）
+const courseInfoText = require('../../utils/course-info-text');
 
 const LEAVE_TYPE = { PUBLIC: '公假', SICK: '病假', PERSONAL: '事假', OTHER: '其他' };
 const FILTERS = [
@@ -81,9 +83,12 @@ Page({
     scopeCount: 0,
     // 2026-12-04 方案一：实时状态计数（从本组未搜索过滤的卡片派生，不被展示层筛选污染）
     statusCounts: { normal: 0, leave: 0, late: 0, absent: 0 },
-    // 展示层筛选：学号尾号 / 姓名搜索 + 仅看异常。只作用于 viewMembers，不碰保存集合。
+    // 展示层筛选：学号尾号 / 姓名搜索 + 仅看异常 + 顶部四态单态筛选。
+    // 只作用于 viewMembers，不碰保存集合；statusCounts 始终从本组未过滤卡片派生。
     searchKey: '',
     onlyAbnormal: false,
+    // 2026-12-09 方案二：单态筛选键（''=全部 / normal / leave / late / absent）
+    statusFilter: '',
     // 未保存变更数（主保存按钮实时显示）；_savedAtt 是挂在 this 上的基线快照，不进 data。
     dirtyCount: 0,
     // 离开确认（站内 dialog）：与点名 bottom-sheet 用两个开关，绝不共用 sheetShow（M3）
@@ -144,6 +149,7 @@ Page({
       date: dateParam,
       searchKey: '',
       onlyAbnormal: false,
+      statusFilter: '',
       dirtyCount: 0,
       guardShow: false,
       navTitle: name ? (name + ' · 考勤') : '课堂考勤'
@@ -243,6 +249,9 @@ Page({
           .map((s) => ({
             id: Number(s.sessionId) || 0,
             classDate: String(s.classDate || '').slice(0, 10),
+            // 2026-12-09：保留原始 period / name 供「复制考勤汇报」拼装与首页同口径文本
+            period: Number(s.period) || 0,
+            name: String(s.name || ''),
             label: periodText(s.period) + ' · ' + (s.name || '未命名课程'),
             scope: s.groupScope === 'A' || s.groupScope === 'B' ? s.groupScope : '',
             scopeText: s.groupScope === 'A' ? 'A 组' : (s.groupScope === 'B' ? 'B 组' : '全班')
@@ -335,6 +344,8 @@ Page({
     api.leaveBoard(this._payload({ date: this.data.date }), { toast: false })
       .then((r) => {
         const map = {};
+        // 2026-12-09：保留日期口径全列假条（含时段），供「复制考勤汇报」与首页同口径拼装
+        this._leaveRaw = ((r && r.list) || []).slice();
         ((r && r.list) || []).forEach((x) => {
           const id = Number(x.memberId) || 0;
           if (!id) return;
@@ -454,7 +465,11 @@ Page({
     const counts = { normal: 0, leave: 0, late: 0, absent: 0 };
     cards.forEach((c) => { counts[c.cardStatus] = (counts[c.cardStatus] || 0) + 1; });
     const key = String(this.data.searchKey || '').trim().toLowerCase();
+    const sf = this.data.statusFilter || '';
     const view = cards.filter((c) => {
+      // 2026-12-09：单态筛选与「仅看异常」互斥（设置单态时必已清 onlyAbnormal），
+      // 两者都只作用于 viewMembers，statusCounts 仍由未过滤的 cards 派生。
+      if (sf && c.cardStatus !== sf) return false;
       if (this.data.onlyAbnormal && c.cardStatus === 'normal') return false;
       if (!key) return true;
       return String(c.name || '').toLowerCase().indexOf(key) >= 0 ||
@@ -508,7 +523,7 @@ Page({
   _doDateChange(d) {
     const weekChanged = this._weekOf(d) !== this._weekOf(this.data.date);
     this._explicitIds = {};
-    this.setData({ date: d, searchKey: '', onlyAbnormal: false, sheetShow: false }, () => {
+    this.setData({ date: d, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false }, () => {
       this._loadLeave();
       // 跨周则重拉该周真源课次；同周内换日只需按 classDate 重筛（全在 sessionsRaw 内）
       // 两条路径都带 snapGroup：换日后单组课自动吸附到课次适用组
@@ -529,7 +544,7 @@ Page({
   _doGroupFilter(key) {
     // 手动切组不吸附（snapGroup 为假）：保证能切到 ALL/A/B 查看其它组课次
     this._explicitIds = {};
-    this.setData({ groupFilter: key, searchKey: '', onlyAbnormal: false, sheetShow: false }, () => this._applySessions());
+    this.setData({ groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false }, () => this._applySessions());
   },
 
   onSessionTap(e) {
@@ -551,6 +566,7 @@ Page({
       groupFilter: group,
       searchKey: '',
       onlyAbnormal: false,
+      statusFilter: '',
       sheetShow: false
     }, () => {
       // group 已按课次 scope 显式吸附，这里不再二次吸附
@@ -563,9 +579,67 @@ Page({
     this.setData({ searchKey: String((e.detail && e.detail.value) || '') }, () => this._decorate());
   },
 
-  /** 仅看异常：请假 / 迟到 / 旷课，正常成员不逐行铺开 */
+  /** 仅看异常：请假 / 迟到 / 旷课，正常成员不逐行铺开。
+   *  2026-12-09：与顶部单态筛选互斥——开启仅看异常时清掉单态筛选，反之亦然。 */
   onOnlyAbnormalTap() {
-    this.setData({ onlyAbnormal: !this.data.onlyAbnormal }, () => this._decorate());
+    const on = !this.data.onlyAbnormal;
+    this.setData({ onlyAbnormal: on, statusFilter: on ? '' : this.data.statusFilter }, () => this._decorate());
+  },
+
+  /** 2026-12-09 方案二：顶部四态计数格点击单态筛选，再次点击取消回到全部。
+   *  只改展示层 statusFilter（viewMembers），不碰 statusCounts 与 onSaveAll 保存集合。 */
+  onStatusFilterTap(e) {
+    const k = String((e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.k) || '');
+    const next = this.data.statusFilter === k ? '' : k;
+    // 选单态则关「仅看异常」；取消单态时保持 onlyAbnormal 现状（通常已为 false）
+    this.setData({ statusFilter: next, onlyAbnormal: next ? false : this.data.onlyAbnormal }, () => this._decorate());
+  },
+
+  /** 2026-12-09 方案二：搜索框非空时一键清空并立即重算 viewMembers */
+  onSearchClear() {
+    if (!this.data.searchKey) return;
+    this.setData({ searchKey: '' }, () => this._decorate());
+  },
+
+  /** 2026-12-09 方案二：同源「复制考勤汇报」——复用首页课堂情况单一真源，
+   *  按当前所选日期与课次拼装，写入剪贴板。dirtyCount>0 时先提示保存，
+   *  避免把未落库草稿发群导致口径漂移。 */
+  onCopyReport() {
+    if (this.data.dirtyCount > 0) {
+      util.toast('请先保存点名，再复制考勤汇报');
+      return;
+    }
+    const s0 = this.data.sessions[this.data.sessionIndex] || null;
+    if (!s0 || !s0.id) { util.toast('请先选择课次'); return; }
+    // 课次时段从班级 config.periodTime 按 period 补上（与首页课程表同源），
+    // 拿不到则退化为「当天请假就算」的保守口径（真源内部已有兜底）。
+    const cfg = (getApp().globalData && getApp().globalData.config) || {};
+    const ptMap = {};
+    ((cfg.periodTime || []).forEach((pt) => {
+      if (pt && pt.period != null) ptMap[Number(pt.period)] = pt;
+    }));
+    const pt = ptMap[Number(s0.period)] || null;
+    const s = {
+      period: Number(s0.period) || 0,
+      name: s0.name || String(s0.label || '').split(' · ').pop(),
+      groupScope: s0.scope || '',
+      periodTime: pt && pt.start && pt.end ? { start: pt.start, end: pt.end } : null
+    };
+    const roster = this.data.members || [];
+    const leaveRaw = this._leaveRaw || [];
+    const attMap = this.data.attMap || {};
+    const attList = Object.keys(attMap).map((k) => ({
+      memberId: Number(k),
+      status: String((attMap[k] || {}).status || 'NORMAL'),
+      lateMinutes: Number((attMap[k] || {}).lateMinutes) || 0
+    })).filter((a) => !!a.memberId);
+    const text = courseInfoText.buildCourseInfoText(s, roster, leaveRaw, attList, this.data.date).text;
+    if (!text) { util.toast('没有可复制的考勤汇报'); return; }
+    wx.setClipboardData({
+      data: text,
+      success: () => util.toast('考勤汇报已复制'),
+      fail: () => util.toast('复制失败，请手动复制')
+    });
   },
 
   onMemberTap(e) {

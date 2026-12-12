@@ -131,12 +131,14 @@ const stripJsComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\
 const stripWxmlComments = (s) => s.replace(/<!--[\s\S]*?-->/g, '');
 const pageCode = stripJsComments(page);
 const wxmlCode = stripWxmlComments(wxml);
+// 2026-12-12：7 天临近口径抽到共享纯函数，判据跟着真源走（不放松保护）
+const cdProxSrc = stripJsComments(read('miniprogram/utils/countdown-proximity.js'));
 const needJs = [
   ['loadCountdowns 拉取', /loadCountdowns\s*\(/],
   ['_enrichCd 纯展示层派生', /_enrichCd\s*\(/],
   ['cdActive 未到期置顶', /cdActive:/],
   ['cdExpired 过期沉底', /cdExpired:/],
-  ['7 天内临近标记', /near:\s*diff\s*>=\s*0\s*&&\s*diff\s*<=\s*7/],
+  ['_enrichCd 复用共享真源', /countdownProximity\.enrichCountdowns\(/],
   ['cdSheetShow 单弹层', /cdSheetShow:/],
   ['cdEditId 编辑态', /cdEditId:/],
   ['countdownUpdate 调用', /api\.countdownUpdate\(/],
@@ -147,6 +149,10 @@ needJs.forEach(([name, re]) => {
   if (re.test(pageCode)) ok('⑦ JS ' + name);
   else fail('⑦ JS 缺 ' + name);
 });
+if (/near:\s*diff\s*>=\s*0\s*&&\s*diff\s*<=\s*7/.test(cdProxSrc)) ok('⑦ JS 7 天内临近标记（共享真源）');
+else fail('⑦ JS 共享真源缺 7 天内临近标记');
+if (/nearestWithinDays/.test(cdProxSrc)) ok('⑦ 共享真源提供首页临近查询');
+else fail('⑦ 共享真源缺 nearestWithinDays');
 const needWxml = [
   ['倒数日卡', /ci-cd/],
   ['临近高亮接线', /item\.near/],
@@ -196,9 +202,9 @@ else {
   if (b && b.indexOf('AND id <> ? LIMIT 1') < 0) ok('⑨u 变异自证：update 去重去掉排除自身 → 本门禁会红');
   else fail('⑨u 变异自证失败');
 }
-const mutNear = mutate(page, 'near: diff >= 0 && diff <= 7', 'near: diff >= 0');
-if (mutNear === page) console.log('SKIP  ⑨v 变异基线未命中');
-else if (!/near:\s*diff\s*>=\s*0\s*&&\s*diff\s*<=\s*7/.test(stripJsComments(mutNear))) ok('⑨v 变异自证：去掉 7 天临近口径 → 本门禁会红');
+const mutNear = mutate(cdProxSrc, 'near: diff >= 0 && diff <= 7', 'near: diff >= 0');
+if (mutNear === cdProxSrc) console.log('SKIP  ⑨v 变异基线未命中');
+else if (!/near:\s*diff\s*>=\s*0\s*&&\s*diff\s*<=\s*7/.test(stripJsComments(mutNear))) ok('⑨v 变异自证：共享真源去掉 7 天临近口径 → 本门禁会红');
 else fail('⑨v 变异自证失败');
 const mutDel = mutate(wxml, 'bindtap="onCdDelete"', 'bindtap="noop"');
 if (mutDel === wxml) console.log('SKIP  ⑨w 变异基线未命中');

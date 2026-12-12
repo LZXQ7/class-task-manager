@@ -55,6 +55,9 @@ const ok = (m) => console.log('PASS  ' + m);
 const fail = (m) => { bad += 1; console.log('FAIL  ' + m); };
 const chk = (c, m) => (c ? ok(m) : fail(m));
 
+// 2026-12-09：课堂情况文本拼装抽为单一真源，本门禁的「组文本逻辑」判据随真源迁移，
+// 其余（弹层视觉/实时口径/权限/后端隔离）仍钉 home/index.js，判据一条不删。
+const COURSE_PATH = 'miniprogram/utils/course-info-text.js';
 const HOME_JS = 'miniprogram/pages/home/index.js';
 const HOME_WXML = 'miniprogram/pages/home/index.wxml';
 const HOME_WXSS = 'miniprogram/pages/home/index.wxss';
@@ -63,6 +66,7 @@ const ADJUST_JS = 'cloudfunctions/adjust/index.js';
 const UTIL_JS = 'miniprogram/utils/util.js';
 
 const js = read(HOME_JS);
+const course = read(COURSE_PATH);
 const wxml = read(HOME_WXML);
 const wxss = read(HOME_WXSS);
 const duty = read(DUTY_JS);
@@ -207,9 +211,9 @@ if (copyFn) {
 }
 chk(/bindtap="onCourseInfoCopy"/.test(wxml), '弹层底部有复制按钮');
 
-/* 组文本逻辑 */
-const buildFn = /_buildCourseInfo\(s, roster, leaveList\)\s*\{([\s\S]*?)\n  \},/.exec(js);
-chk(!!buildFn, '能定位 _buildCourseInfo');
+/* 组文本逻辑（2026-12-09 起：单一真源 utils/course-info-text.js，判据不删） */
+const buildFn = /function buildCourseInfoText\(s, roster, leaveList, attList, dayStr\)\s*\{([\s\S]*?)\n\}/.exec(course);
+chk(!!buildFn, '能定位单一真源 buildCourseInfoText');
 if (buildFn) {
   const b = buildFn[1];
   //剥注释版（用于「不许出现某标识符」这类判据）—— 不剥的话，
@@ -238,7 +242,7 @@ if (buildFn) {
   //    ⇒ 被当"已撤销"过滤掉 ⇒ 那节上午的课被算成实到 = 应到。
   //    撤销的记录**根本不在 list 里**：后端 leaveBoard 是 `WHERE l.status = 'APPROVED'`。
   chk(!/x\.over/.test(bc),
-    '🔴⚠️⚠️ `_buildCourseInfo` 的**代码**里不许用 `x.over` —— 它是「已过时段」不是「已撤销」；'
+    '🔴⚠️⚠️ `buildCourseInfoText` 的**代码**里不许用 `x.over` —— 它是「已过时段」不是「已撤销」；'
     + '用它过滤 ⇒ 上午的假到了下午被当成撤销 ⇒ 上午那节课实到 = 应到（用户实拍）'
     + '；⚠️ 必须判**剥注释后**的代码，否则上方那段解释 `over` 含义的注释会自己把自己判死');
   chk(/已撤销.*不会出现在.*list|status = 'APPROVED'/.test(b) || /leaveHomeRaw/.test(b),
@@ -247,8 +251,8 @@ if (buildFn) {
     '实到 = 应到 − 请假数，且下限 0（不能是负数）');
   // ============ 2026-11-18 新模板判据 ============
   chk(!/【|】/.test(bc), '⚠️⚠️ 用户明确要求：课堂情况文本首尾不带【】括号（初版加了，已去掉）');
-  chk(/const dateText = util\.md\(util\.todayStr\(\)\) \+ '星期' \+ util\.weekdayShort\(util\.todayWeekday\(\)\);/.test(b),
-    '⚠️ 第一行是「M月D日星期X」（中文星期，走 util.weekdayShort）');
+  chk(/const dateText = util\.md\(day\) \+ '星期' \+ util\.weekdayShort\(util\.weekdayOfNum\(day\)\);/.test(b),
+    '⚠️ 第一行是「M月D日星期X」（中文星期，走 util.weekdayShort；日期由显式 day 算出）');
   chk(/bigPeriodText\(s && s\.period\)/.test(b), '⚠️ 第二行大节描述走 bigPeriodText(period)');
   chk(/'课程:' \+ \(\(s && s\.name\) \|\| ''\)/.test(b), '⚠️ 第三行是「课程:课程名」');
   chk(/const isPublic = \(x\) => String\(x\.reason \|\| ''\) === 'PUBLIC';/.test(b),
@@ -262,7 +266,7 @@ if (buildFn) {
   chk(!/String\(x\.seq/.test(bc),
     '🔴⚠️ 不许拿 `seq`（后两位）当学号塞进文本 —— 模板要完整学号');
   chk(/lines\.push\('无迟到旷课情况'\)/.test(b), '⚠️ 末行是「无迟到旷课情况」（无结尾括号）');
-  chk(/courseInfoLines: text\.split\(/.test(b), '⚠️ 预览行由 text 拆出（看到的=复制的）');
+  chk(/lines: text\.split\(/.test(b), '⚠️ 预览行由 text 拆出（看到的=复制的，单一真源产出）');
 // 后端：leaveBoard 必须回完整 studentNo（字段名与 leaveHistory 一致，别造第二种命名）
 const boardBlock = /const list = rows\.map\(r => \(\{[\s\S]*?image: r\.leave_image \|\| ''\s*\}\)\);/.exec(adjustSrc);
 chk(!!boardBlock && /studentNo: String\(r\.student_no \|\| ''\)/.test(boardBlock[0]),
@@ -295,8 +299,8 @@ chk(/wx:for="\{\{courseInfoLines\}\}"/.test(wxmlCode),
   '⚠️⚠️ 弹层预览按 courseInfoLines 逐行渲染（新模板：日期/大节/课程/两段名单/末行）');
 chk(!/\{\{classFullName \|\| leaveHomeClassName \|\| '（班级）'\}\}/.test(wxmlCode),
   '⚠️ 旧的班级名预览行已移除（新模板第一行是「M月D日星期X」，不再是班级全称）');
-chk(/courseInfoLines: text\.split\(/.test(jsCode) && /courseInfoLines: \[\]/.test(jsCode),
-  '⚠️⚠️ courseInfoLines 由 text 拆出且在 data 有初值（预览与复制同源，不会「看到的≠复制的」）');
+chk(/courseInfoLines: result\.lines/.test(jsCode) && /courseInfoLines: \[\]/.test(jsCode),
+  '⚠️⚠️ courseInfoLines 由单一真源的 lines 接线且在 data 有初值（预览与复制同源，不会「看到的≠复制的」）');
 
 /* ---------- 2026-10-09 用户第二轮实拍：间距 / 班级名真值/ 按钮居中 ---------- */
 const rosterWxss = read('miniprogram/pages/roster/index.wxss');
@@ -342,8 +346,8 @@ const homeCode = HOME_JS_R
 chk(!/needClass/.test(homeCode),
   '🔴⚠️ 那个按需补拉班级名的分支已从**代码**里删掉（它拉的 leaveBoard 不返回 className ⇒ 纯白拉一次）'
   + '；⚠️ 判据必须剥注释再判，因为这个名字现在只出现在注释里');
-chk(/\(s && s\.name\)|cls \|\| '（班级）'/.test(HOME_JS_R),
-  '占位仍是「（班级）」不是「本班」（后者像真名，会被直接发到群里）');
+chk(/\(s && s\.name\)|cls \|\| '（班级）'/.test(course),
+  '占位仍是「（班级）」不是「本班」（后者像真名，会被直接发到群里；文本真源已迁到 utils）');
 
 console.log('');
 console.log('── ③ 变异自证：改坏一处必须被抓到（内存副本，不落盘）');
@@ -354,6 +358,7 @@ console.log('── ③ 变异自证：改坏一处必须被抓到（内存副�
 function judge(o) {
   o = o || {};
   const vJs = o.js || js;
+  const vCourse = o.course || course;
   const vWxml = o.wxml || wxml;
   const vWxss = o.wxss || wxss;
   const vDuty = o.duty || duty;
@@ -428,7 +433,7 @@ function judge(o) {
     push(/wx\.setClipboardData/.test(b) && /success/.test(b) && /fail/.test(b));
   }
   push(/bindtap="onCourseInfoCopy"/.test(c2));
-  const bf = /_buildCourseInfo\(s, roster, leaveList\)\s*\{([\s\S]*?)\n  \},/.exec(vJs);
+  const bf = /function buildCourseInfoText\(s, roster, leaveList, attList, dayStr\)\s*\{([\s\S]*?)\n\}/.exec(vCourse);
   push(!!bf);
   if (bf) {
     const b = bf[1];
@@ -445,6 +450,8 @@ function judge(o) {
     push(!/String\(x\.seq/.test(bcs));
     push(/lines\.push\('无迟到旷课情况'\)/.test(b));
     push(!/【|】/.test(bcs) && /dateText,/.test(b) && /bigPeriodText\(s && s\.period\)/.test(b) && /'课程:'/.test(b));
+    push(/const dateText = util\.md\(day\) \+ '星期' \+ util\.weekdayShort\(util\.weekdayOfNum\(day\)\);/.test(b));
+    push(/lines: text\.split\(/.test(b));
     const bb = /const list = rows\.map\(r => \(\{[\s\S]*?image: r\.leave_image \|\| ''\s*\}\)\);/.exec(vAdjustAll);
     push(!!bb && /studentNo: String\(r\.student_no \|\| ''\)/.test(bb[0]));
     push(!!bb && /reason: r\.reason \|\| ''/.test(bb[0]));
@@ -458,7 +465,7 @@ function judge(o) {
   push(/class="ci-card"/.test(c2));
   push(/wx:for="\{\{courseInfoLines\}\}"/.test(c2));
   push(!/\{\{classFullName \|\| leaveHomeClassName \|\| '（班级）'\}\}/.test(c2));
-  push(/courseInfoLines: text\.split\(/.test(c1) && /courseInfoLines: \[\]/.test(c1));
+  push(/courseInfoLines: result\.lines/.test(c1) && /courseInfoLines: \[\]/.test(c1));
 
   // 第二轮实拍：间距 / 班级名真值 / 按钮居中
   push(/\.ci\s*\{[^}]*padding:\s*8rpx 32rpx 0;/.test(vWxss));
@@ -532,7 +539,7 @@ const MUT = [
   {
     name: 'M7 应到不按 groupScope 过滤（单组课按全班算 ⇒ 应到人数错一倍）',
     apply: () => ({
-      js: js.replace('const inScope = (x) => (!scope || String(x.groupTag || \'\') === scope);',
+      course: course.replace('const inScope = (x) => (!scope || String(x.groupTag || \'\') === scope);',
         'const inScope = () => true;')
     })
   },
@@ -553,7 +560,7 @@ const MUT = [
   {
     name: 'M11 去掉时段交集判定（当天任何请假都算缺勤⇒ 下午的课把上午请假的人也算进去）',
     apply: () => ({
-      js: js.replace('return String(x.startTime) <= ce && String(x.endTime) >= cs;',
+      course: course.replace('return String(x.startTime) <= ce && String(x.endTime) >= cs;',
         'return true;')
     })
   },
@@ -563,7 +570,7 @@ const MUT = [
     // ⚠️ 锚点用 `const overlap = (x) => {` 后面那行日期判定（逐字且唯一）。
     name: 'M12 把 `x.over`（已过时段）当「已撤销」过滤（**本轮真 bug**：上午的假下午被丢 ⇒ 实到 = 应到）',
     apply: () => ({
-      js: js.replace('const overlap = (x) => {',
+      course: course.replace('const overlap = (x) => {',
         'const overlap = (x) => {\n      if (x.over) return false;')
     })
   },
@@ -581,7 +588,7 @@ const MUT = [
     // 拿 seq（后两位）当学号顶替 —— 模板要完整学号
     name: 'M14 拿 `seq`（后两位）当学号顶替（模板要的是完整学号）',
     apply: () => ({
-      js: js.replace("lines.push((x.name || '') + ' ' + String(x.studentNo || ''));",
+      course: course.replace("lines.push((x.name || '') + ' ' + String(x.studentNo || ''));",
         "lines.push((x.name || '') + ' ' + String(x.seq || ''));")
     })
   },
@@ -615,8 +622,8 @@ MUT.forEach((c) => {
   //    ⇒ 每组变异先断言「至少一个字段真的变了」，变了才继续跑判据。
   // ⚠️ 字段列表必须与 MUT 实际会改的键**完全一致** —— 少了 `adjust`（请假后端）
   //    ⇒ 那些「改后端」的变异体变化被当成"没改到源码"，门禁全报锚点失效（假失败）。
-  const orig = { js, wxml, wxss, duty, adjust: adjustSrc };
-  const touched = ['js', 'wxml', 'wxss', 'duty', 'adjust'].some((k) => over[k] && over[k] !== orig[k]);
+  const orig = { js, course, wxml, wxss, duty, adjust: adjustSrc };
+  const touched = ['js', 'course', 'wxml', 'wxss', 'duty', 'adjust'].some((k) => over[k] && over[k] !== orig[k]);
   if (!touched) {
     fail('变异「' + c.name + '」**没有真的改到源码**（锚点失效：replace 找不到就原样返回）'
       + ' ⇒ 门禁测的是原文件，这就是「变异没被抓到」的典型假通过。**先修锚点。**');

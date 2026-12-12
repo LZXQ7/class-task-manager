@@ -24,6 +24,16 @@
           hover-stay-time="60"
         >{{item.t}}</text>
       </view>
+      <!-- 2026-12-10 方案一：按成员视角的即时筛选（只派生 viewMemberList，不改顶部汇总） -->
+      <view wx:if="{{viewMode === 'member'}}" class="hs-filter-row hs-search-row">
+        <text class="hs-sec-t">搜索</text>
+        <input class="hs-search" value="{{searchKey}}" placeholder="姓名 / 学号尾号" placeholder-class="hs-ph" confirm-type="search" bindinput="onSearchInput" />
+        <text wx:if="{{searchKey}}" class="hs-clear" catchtap="onSearchClear">清空</text>
+      </view>
+      <view wx:if="{{viewMode === 'member'}}" class="hs-filter-row">
+        <text class="hs-sec-t">只看</text>
+        <text class="hs-quick-p {{onlyAnomaly ? 'on' : ''}}" catchtap="onOnlyAnomalyTap">仅看有异常</text>
+      </view>
       <view class="hs-filter-row">
         <text class="hs-sec-t">分组</text>
         <view class="hs-seg">
@@ -54,10 +64,13 @@
     <block wx:if="{{viewMode === 'session'}}">
     <!-- 区间汇总：与列表同源（后端 stat 一次算好） -->
     <view class="hs-stat card">
-      <view class="hs-stat-i"><text class="hs-stat-n ok">{{stat.normal}}</text><text class="hs-stat-l">出勤</text></view>
-      <view class="hs-stat-i"><text class="hs-stat-n lv">{{stat.leave}}</text><text class="hs-stat-l">请假</text></view>
-      <view class="hs-stat-i"><text class="hs-stat-n lt">{{stat.late}}</text><text class="hs-stat-l">迟到</text></view>
-      <view class="hs-stat-i"><text class="hs-stat-n ab">{{stat.absent}}</text><text class="hs-stat-l">旷课</text></view>
+      <view class="hs-stat-row">
+        <view class="hs-stat-i"><text class="hs-stat-n ok">{{stat.normal}}</text><text class="hs-stat-l">出勤</text></view>
+        <view class="hs-stat-i"><text class="hs-stat-n lv">{{stat.leave}}</text><text class="hs-stat-l">请假</text></view>
+        <view class="hs-stat-i"><text class="hs-stat-n lt">{{stat.late}}</text><text class="hs-stat-l">迟到</text></view>
+        <view class="hs-stat-i"><text class="hs-stat-n ab">{{stat.absent}}</text><text class="hs-stat-l">旷课</text></view>
+      </view>
+      <view class="hs-stat-copy"><text class="hs-copy" catchtap="onCopyPhaseSummary">复制阶段汇总</text></view>
     </view>
 
     <skeleton wx:if="{{loading}}" type="list" rows="{{5}}" />
@@ -99,6 +112,9 @@
             </view>
           </block>
           <view wx:if="{{!detailLoading && !detailList.length}}" class="hs-d-empty">本节课全勤，无请假、迟到、旷课</view>
+          <view wx:if="{{!detailLoading}}" class="hs-detail-copy">
+            <text class="hs-copy" data-key="{{item.key}}" catchtap="onCopySessionAnomaly">复制本场异常</text>
+          </view>
         </view>
       </view>
     </view>
@@ -115,15 +131,18 @@
     <!-- ============ 按成员视角（2026-12-04）：异常降序 + 行内异常课次 ============ -->
     <block wx:if="{{viewMode === 'member'}}">
       <view class="hs-stat card">
-        <view class="hs-stat-i"><text class="hs-stat-n ab">{{memberStat.absent}}</text><text class="hs-stat-l">旷课次</text></view>
-        <view class="hs-stat-i"><text class="hs-stat-n lt">{{memberStat.late}}</text><text class="hs-stat-l">迟到次</text></view>
-        <view class="hs-stat-i"><text class="hs-stat-n lt">{{memberStat.lateMinutes}}</text><text class="hs-stat-l">累计迟到分</text></view>
-        <view class="hs-stat-i"><text class="hs-stat-n lv">{{memberStat.leave}}</text><text class="hs-stat-l">请假条</text></view>
+        <view class="hs-stat-row">
+          <view class="hs-stat-i"><text class="hs-stat-n ab">{{memberStat.absent}}</text><text class="hs-stat-l">旷课次</text></view>
+          <view class="hs-stat-i"><text class="hs-stat-n lt">{{memberStat.late}}</text><text class="hs-stat-l">迟到次</text></view>
+          <view class="hs-stat-i"><text class="hs-stat-n lt">{{memberStat.lateMinutes}}</text><text class="hs-stat-l">累计迟到分</text></view>
+          <view class="hs-stat-i"><text class="hs-stat-n lv">{{memberStat.leave}}</text><text class="hs-stat-l">请假条</text></view>
+        </view>
+        <view class="hs-stat-copy"><text class="hs-copy" catchtap="onCopyPhaseSummary">复制阶段汇总</text></view>
       </view>
       <skeleton wx:if="{{loading}}" type="list" rows="{{5}}" />
-      <view wx:if="{{!loading && memberList.length}}" class="hs-list">
+      <view wx:if="{{!loading && viewMemberList.length}}" class="hs-list">
         <view
-          wx:for="{{memberList}}"
+          wx:for="{{viewMemberList}}"
           wx:key="memberId"
           data-id="{{item.memberId}}"
           class="hs-row card"
@@ -160,10 +179,10 @@
         </view>
       </view>
       <empty-state
-        wx:if="{{!loading && !memberList.length}}"
+        wx:if="{{!loading && !viewMemberList.length}}"
         icon="empty-box"
-        title="暂无成员记录"
-        desc="换日期区间或分组试试"
+        title="暂无匹配成员"
+        desc="{{searchKey || onlyAnomaly ? '清空搜索或关掉「仅看有异常」试试' : '换日期区间或分组试试'}}"
         padding="{{40}}"
       />
     </block>

@@ -2,13 +2,18 @@
      「在弹层里滑到底 → 后面的页面跟着一起滑」就是这么来的。
      page-meta 的 page-style 是官方/社区验证的锁页面滚动方案（Vant Weapp 的 popup 同款）。
      ⚠️ 新增 / 改名的弹层 show 标志必须同步进下面表达式，否则 scripts/check-scroll-lock.js 会报错。 -->
-<page-meta page-style="{{(detailShow || formShow || weekPickerShow || shiftShow || calShow || cellActionShow) ? 'overflow:hidden' : ''}}"></page-meta>
+<page-meta page-style="{{(detailShow || formShow || weekPickerShow || shiftShow || calShow || cellActionShow || courseShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
 <view class="page tt {{tClass}} {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}}">
 
   <nav-bar title="课表">
     <view slot="right" class="tt-nav-right">
-      <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{isSuper && hasTimetable && !isCounselor}}" class="tt-nav-btn" bindtap="onCalOpen">校历</text>
+      <!-- 2026-12-11 方案3：校历从超管配置页升级为全员可查可跳的学期导航。
+           有课表即可见（普通成员/班委/辅导员选中已有课表班级时同样可见）；无课表空态仍不显示。
+           ⚠️ 写操作入口在下方弹层内按 isSuper 隐藏，入口放开不等于放开写权限。 -->
+      <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{hasTimetable}}" class="tt-nav-btn" bindtap="onCalOpen">校历</text>
+      <!-- 2026-12-12 方案2：全学期课程总览，与校历并排；同样只在有课表时出现 -->
+      <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{hasTimetable}}" class="tt-nav-btn" bindtap="onCourseOpen">课程</text>
     </view>
   </nav-bar>
 
@@ -284,6 +289,9 @@
         <text class="k">周次</text><text class="v">{{detail.weekText}}</text>
       </view>
       <view class="tt-detail-row">
+        <text class="k">学期进度</text><text class="v">{{detail.progressText || '—'}}</text>
+      </view>
+      <view class="tt-detail-row">
         <text class="k">分组</text><text class="v">{{detail.groupScope ? detail.groupScope + ' 组（分组课）' : '全体课'}}</text>
       </view>
       <view class="tt-detail-row">
@@ -300,6 +308,30 @@
       <view wx:if="{{isAdmin}}" class="tt-detail-actions">
         <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="tt-dbtn danger" bindtap="onDeleteCourse">删除课次</view>
         <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="tt-dbtn primary" bindtap="onEditCourse">编辑</view>
+      </view>
+    </view>
+  </bottom-sheet>
+
+  <!-- 全学期课程总览（2026-12-12 方案2）：纯本地抽屉，筛选只在内存里做，点周次复用切周链 -->
+  <bottom-sheet show="{{courseShow}}" title="课程总览" height="{{1120}}" bind:close="onCourseClose">
+    <view class="co-wrap">
+      <view class="co-search">
+        <input class="f-input" value="{{courseQuery}}" placeholder="搜课名 / 教师 / 教室" placeholder-class="f-ph" bindinput="onCourseInput" confirm-type="search" />
+        <text wx:if="{{courseQuery}}" class="co-clear" catchtap="onCourseClear">清空</text>
+      </view>
+      <view wx:if="{{!courseRows.length}}" class="co-empty">{{courseAll.length ? '没有匹配的课程' : '本学期暂无课程'}}</view>
+      <view wx:for="{{courseRows}}" wx:key="key" class="co-item">
+        <view class="co-head">
+          <text class="co-name">{{item.name}}</text>
+          <text wx:if="{{item.personal}}" class="co-tag">选修</text>
+        </view>
+        <view class="co-meta">{{item.teacher || '未填写教师'}} · {{item.room || '未填写教室'}}{{item.groupScope ? ' · ' + item.groupScope + '组' : ''}}</view>
+        <view class="co-progress">{{item.progressText}}<text wx:if="{{item.currentOn}}" class="co-now"> · 本周有课</text></view>
+        <view class="co-weeks">
+          <text wx:for="{{item.weeks}}" wx:for-item="w" wx:key="*this"
+            class="wk-chip chip-motion co-week {{w === current ? 'cur' : ''}}"
+            data-week="{{w}}" catchtap="onCourseWeekTap">第{{w}}周</text>
+        </view>
       </view>
     </view>
   </bottom-sheet>
@@ -381,6 +413,12 @@
             bindtap="onToggleWeek"
           >{{item.n}}</view>
         </view>
+      </view>
+
+      <!-- 2026-12-10：就地冲突软提示，不新增弹层、不阻断保存（文案已在 JS 算好） -->
+      <view wx:if="{{formHint && formHint.text}}" class="cf-hint {{formHint.level}}">
+        <text class="cf-hint-t">{{formHint.label}}</text>
+        <text class="cf-hint-x">{{formHint.text}}</text>
       </view>
 
       <view wx:if="{{formMode !== 'elective'}}" class="f-row">
@@ -481,6 +519,12 @@
               bindtap="onShiftToPeriod"
             >第{{item}}节</view>
           </view>
+        </view>
+
+        <!-- 2026-12-10：调课就地软提示（单周 / 多周 / 跨周 MOVE 同源，绝不阻断保存） -->
+        <view wx:if="{{shiftKind === 'MOVE' && shiftHint && shiftHint.text}}" class="cf-hint {{shiftHint.level}}">
+          <text class="cf-hint-t">{{shiftHint.label}}</text>
+          <text class="cf-hint-x">{{shiftHint.text}}</text>
         </view>
 
         <view wx:if="{{shiftTab === 'multi'}}" class="f-block">
@@ -654,22 +698,27 @@
     </view>
   </bottom-sheet>
 
-  <!-- 校历：节假日 / 调休 / 调课（超级管理员） -->
+  <!-- 校历：节假日 / 调休 / 调课。2026-12-11 方案3 升级为全员只读学期导航：
+       有课表的人点条目一键跳周；删除/新增表单仅超管可见（wx:if="{{isSuper}}"），
+       JS 侧 onHolidaySave/Del、onShiftSave/Del 同步守卫，入口放开 ≠ 放开写权限。 -->
   <bottom-sheet show="{{calShow}}" title="节假日与调休" height="{{1180}}" bind:close="onCalClose">
     <view class="ds-form">
 
       <view class="cal-sec">
         <view class="cal-sec-t">节假日（放假不上课）</view>
         <view class="cal-list">
-          <view wx:for="{{calHolidays}}" wx:key="date" class="cal-item">
+          <view hover-class="{{item.jumpable ? 'press-shrink' : ''}}" hover-start-time="0" hover-stay-time="60" data-pressable
+            wx:for="{{calHolidays}}" wx:key="date" class="cal-item" bindtap="onCalJump" data-week="{{item.jumpWeek}}">
             <text class="cal-date">{{item.date}}</text>
             <text class="cal-name">{{item.name}}</text>
             <text class="cal-kind {{item.kind === 'MAKEUP' ? 'mk' : ''}}">{{item.kind === 'MAKEUP' ? '调休上班' : '放假'}}</text>
-            <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-del" data-date="{{item.date}}" catchtap="onHolidayDel">删除</text>
+            <text wx:if="{{item.weekLabel}}" class="cal-week">{{item.weekLabel}}</text>
+            <!-- 超管删除用 catchtap 阻断冒泡，避免误触跳周 -->
+            <text wx:if="{{isSuper}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-del" data-cal="1" data-date="{{item.date}}" catchtap="onHolidayDel">删除</text>
           </view>
           <view wx:if="{{!calHolidays.length && !calLoading}}" class="cal-empty">暂无节假日</view>
         </view>
-        <view class="cal-form">
+        <view wx:if="{{isSuper}}" class="cal-form">
           <view class="cal-two">
             <picker mode="date" value="{{holidayForm.date}}" bindchange="onHolidayPick">
               <view class="cal-picker {{holidayForm.date ? '' : 'ph'}}">{{holidayForm.date || '选择日期'}}</view>
@@ -680,21 +729,23 @@
             <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="f-chip chip-motion {{holidayForm.kind === 'OFF' ? 'on' : ''}}" data-value="OFF" bindtap="onHolidayKind">放假</view>
             <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="f-chip chip-motion {{holidayForm.kind === 'MAKEUP' ? 'on' : ''}}" data-value="MAKEUP" bindtap="onHolidayKind">调休上班</view>
           </view>
-          <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-save" bindtap="onHolidaySave">添加 / 保存</view>
+          <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-save" data-cal="1" bindtap="onHolidaySave">添加 / 保存</view>
         </view>
       </view>
 
       <view class="cal-sec">
         <view class="cal-sec-t">按天整体调课（把某天的课挪到另一天）</view>
         <view class="cal-list">
-          <view wx:for="{{calShifts}}" wx:key="id" class="cal-item">
+          <view hover-class="{{item.jumpable ? 'press-shrink' : ''}}" hover-start-time="0" hover-stay-time="60" data-pressable
+            wx:for="{{calShifts}}" wx:key="id" class="cal-item" bindtap="onCalJump" data-week="{{item.jumpWeek}}">
             <text class="cal-date">{{item.from}} → {{item.to}}</text>
             <text class="cal-name">{{item.note}}</text>
-            <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-del" data-id="{{item.id}}" catchtap="onShiftDel">取消</text>
+            <text wx:if="{{item.weekLabel}}" class="cal-week">{{item.weekLabel}}</text>
+            <text wx:if="{{isSuper}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-del" data-cal="1" data-id="{{item.id}}" catchtap="onShiftDel">取消</text>
           </view>
           <view wx:if="{{!calShifts.length && !calLoading}}" class="cal-empty">暂无调课</view>
         </view>
-        <view class="cal-form">
+        <view wx:if="{{isSuper}}" class="cal-form">
           <view class="cal-two">
             <picker mode="date" value="{{shiftForm.from}}" bindchange="onShiftFrom">
               <view class="cal-picker {{shiftForm.from ? '' : 'ph'}}">{{shiftForm.from || '调出日期'}}</view>
@@ -705,7 +756,7 @@
             </picker>
           </view>
           <input class="cal-input" value="{{shiftForm.note}}" placeholder="备注（选填）" placeholder-class="f-ph" bindinput="onShiftNote" />
-          <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-save" bindtap="onShiftSave">添加调课</view>
+          <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cal-save" data-cal="1" bindtap="onShiftSave">添加调课</view>
         </view>
         <view class="cal-hint">调课只改变「上课与值日的日期」；调休日的值日请手动调整。</view>
       </view>

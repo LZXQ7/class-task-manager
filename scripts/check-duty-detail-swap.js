@@ -76,13 +76,18 @@ function judge(S) {
     passed: /swap-candidates="\{\{swapCandidates\}\}"/.test(dw),
     paintPush: /swapCandidates\.push\(/.test(paintBody),
     paintFields: /dutyId:\s*x\.id/.test(paintBody) && /sessionScope:\s*x\.groupScope/.test(paintBody)
-      && /groupTag:\s*x\.groupTag/.test(paintBody) && /where:/.test(paintBody)
-      && /seenMember\[x\.memberId\]/.test(paintBody),
+      && /groupTag:\s*x\.groupTag/.test(paintBody) && /where:/.test(paintBody),
+    /* 2026-12-09：候选只收口可对调态 + 补传 sessionId + 不在页面层按人截断 */
+    paintSwappable: /\['PENDING',\s*'ONGOING',\s*'EXPIRED'\]/.test(paintBody)
+      && /SWAPPABLE\.indexOf\(x\.status\)\s*<\s*0/.test(paintBody),
+    paintSessionId: /sessionId:\s*x\.sessionId/.test(paintBody),
+    paintNoEarlyDedupe: !/seenMember/.test(paintBody),
     paintSet: /setData\(\{[\s\S]*?\bpastDays,\s*swapCandidates\s*\}/.test(paintBody),
     /* ④ 组件过滤 + 调用 */
     prop: /swapCandidates:\s*\{\s*type:\s*Array,\s*value:\s*\[\]\s*\}/.test(js)
       && !/swapCandidates:[\s\S]{0,80}=>\[\]/.test(js),
     filterSelf: /x\.dutyId === d\.id/.test(dualBlock) && /x\.id === d\.memberId/.test(dualBlock),
+    filterSameSession: /x\.sessionId && d\.sessionId && x\.sessionId === d\.sessionId/.test(dualBlock),
     filterGroup: /x\.groupTag && d\.groupScope/.test(dualBlock) && /d\.groupTag && x\.sessionScope/.test(dualBlock),
     filterDedupe: /seen\[x\.id\]/.test(dualBlock),
     openLocal: /_dualCandidates\(\)/.test(dualOpen) && !/api\./.test(dualOpen),
@@ -115,11 +120,14 @@ check(R.noNative, '未引入无法跟随深色的原生弹窗');
 console.log('\n── ③ 值日页下发整周候选');
 check(R.passed, 'duty 页把 swapCandidates 传给 duty-sheet');
 check(R.paintPush && R.paintSet, '_paint 构造 swapCandidates 并随整周名单一起 setData');
-check(R.paintFields, '候选带 dutyId / groupTag / sessionScope / where 且按人去重');
+check(R.paintFields, '候选带 dutyId / groupTag / sessionScope / where');
+check(R.paintSwappable && R.paintSessionId && R.paintNoEarlyDedupe,
+  '候选取可对调态 PENDING/ONGOING/EXPIRED + 传 sessionId + 不在页面层过早按人截断');
 
 console.log('\n── ④ 组件过滤 + 真调对调接口');
 check(R.prop, 'properties.swapCandidates 默认值是 []（不是 () => [] 工厂函数）');
-check(R.filterSelf && R.filterGroup && R.filterDedupe, '过滤本人/当前值日/分组不符/重复成员');
+check(R.filterSelf && R.filterSameSession && R.filterGroup && R.filterDedupe,
+  '过滤本人/当前值日/同场次他人/分组不符，并在组件侧按人去重');
 check(R.openLocal, '点入口用本地整周名单，不再发请求');
 check(R.swapCall && R.apiMap, 'DUAL 走 api.scheduleSwap → schedule.dutySwap（不是申请换班）');
 check(R.closeAfter, '对调成功后 changed 重拉 + close 关掉失效详情');
@@ -141,12 +149,25 @@ const MUT = [
     apply: s => s.replace('    swap-candidates="{{swapCandidates}}"\n', '') },
   { name: '_paint 构造候选时丢掉 dutyId', file: 'dutyJs', probe: 'paintFields',
     apply: s => s.replace('dutyId: x.id,', 'dutyId: 0,') },
+  { name: '_paint 去掉可对调态过滤（不可换的也下发）', file: 'dutyJs', probe: 'paintSwappable',
+    apply: s => s.replace('      if (!x.memberId || SWAPPABLE.indexOf(x.status) < 0) return;\n', '      if (!x.memberId) return;\n') },
+  { name: '_paint 不再传 sessionId（同场次过滤失效）', file: 'dutyJs', probe: 'paintSessionId',
+    apply: s => s.replace('        dutyId: x.id,\n        sessionId: x.sessionId,\n', '        dutyId: x.id,\n') },
+  { name: '_paint 退回页面层过早按人截断', file: 'dutyJs', probe: 'paintNoEarlyDedupe',
+    apply: s => s.replace("    const SWAPPABLE = ['PENDING', 'ONGOING', 'EXPIRED'];\n",
+      "    const seenMember = {};\n    const SWAPPABLE = ['PENDING', 'ONGOING', 'EXPIRED'];\n")
+      .replace('      if (!x.memberId || SWAPPABLE.indexOf(x.status) < 0) return;\n',
+        '      if (!x.memberId || SWAPPABLE.indexOf(x.status) < 0) return;\n      if (seenMember[x.memberId]) return;\n      seenMember[x.memberId] = true;\n') },
   { name: '_paint 不再 setData 候选', file: 'dutyJs', probe: 'paintSet',
     apply: s => s.replace('      pastDays,\n      swapCandidates\n', '      pastDays\n') },
   { name: '组件默认值改成 () => [] 工厂函数', file: 'sheetJs', probe: 'prop',
     apply: s => s.replace('swapCandidates: { type: Array, value: [] }', 'swapCandidates: { type: Array, value: () => [] }') },
   { name: '候选过滤去掉「排除当前这条值日」', file: 'sheetJs', probe: 'filterSelf',
     apply: s => s.replace('x.dutyId === d.id || ', '') },
+  { name: '候选过滤丢掉同场次排除', file: 'sheetJs', probe: 'filterSameSession',
+    apply: s => s.replace('        if (x.sessionId && d.sessionId && x.sessionId === d.sessionId) return false;\n', '') },
+  { name: '候选过滤丢掉按人去重', file: 'sheetJs', probe: 'filterDedupe',
+    apply: s => s.replace('        if (seen[x.id]) return false;\n        seen[x.id] = true;\n', '') },
   { name: '候选过滤丢掉分组双向校验', file: 'sheetJs', probe: 'filterGroup',
     apply: s => s.replace("if (d.groupTag && x.sessionScope && d.groupTag !== x.sessionScope) return false;", '') },
   { name: '对调错调成申请换班接口', file: 'sheetJs', probe: 'swapCall',

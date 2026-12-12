@@ -86,7 +86,8 @@ function evalAll(s) {
     && Array.isArray(one.chars) && one.wide === false);
   const seqEmpty = !!(zero && zero.seqText === '' && dirty && dirty.seqText === '');
   const seqSurrogate = !!(surrogate && surrogate.chars && surrogate.chars.length === 2 && surrogate.seqText === '99');
-  const noRender = (w.match(/<text class="sp-no">\{\{p\.seqText\}\}<\/text>/g) || []).length === 2;
+  /* 2026-12-11 方案2：演讲主列表 + 历史弹层各一份同构卡（上午/下午共 4 处） */
+  const noRender = (w.match(/<text class="sp-no">\{\{p\.seqText\}\}<\/text>/g) || []).length === 4;
   const cssNo = (s.wxss.match(/\.sp-no\s*\{[^}]*\}/) || [''])[0];
   const cssPerson = (s.wxss.match(/\.sp-person\s*\{[^}]*\}/) || [''])[0];
   /* 1.0.8.67：学号绝对定位钉在胶囊最右，胶囊用 position:relative 当基准 + 定宽留白 */
@@ -94,9 +95,9 @@ function evalAll(s) {
     && /text-align:\s*right/.test(cssNo)
     && /position:\s*relative/.test(cssPerson) && /padding:\s*8rpx 58rpx 8rpx 16rpx/.test(cssPerson);
 
-  /* ② 人名按下效果：两处时段各一个 sp-person，属性齐全 */
+  /* ② 人名按下效果：主列表 + 历史弹层各两处 sp-person（共 4），属性齐全 */
   const personTags = w.match(/<view[^>]*class="sp-person"[^>]*>/g) || [];
-  const personPress = personTags.length === 2 && personTags.every((t) =>
+  const personPress = personTags.length === 4 && personTags.every((t) =>
     /\bdata-pressable\b/.test(t)
     && /hover-class="press-dim"/.test(t)
     && /hover-start-time="0"/.test(t)
@@ -144,11 +145,11 @@ check(S.fnOk, 'speechNameCells() 在无外部 util 的沙盒里可执行（口�
 check(S.seqOk, '000000000301 → 「1」；000000000312 → 「12」，逐字 cells / wide 不受影响');
 check(S.seqEmpty, '空号 / 脏号 → 不出学号（不显示 0 或乱码）');
 check(S.seqSurrogate, '生僻字姓名仍按 Array.from 拆 1 字/字，学号照常出「99」');
-check(S.noRender, '上午 / 下午两处姓名胶囊都渲染 {{p.seqText}}（2 处）');
+check(S.noRender, '上午 / 下午姓名胶囊都渲染 {{p.seqText}}（主列表 2 + 历史弹层 2 = 4 处）');
 check(S.noFixed, '.sp-no 绝对定位钉胶囊最右 + .sp-person 定宽留白（1/2 位号右边缘成一条竖线）');
 
 console.log('\n── ② 人名按下效果与页面按钮统一');
-check(S.personCount === 2, '两处时段各一个可点人名胶囊（找到 ' + S.personCount + ' 个）');
+check(S.personCount === 4, '主列表 + 历史弹层各两处可点人名胶囊（找到 ' + S.personCount + ' 个）');
 check(S.personPress, '人名胶囊带 data-pressable + press-dim + hover 0/60（同 dt-admin-btn）');
 
 console.log('\n── ③ 换人弹层 UI 统一');

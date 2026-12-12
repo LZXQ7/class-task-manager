@@ -115,7 +115,7 @@ const MUT = [
     from: 'wx:if="{{canSpeech}}" class="mn-row" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onMoreSpeech"',
     to: 'class="mn-row" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onMoreSpeech"' },
   { name: '点人名退回直接换人（跳过动作菜单）', probe: 'dutyTapOpensAction', file: 'dutyJ',
-    from: 'this.setData({ spActionShow: true, spActionTarget: { id: d.id, name: d.name } });',
+    from: 'this.setData({ endedSheetShow: false, spActionShow: true, spActionTarget: { id: d.id, name: d.name } });',
     to: 'this.setData({ spSwapShow: true, spSwapTarget: { id: d.id, name: d.name } });' },
   { name: '取消演讲改成原生 showActionSheet', probe: 'dutyNoNativeSheet', file: 'dutyJ',
     from: 'onSpActionRemove() {', to: 'onSpActionRemove() { wx.showActionSheet({itemList:[]});' },

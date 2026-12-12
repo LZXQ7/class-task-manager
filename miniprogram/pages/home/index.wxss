@@ -779,3 +779,24 @@
   font-size: 24rpx;
   line-height: 34rpx;
 }
+
+/* 2026-12-12 方案3：首页临近倒数日单行提醒（低打扰，颜色全走主题令牌） */
+.cd-remind {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin-top: 16rpx;
+  padding: 14rpx 20rpx;
+  border-radius: 20rpx;
+  background: var(--brand-light);
+}
+.cd-remind-dot {
+  width: 12rpx;
+  height: 12rpx;
+  margin-right: 12rpx;
+  border-radius: 50%;
+  background: var(--brand);
+  flex-shrink: 0;
+}
+.cd-remind-text { flex: 1; font-size: 24rpx; line-height: 36rpx; color: var(--text-1); }
+.cd-remind-go { margin-left: 12rpx; font-size: 24rpx; color: var(--brand); flex-shrink: 0; }

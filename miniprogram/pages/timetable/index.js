@@ -27,6 +27,10 @@ const motion = require('../../utils/motion');
 const swipe = require('../../utils/swipe');
 /** 列表过渡（A 组 ⇄ B 组）：机制/时长/可打断全在该模块，与 roster / duty 共用一份 */
 const listTransition = require('../../utils/list-transition');
+/** 2026-12-10：调课 / 建课冲突软提示单一真源（纯函数、就地提示、绝不阻断保存） */
+const shiftConflict = require('../../utils/shift-conflict');
+/** 2026-12-12 方案2：全学期课程总览单一真源（纯函数，切班/切组后按新真源重算） */
+const courseOverview = require('../../utils/course-overview');
 
 const WEEK_RULES = [
   { key: 'ALL', text: '全周' },
@@ -49,6 +53,37 @@ function weekQuickRange(kind, totalWeeks) {
     out.push(w);
   }
   return out;
+}
+
+/**
+ * 校历条目周次派生（2026-12-11 方案3，纯函数）。
+ * 复用 tt.weekOfDate（与后端 week.getWeek 同口径的单一真源），按当前班 totalWeeks 判定范围。
+ * 超出学期范围 → jumpWeek=0 / jumpable=false，点击不误跳；weekLabel 显「第 N 周」。
+ */
+function calWeekInfo(date, totalWeeks) {
+  const wk = tt.weekOfDate(date);
+  const total = Math.max(0, Math.floor(Number(totalWeeks) || 0));
+  const jumpable = wk >= 1 && wk <= total;
+  return { week: wk, jumpWeek: jumpable ? wk : 0, jumpable, weekLabel: jumpable ? ('第' + wk + '周') : '' };
+}
+
+/** 给节假日 / 按天调课列表补可渲染周次字段（wxml 不做计算）；调课显调出→调入周，跳周优先调出周。 */
+function decorateCalList(list, fromKey, toKey, totalWeeks) {
+  return (Array.isArray(list) ? list : []).map((it) => {
+    const from = calWeekInfo(it && it[fromKey], totalWeeks);
+    if (!toKey) {
+      return Object.assign({}, it, {
+        weekLabel: from.weekLabel, jumpWeek: from.jumpWeek, jumpable: from.jumpable
+      });
+    }
+    const to = calWeekInfo(it && it[toKey], totalWeeks);
+    const jumpWeek = from.jumpWeek || to.jumpWeek;
+    return Object.assign({}, it, {
+      weekLabel: (from.weekLabel && to.weekLabel) ? (from.weekLabel + '→' + to.weekLabel) : (from.weekLabel || to.weekLabel || ''),
+      jumpWeek,
+      jumpable: !!jumpWeek
+    });
+  });
 }
 
 /** 两处周次网格共用的快捷胶囊（标签只在这里定义一次） */
@@ -163,12 +198,21 @@ Page({
     form: null,
     /** 表单模式：'class' = 全班课次（管理员）；'elective' = 个人选修课（人人，最多 2 门，仅自己可见） */
     formMode: 'class',
+    /** 2026-12-10：就地软提示（页内态，不落 Storage、不阻断保存、不新增弹层） */
+    formHint: null,
+    shiftHint: null,
 
     weekPickerShow: false,
     weekList: [],
     weekBtns: [],
     /** 2026-12-05：课程表单与临时调课多周次共用的周次快捷胶囊 */
     weekQuickKinds: WEEK_QUICK_KINDS,
+
+    /** 2026-12-12 方案2：全学期课程总览抽屉（纯展示，筛选只在内存里做，不写回真源） */
+    courseShow: false,
+    courseQuery: '',
+    courseAll: [],
+    courseRows: [],
 
     /* 校历（节假日 / 调休 / 调课） */
     calShow: false,
@@ -301,7 +345,9 @@ Page({
         canSpeech: !!(p.canSpeech || isSuper),
         isCounselor: firstCounselor,
         canSwitchClass: !!(firstCounselor || isSuper),
-        showClassSwitch: !!(firstCounselor || (isSuper && switched))
+        showClassSwitch: !!(firstCounselor || (isSuper && switched)),
+        // 2026-12-12：每次套用身份清空总览筛选，模拟态切号不残留上一账号的搜索词
+        courseQuery: ''
       };
       if (!this._groupPicked) patch.viewGroup = ownGroup;
       this.setData(patch);
@@ -440,7 +486,8 @@ Page({
     this._bootedClassId = Number(this.data.viewClassId);
     this._bootedIsCounselor = this.data.isCounselor;
     this._bootedIsSuper = this.data.isSuper;
-    this.setData({ loading: true, failed: false, failMsg: '' });
+    // 2026-12-12：切班/切号重进时清空总览筛选，下一轮 load() 按新班真源重算
+    this.setData({ loading: true, failed: false, failMsg: '', courseQuery: '' });
     this._recomputeFab();
     this._syncFromCloud({ classId: this.data.viewClassId });
     this._loadPersonal();
@@ -551,11 +598,33 @@ Page({
         this.setData({ hasTimetable: list.length > 0 });
         this._recomputeFab();
         this.load();                              // 用当前真源（云端或本地兜底）重渲染
+        this._syncCalendarFromCloud();            // 校历随课表一起对账（静默，不影响本次渲染）
       })
       .catch(() => {
         // 失败不阻断渲染：先按本地真源出一份（默认班有种子，其余班为空网格），网络回来再刷
         if (token === this._syncToken) this.load();
       });
+  },
+
+  /** 校历云端对账（2026-12-12 静默失效修复）：本地 Storage 只是断网兜底副本。
+   *  不发这个请求，普通成员 / 班委 / 换机超管永远看到静态节假日种子与空「暂无调课」。
+   *  只从 onCalOpen 与 _syncFromCloud 调用，绝不进 load()（保持 load 纯本地）。 */
+  _syncCalendarFromCloud() {
+    const token = (this._calSyncToken = (this._calSyncToken || 0) + 1);
+    const before = JSON.stringify([tt.holidays(), tt.shifts()]);
+    return api.calendarList({}, { toast: false })
+      .then((res) => {
+        // 代次守卫：并发打开 / 切班时丢弃过期回包；本地刚有写入也丢弃，避免覆盖用户刚加的条目（M5）
+        if (token !== this._calSyncToken) return;
+        if (before !== JSON.stringify([tt.holidays(), tt.shifts()])) return;
+        // 调课允许空数组覆盖（删光调课也要同步）；节假日非空才覆盖（远端未建表时别清空法定节假日种子）
+        if (res && Array.isArray(res.shifts)) tt.saveShifts(res.shifts);
+        if (res && Array.isArray(res.holidays) && res.holidays.length) tt.saveHolidays(res.holidays);
+        // 弹层还开着才刷新弹层；网格角标始终按最新真源重算（两者都同步读刚落盘的本地副本）
+        if (this.data.calShow) this._reloadCal();
+        this.load();
+      })
+      .catch(() => { /* 网络失败静默保留本地，不报错、不阻断渲染 */ });
   },
 
   _buildWeekList() {
@@ -584,6 +653,45 @@ Page({
     this._syncShiftToWeeks();
     this._recomputeFab();
     this.setData({ loading: false });
+    // 2026-12-12：总览随每次真源重建（切班/云端同步/切周）一起重算，进度跟随当前周
+    this._rebuildCourseOverview();
+  },
+
+  /* ---------------- 全学期课程总览（2026-12-12 方案2，纯前端抽屉） ---------------- */
+  /** 从当前班真源重算总览；搜索词只作用于展示数组，绝不写回 sessions / personal / shifts */
+  _rebuildCourseOverview() {
+    let rows = [];
+    try {
+      rows = courseOverview.aggregateOverview(
+        tt.sessions(), this._personal || [], tt.sessShifts(),
+        this.data.totalWeeks, this.data.week
+      );
+    } catch (e) {
+      console.error('[timetable] course overview failed', e);
+      rows = [];
+    }
+    this.setData({ courseAll: rows, courseRows: courseOverview.filterOverview(rows, this.data.courseQuery) });
+  },
+  onCourseOpen() {
+    if (!this.data.hasTimetable) return;
+    // 每次打开都按当下真源重算，并清空上次筛选（切号/切班/模拟态不串课）
+    this.setData({ courseQuery: '', courseShow: true });
+    this._rebuildCourseOverview();
+  },
+  onCourseClose() { this.setData({ courseShow: false }); },
+  onCourseInput(e) {
+    const q = String((e && e.detail && e.detail.value) || '');
+    this.setData({ courseQuery: q, courseRows: courseOverview.filterOverview(this.data.courseAll, q) });
+  },
+  onCourseClear() {
+    this.setData({ courseQuery: '', courseRows: this.data.courseAll });
+  },
+  /** 点总览里的周次：先关抽屉（fixed 层挡着看不到切周动画），再复用既有切周链 */
+  onCourseWeekTap(e) {
+    const wk = Number(e.currentTarget.dataset.week);
+    this.setData({ courseShow: false });
+    if (!(wk >= 1 && wk <= Number(this.data.totalWeeks))) return;
+    this.onWeekChange({ detail: { week: wk } });
   },
 
 
@@ -748,9 +856,11 @@ Page({
       this.setData({ fabMenuOpen: false });
     if (key === this.data.viewGroup) return;
       this._groupPicked = true;
-      this.setData({ viewGroup: key });
+      // 2026-12-12：切组后清空总览筛选并按新分组重算，杜绝 A/B 串课残留
+      this.setData({ viewGroup: key, courseQuery: '' });
       // 换组带过渡（需求⑤）：_build 收到 animate=true 时走 FLIP
       this._build(this._mergePersonal(tt.sessionsOfWeek(this.data.week)), true);
+      this._rebuildCourseOverview();
     },
 
   /** 进临时调课（仅超管有这一行）；收起菜单再开弹层，避免两层浮层叠在一起 */
@@ -832,6 +942,7 @@ Page({
     const classCourses = tt.sessionsOfWeek(this.data.week);
     this._courses = classCourses;
     this._build(this._mergePersonal(classCourses));
+    this._rebuildCourseOverview();   // 个人选修课增删后总览同步（单一真源重算）
   },
 
   /** 拉取「我」的个人选修课（仅本人可见），写进 this._personal 并刷新网格 */
@@ -851,6 +962,42 @@ Page({
     const set = new Set(weeks);
     const btns = (this.data.weekList || []).map(n => ({ n, on: set.has(n) }));
     this.setData({ weekBtns: btns });
+  },
+
+  /** 个人选修课归属组（A/B）唯一真源：编辑优先该课 groupTag，新增取本人 profile.groupTag；
+   *  仅 'A'/'B' 有效，否则 null。与 _personalToCell 的 groupScope 口径同源（M1/M5），
+   *  表单初值与实时冲突提示都走这里，杜绝写死 A 组导致的错峰误判。 */
+  _electiveGroupOf(p) {
+    const profile = (getApp() && getApp().globalData && getApp().globalData.profile) || {};
+    const tag = p ? p.groupTag : profile.groupTag;
+    return (tag === 'A' || tag === 'B') ? tag : null;
+  },
+
+  /** 2026-12-10：课程 / 选修表单就地实时提示。 coursesByWeek 全部来自 tt.sessionsOfWeek，
+   *  个人选修沿用 _personalToCell 映射；排除自身（编辑态）防止自报冲突。零网络、零缓存。 */
+  _syncFormHint() {
+    if (!this.data.formShow || !this.data.form) { this.setData({ formHint: null }); return; }
+    const f = this.data.form;
+    // 不勾周次 = 每周都上：只按当前周提示，避免 16 周全量铺满提示条
+    const weeks = (f.weeks && f.weeks.length) ? f.weeks.slice() : [this.data.week];
+    const coursesByWeek = {};
+    weeks.forEach((wk) => { coursesByWeek[wk] = tt.sessionsOfWeek(wk); });
+    const scope = this.data.formMode === 'elective'
+      ? this._electiveGroupOf((this._personal || []).find(x => Number(x.id) === Number(f.electiveId)) || null)
+      : (f.courseType === 'GROUP' ? f.groupScope : null);
+    this.setData({
+      formHint: shiftConflict.shiftConflictHint({
+        weeks,
+        dayOfWeek: Number(f.dayOfWeek),
+        period: Number(f.period),
+        groupScope: scope,
+        excludeSid: Number(f.sessionId) || 0,
+        excludePid: this.data.formMode === 'elective' ? (Number(f.electiveId) || 0) : 0,
+        coursesByWeek,
+        electives: (this._personal || []).map((p) => this._personalToCell(p)),
+        matchesWeeks: tt.matchesWeeks
+      })
+    });
   },
 
   /**
@@ -1081,17 +1228,34 @@ Page({
    * 再尽力同步到数据库 —— 值日生成读的是库里那份，同步失败要提示。
    */
   onCalOpen() {
+    if (!this.data.hasTimetable) return;
+    const total = this.data.totalWeeks;
     this.setData({
       calShow: true,
       calLoading: false,
-      calHolidays: tt.holidays(),
-      calShifts: tt.shifts()
+      calHolidays: decorateCalList(tt.holidays(), 'date', '', total),
+      calShifts: decorateCalList(tt.shifts(), 'from', 'to', total)
     });
+    this._syncCalendarFromCloud();   // 先本地即时渲染零白屏，再静默拉云端覆盖
   },
   onCalClose() { this.setData({ calShow: false }); },
   _reloadCal() {
-    this.setData({ calHolidays: tt.holidays(), calShifts: tt.shifts() });
+    const total = this.data.totalWeeks;
+    this.setData({
+      calHolidays: decorateCalList(tt.holidays(), 'date', '', total),
+      calShifts: decorateCalList(tt.shifts(), 'from', 'to', total)
+    });
     return Promise.resolve();
+  },
+  /**
+   * 校历条目一键跳周（2026-12-11 方案3）：先关弹层（fixed 层挡着看不到课表在动），
+   * 再走既有 onWeekChange 切周链（含边界回弹）；jumpWeek=0 的超范围条目直接忽略，不误跳。
+   */
+  onCalJump(e) {
+    const wk = Number(e.currentTarget.dataset.week);
+    this.setData({ calShow: false });
+    if (!(wk >= 1 && wk <= Number(this.data.totalWeeks))) return;
+    this.onWeekChange({ detail: { week: wk } });
   },
   /** 本地改动已生效，同步数据库失败时明确告知（值日生成读的是库里那份校历） */
   _syncWarn() {
@@ -1103,6 +1267,7 @@ Page({
   onHolidayName(e) { this.setData({ 'holidayForm.name': e.detail.value }); },
   onHolidayKind(e) { this.setData({ 'holidayForm.kind': e.currentTarget.dataset.value }); },
   onHolidaySave() {
+    if (!this.data.isSuper) return;
     const f = this.data.holidayForm;
     if (!f.date) { util.toast('请选择日期'); return; }
     const date = String(f.date).slice(0, 10);
@@ -1118,6 +1283,7 @@ Page({
       .catch(this._syncWarn());
   },
   onHolidayDel(e) {
+    if (!this.data.isSuper) return;
     const date = String(e.currentTarget.dataset.date).slice(0, 10);
     util.confirm('删除后该日恢复正常上课', '删除节假日').then(ok => {
       if (!ok) return;
@@ -1132,7 +1298,10 @@ Page({
   onShiftFrom(e) { this.setData({ 'shiftForm.from': e.detail.value }); },
   onShiftTo(e) { this.setData({ 'shiftForm.to': e.detail.value }); },
   onShiftNote(e) { this.setData({ 'shiftForm.note': e.detail.value }); },
-  onShiftSave() {
+  onShiftSave(e) {
+    // 校历弹层里的写入口仅超管可见；JS 侧再守一道。临时调课弹层仍供班委使用（canShift），
+    // 两者靠 data-cal 区分，不能一刀切成 isSuper 否则误伤既有临时调课能力。
+    if (!this.data.isSuper && e && e.currentTarget && e.currentTarget.dataset.cal) return;
     const f = this.data.shiftForm;
     if (!f.from || !f.to) { util.toast('请选择调出 / 调入日期'); return; }
     const item = {
@@ -1169,6 +1338,7 @@ Page({
     doSave(false);
   },
   onShiftDel(e) {
+    if (!this.data.isSuper && e && e.currentTarget && e.currentTarget.dataset.cal) return;
     const id = Number(e.currentTarget.dataset.id);
     util.confirm('取消后该日恢复原课表', '取消调课').then(ok => {
       if (!ok) return;
@@ -1198,13 +1368,16 @@ Page({
     this._loadShiftItems();
     this._loadAiPrompt();
     this.setData({ shiftShow: true });
+    this._syncShiftHint();
   },
 
   onShiftClose() { this.setData({ shiftShow: false }); },
 
   onShiftTab(e) {
     const key = e.detail.key;
-    this.setData({ shiftTab: key });
+    this.setData({ shiftTab: key }, () => {
+      if (key === 'week' || key === 'multi') this._syncShiftHint();
+    });
     if (key === 'list') this._loadShiftItems();
     if (key === 'ai') this._loadAiPrompt();
   },
@@ -1228,12 +1401,21 @@ Page({
     const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'all');
     this.setData({ shiftGroupFilter: key, shiftSessionIndex: 0 });
     this._syncShiftSessions();
+    this._syncShiftHint();
   },
 
-  onShiftPickSession(e) { this.setData({ shiftSessionIndex: Number(e.detail.value) }); },
-  onShiftKind(e) { this.setData({ shiftKind: e.detail.key }); },
-  onShiftToDay(e) { this.setData({ shiftToDay: Number(e.currentTarget.dataset.value) }); },
-  onShiftToPeriod(e) { this.setData({ shiftToPeriod: Number(e.currentTarget.dataset.value) }); },
+  onShiftPickSession(e) {
+    this.setData({ shiftSessionIndex: Number(e.detail.value) }, () => this._syncShiftHint());
+  },
+  onShiftKind(e) {
+    this.setData({ shiftKind: e.detail.key }, () => this._syncShiftHint());
+  },
+  onShiftToDay(e) {
+    this.setData({ shiftToDay: Number(e.currentTarget.dataset.value) }, () => this._syncShiftHint());
+  },
+  onShiftToPeriod(e) {
+    this.setData({ shiftToPeriod: Number(e.currentTarget.dataset.value) }, () => this._syncShiftHint());
+  },
 
   /** 目标周次下拉：0 = 本周（同周改格子），n = 第 n 周 */
   _syncShiftToWeeks() {
@@ -1246,11 +1428,47 @@ Page({
     this.setData({ shiftToWeekLabels: labels, shiftToWeekIndex: idx });
   },
 
-  onShiftToWeek(e) { this.setData({ shiftToWeekIndex: Number(e.detail.value) }); },
+  onShiftToWeek(e) {
+    this.setData({ shiftToWeekIndex: Number(e.detail.value) }, () => this._syncShiftHint());
+  },
 
   _targetSession() {
     const list = this._shiftSessions || [];
     return list[Number(this.data.shiftSessionIndex) || 0] || null;
+  },
+
+  /** 2026-12-10：调课弹层就地实时提示（仅 MOVE 有意义；OFF 是移除，不产生新冲突）。
+   *  单周 / 多周 / 跨周 MOVE 都按目标周调用同一纯函数；跨周调入调出已由 sessionsOfWeek 解析。 */
+  _syncShiftHint() {
+    const s = this._targetSession();
+    if (!s || this.data.shiftKind !== 'MOVE') { this.setData({ shiftHint: null }); return; }
+    let weeks;
+    let excludeSid = Number(s.sessionId) || 0;
+    if (this.data.shiftTab === 'multi') {
+      weeks = (this.data.shiftWeeks || []).slice();
+    } else {
+      const pick = Number(this.data.shiftToWeekIndex) || 0;
+      // 跨周调课语义是「补课而非搬家」：目标周该课次原有常规课仍在上，
+      // 不能因为排除自身而把它跳过，否则真实撞课反报「当前空闲」。
+      if (pick > 0 && pick !== Number(this.data.week)) excludeSid = 0;
+      weeks = [pick > 0 ? pick : this.data.week];
+    }
+    if (!weeks.length) { this.setData({ shiftHint: null }); return; }
+    const coursesByWeek = {};
+    weeks.forEach((wk) => { coursesByWeek[wk] = tt.sessionsOfWeek(wk); });
+    this.setData({
+      shiftHint: shiftConflict.shiftConflictHint({
+        weeks,
+        dayOfWeek: Number(this.data.shiftToDay),
+        period: Number(this.data.shiftToPeriod),
+        groupScope: s.groupScope,
+        excludeSid,
+        excludePid: 0,
+        coursesByWeek,
+        electives: (this._personal || []).map((p) => this._personalToCell(p)),
+        matchesWeeks: tt.matchesWeeks
+      })
+    });
   },
 
   /* ---------------- 课程长按四项动作弹层（1.0.8.93） ----------------
@@ -1295,6 +1513,7 @@ Page({
       shiftKind: key === 'off' ? 'OFF' : 'MOVE',
       shiftToWeekIndex: 0
     });
+    this._syncShiftHint();
   },
 
   /** 统一提交：成功后落本地并刷新课表；服务端告警（撞车等）用弹窗说清楚 */
@@ -1472,6 +1691,7 @@ Page({
     cur.sort((a, b) => a - b);
     this.setData({ shiftWeeks: cur });
     this._syncShiftWeekBtns();
+    this._syncShiftHint();
   },
 
   onShiftApplyMulti() {
@@ -1784,7 +2004,9 @@ Page({
     if (!course) return;
     // 值日名单按需拉取：课表本身是本地的，这一步失败也只是没有名单
     this._ensureDuties();
-    this.setData({ detailShow: true, detail: course });
+    // 2026-12-12：详情弹层追加学期进度行，与总览共用同一周次/调课口径
+    const pg = courseOverview.progressForCourse(course, tt.sessShifts(), this.data.totalWeeks, this.data.week);
+    this.setData({ detailShow: true, detail: Object.assign({}, course, { progressText: pg.text }) });
   },
 
   onDetailClose() { this.setData({ detailShow: false }); },
@@ -1864,6 +2086,7 @@ Page({
       }
     });
     this._syncWeekBtns();
+    this._syncFormHint();
   },
 
   /** 打开「个人选修课」表单（p=null 新增；否则编辑已有的那门） */
@@ -1880,7 +2103,7 @@ Page({
         teacher: p ? (p.teacher || '') : '',
         room: p ? (p.room || '') : '',
         courseType: 'ALL',
-        groupScope: 'A',
+        groupScope: this._electiveGroupOf(p),
         dayOfWeek: p ? Number(p.dayOfWeek) : 1,
         period: p ? Number(p.period) : 1,
         weeks,
@@ -1888,6 +2111,7 @@ Page({
       }
     });
     this._syncWeekBtns();
+    this._syncFormHint();
   },
 
   /** 保存个人选修课（新增 / 更新）；服务端强制每人最多 2 门 */
@@ -1943,13 +2167,13 @@ Page({
 
   onFormChoose(e) {
     const f = String(e.currentTarget.dataset.field);
-    this.setData({ ['form.' + f]: e.currentTarget.dataset.value });
+    this.setData({ ['form.' + f]: e.currentTarget.dataset.value }, () => this._syncFormHint());
   },
 
   /** segmented 组件 change 事件携带 detail.key（修复「分组」误置为 undefined） */
   onFormSegmented(e) {
     const f = String(e.currentTarget.dataset.field);
-    this.setData({ ['form.' + f]: e.detail.key });
+    this.setData({ ['form.' + f]: e.detail.key }, () => this._syncFormHint());
   },
 
   /** 上课周次多选：切换某周选中态 */
@@ -1960,6 +2184,7 @@ Page({
     const next = i >= 0 ? cur.slice(0, i).concat(cur.slice(i + 1)) : cur.concat([wk]);
     this.setData({ 'form.weeks': next });
     this._syncWeekBtns();
+    this._syncFormHint();
   },
 
   /**
@@ -1975,9 +2200,11 @@ Page({
     if (target === 'shift') {
       this.setData({ shiftWeeks: weeks });
       this._syncShiftWeekBtns();
+      this._syncShiftHint();
     } else {
       this.setData({ 'form.weeks': weeks });
       this._syncWeekBtns();
+      this._syncFormHint();
     }
   },
 

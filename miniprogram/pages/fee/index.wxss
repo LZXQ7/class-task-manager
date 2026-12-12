@@ -35,6 +35,17 @@
 /* 余额下方的只读小字（总额 / 已消费）：用来核对，不占地方 */
 .fee-bal-sub { margin-top: 10rpx; font-size: 22rpx; line-height: 30rpx; color: var(--text-3); }
 
+/* 2026-12-09 方案三：余额消耗进度条（纯展示；令牌色适配深浅色） */
+.fee-prog { width: 100%; margin-top: 20rpx; }
+.fee-prog-track { height: 12rpx; border-radius: var(--r-pill); background: var(--bg-fill); overflow: hidden; }
+.fee-prog-fill { height: 100%; border-radius: var(--r-pill); background: var(--brand); transition: width .24s ease; }
+.fee-prog.low .fee-prog-fill { background: var(--warning); }
+.fee-prog.over .fee-prog-fill { background: var(--danger); }
+.fee-prog.empty .fee-prog-fill { background: var(--line-2); }
+.fee-prog-label { display: block; margin-top: 8rpx; font-size: 21rpx; line-height: 28rpx; color: var(--text-3); text-align: center; }
+.fee-prog.low .fee-prog-label { color: var(--warning-strong, var(--warning)); }
+.fee-prog.over .fee-prog-label { color: var(--danger); }
+
 /* 列表 ↔ 表单视图切换动画（v1.0.8.74，用户反馈「硬切、没动画」）：
    照搬 duty 页 vp-anim 范式 —— .feeViewAnim 与 feeView 同一次 setData 下发，
    新插入的 .fee-vp 节点带 class 播一次淡入上浮；首屏 feeViewAnim 为空不播（避免与入场叠）。
@@ -71,12 +82,21 @@
 .fee-month-head {
   display: flex;
   flex-direction: row;
-  align-items: baseline;
-  justify-content: space-between;
-  padding: 0 8rpx;
+  align-items: center;
+  padding: 8rpx;
 }
+/* 2026-12-09：折叠箭头（展开转向下） */
+.fee-month-arrow { display: inline-block; margin-right: 8rpx; font-size: 28rpx; line-height: 28rpx; color: var(--text-3); transition: transform .18s ease; }
+.fee-month-arrow.on { transform: rotate(90deg); }
 .fee-month-label { font-size: 26rpx; font-weight: 600; color: var(--brand); }
-.fee-month-sum { font-size: 22rpx; color: var(--text-3); }
+.fee-month-sum { margin-left: auto; font-size: 22rpx; color: var(--text-3); }
+/* 「复制本月」轻量按钮：catchtap 阻断冒泡，不触发折叠切换 */
+.fee-month-copy {
+  margin-left: 16rpx; padding: 4rpx 12rpx;
+  border: 1rpx solid var(--line-1); border-radius: var(--r-pill);
+  font-size: 21rpx; line-height: 28rpx; color: var(--brand); white-space: nowrap;
+}
+.fee-month-copy:active { opacity: 0.6; }
 /* 每条记录 = 一张卡片。
    ⚠️ 直接复用 .card：它自己既是圆角层也是裁切层（overflow:hidden 与 border-radius 在同一元素上），
       不会出现 notice 那种「方形裁切边界 − 圆角」之间残留裸背景的四角色斑。 */

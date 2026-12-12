@@ -104,21 +104,23 @@ function audit(S) {
   need('capsuleCounselorGuard', /wx:if="\{\{!isCounselor\}\}" class="dt-admin st-item st-3"/.test(w));
   need('capsuleInButtonRow', count(w, /class="dt-admin-btn dt-mine-btn \{\{onlyMine \? 'on' : ''\}\}" bindtap="onOnlyMine"/g) === 2);
 
-  /* ③ 筛选只作用在主列表 / 演讲列表；历史弹层保持原样 */
+  /* ③ 筛选只作用在主列表 / 演讲列表；历史弹层保持原样
+     2026-12-11 方案2：演讲主列表渲染源从 speechDays 换成 speechActiveDays（底层 speechDays 仍整周下发）；
+     历史弹层按 viewMode 分支渲染 speechPastDays，与主列表演讲卡同构，故组/人/高亮节点各 2 份 → 计数 4。 */
   need('dutyDayHidden', count(w, /hidden="\{\{onlyMine && !item\.mineCount\}\}" wx:for="\{\{activeDays\}\}"/g) === 1);
   need('dutyRowHidden', count(w, /hidden="\{\{onlyMine && !g\.isMine\}\}"/g) === 1);
-  need('speechDayHidden', count(w, /hidden="\{\{onlyMine && !item\.mineCount\}\}" wx:for="\{\{speechDays\}\}"/g) === 1);
-  need('speechLineHidden', count(w, /hidden="\{\{onlyMine && !grp\.mineCount\}\}"/g) === 2);
-  need('speechPersonHidden', count(w, /hidden="\{\{onlyMine && !p\.isMine\}\}" wx:for="\{\{grp\.people\}\}"/g) === 2);
-  need('historyIntact', /wx:for="\{\{pastDays\}\}"/.test(w));
+  need('speechDayHidden', count(w, /hidden="\{\{onlyMine && !item\.mineCount\}\}" wx:for="\{\{speechActiveDays\}\}"/g) === 1);
+  need('speechLineHidden', count(w, /hidden="\{\{onlyMine && !grp\.mineCount\}\}"/g) === 4);
+  need('speechPersonHidden', count(w, /hidden="\{\{onlyMine && !p\.isMine\}\}" wx:for="\{\{grp\.people\}\}"/g) === 4);
+  need('historyIntact', /wx:for="\{\{pastDays\}\}"/.test(w) && /wx:for="\{\{speechPastDays\}\}"/.test(w));
   need('noWxIfFor', !/<[^>]*wx:if="[^"]*"[^>]*wx:for=/.test(w));
   need('emptyState', /本周没有你的值日/.test(w) && /本周没有你的演讲/.test(w));
 
   /* ④ 本人高亮：令牌安全 + 不改 .sp-person 原类名 */
-  need('ringNode', count(w, /<view wx:if="\{\{p\.isMine\}\}" class="sp-mine-ring">/g) === 2);
+  need('ringNode', count(w, /<view wx:if="\{\{p\.isMine\}\}" class="sp-mine-ring">/g) === 4);
   need('ringStyle', /\.sp-mine-ring\s*\{[^}]*box-shadow:\s*inset 0 0 0 2rpx var\(--brand\)/.test(css));
   need('pillStyle', /\.dt-mine-btn\.on\s*\{[^}]*var\(--brand\)/.test(css));
-  need('personClass', count(w, /class="sp-person"/g) === 2);
+  need('personClass', count(w, /class="sp-person"/g) === 4);
 
   /* ⑤ 明确不做的东西（用户原话裁掉方案 1 的群发文案）。
      ⚠️ 页面原有「复制自检信息」是诊断入口，与排班/群发无关，保留；只拦新增的剪贴板入口。 */
