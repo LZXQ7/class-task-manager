@@ -1,0 +1,92 @@
+[
+  {
+    "id": "T1",
+    "rule": "R01",
+    "title": "组件保留属性复辟",
+    "scenario": "组件 properties 里把业务主键写成 id，父级赋值静默失效（M3 静默失败）",
+    "files": {
+      "miniprogram/components/t1/index.js": "Component({\n  properties: { id: String, title: String }\n});\n"
+    }
+  },
+  {
+    "id": "T2",
+    "rule": "R02",
+    "title": "数组默认工厂函数回潮",
+    "scenario": "组件数组默认值写 () => []，基础库把函数本身当属性值",
+    "files": {
+      "miniprogram/pages/t2/index.js": "Page({ data: { items: { type: Array, value: () => [] } } });\n"
+    }
+  },
+  {
+    "id": "T3",
+    "rule": "R03",
+    "title": "空 catch 吞异常",
+    "scenario": "新增 try/catch 空实现，成功响应当失败渲染且无日志",
+    "files": {
+      "miniprogram/utils/t3.js": "function f() { try { g(); } catch (e) {} }\n"
+    }
+  },
+  {
+    "id": "T4",
+    "rule": "R04",
+    "title": "对象重复键掩盖口径",
+    "scenario": "data 对象里同名键写两次，后者静默覆盖前者（历史 tClass 双门禁假绿）",
+    "files": {
+      "miniprogram/pages/t4/index.js": "Page({ data: { tClass: 'a', tClass: 'b' } });\n"
+    }
+  },
+  {
+    "id": "T5",
+    "rule": "R05",
+    "title": "系统深色媒体查询回流",
+    "scenario": "WXSS 塞回 @media prefers-color-scheme，绕过 JS 主题真源",
+    "files": {
+      "miniprogram/pages/t5/index.wxss": "@media (prefers-color-scheme: dark) { .x { color: #fff; } }\n"
+    }
+  },
+  {
+    "id": "T6",
+    "rule": "R06",
+    "title": "未定义 CSS 变量",
+    "scenario": "var(--token) 既无真源定义也无兜底，整条声明在真机计算值阶段失效",
+    "files": {
+      "miniprogram/pages/t6/index.wxss": ".x { background: var(--token-never-defined); }\n"
+    }
+  },
+  {
+    "id": "T7",
+    "rule": "R07",
+    "title": "小程序更新日志复辟",
+    "scenario": "恢复 data/changelog.js 或在页面里写 type=changelog 入口",
+    "files": {
+      "miniprogram/data/changelog.js": "module.exports = { logs: [] };\n"
+    }
+  },
+  {
+    "id": "T8",
+    "rule": "R08",
+    "title": "危险部署/暂存命令回潮",
+    "scenario": "脚本里重新出现全量函数部署或 -A 全量暂存（M6 发版污染）",
+    "files": {
+      "scripts/t8.sh": "echo start\ngit add -A\n"
+    }
+  },
+  {
+    "id": "T9",
+    "rule": "R09",
+    "title": "周次入参契约错配",
+    "scenario": "admin-web 把驼峰 getConfig 整 cfg 直传 currentWeek，周次算成 NaN",
+    "files": {
+      "cloudfunctions/admin-web/lib/t9.js": "const wk = week.currentWeek(cfg);\n"
+    }
+  },
+  {
+    "id": "T10",
+    "rule": "R10",
+    "title": "热入口膨胀与模板回流",
+    "scenario": "AGENTS.md 重新指向被归档的编辑器模板目录，热入口退回模板堆",
+    "files": {
+      "AGENTS.md": "# AGENTS.md\n> 见 `.codebuddy/skills/` 加载\n"
+    }
+  }
+]
