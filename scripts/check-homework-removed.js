@@ -41,6 +41,20 @@ function absent(rel, needles, label) {
   });
 }
 
+// 2026-12-14（card#668）：usage_event 表仍可能有作业模块下线前的历史记录，
+// 统计页必须为这些旧键显示中文名。EVENT_LABEL 里的显示名兼容**不是**功能复活：
+// 字典之外只要出现任一作业键/路由/权限/入口，仍按原样判红，反向门禁不放松。
+const EVENT_LABEL_BLOCK = /var EVENT_LABEL\s*=\s*\{[\s\S]*?\n\s*\};/;
+function stripEventLabel(src) {
+  return src.replace(EVENT_LABEL_BLOCK, '/* EVENT_LABEL: 仅历史记录显示名兼容，非功能代码 */');
+}
+function absentOutsideEventLabel(rel, needles, label) {
+  const src = stripEventLabel(read(rel));
+  needles.forEach(function (n) {
+    check(src.indexOf(n) < 0, label + ' :: ' + rel + ' 不应含（字典外）' + JSON.stringify(n));
+  });
+}
+
 console.log('== 作业模块下线门禁 ==');
 
 /* 1. 小程序页面与注册 */
@@ -66,9 +80,27 @@ absent('miniprogram/app.wxss', ['home-feed-hover', 'hw-del-hover', 'hw-card'],
 absent('cloudfunctions/admin-web/index.js', ['/api/homework'], '后台路由');
 absent('cloudfunctions/admin-web/lib/perms.js', ["key: 'homework'", "'homework'"],
   '后台权限位');
-absent('cloudfunctions/admin-web/public/app.js', ['renderHomework', 'homework_open',
+absentOutsideEventLabel('cloudfunctions/admin-web/public/app.js', ['renderHomework', 'homework_open',
   'home_feed_tap', "homework:    {", "'homework'"], '后台前端作业页');
 absent('cloudfunctions/admin-web/public/index.html', ['→ 作业 →'], '导航顺序注释');
+
+/* 3b. 历史键显示名兼容：只允许作为 EVENT_LABEL 中文映射存在，绝不允许复活功能代码 */
+(function () {
+  const appJs = read('cloudfunctions/admin-web/public/app.js');
+  const mb = EVENT_LABEL_BLOCK.exec(appJs);
+  const blk = mb ? mb[0] : '';
+  ['homework_open', 'home_feed_tap'].forEach(function (k) {
+    check(appJs.split(k).length - 1 === 1, '历史键在后台前端仅出现一次 :: ' + k);
+    check(blk.split(k).length - 1 === 1, '历史键仅位于 EVENT_LABEL 字典内 :: ' + k);
+    check(new RegExp(k + "\\s*:\\s*'[^']*[\\u4e00-\\u9fa5][^']*'").test(blk),
+      '历史键必须是非空中文显示名 :: ' + k);
+  });
+  // 内存变异自证：字典外塞回作业键必须翻红；字典内保留显示名不能误判为残留
+  const clean = stripEventLabel(appJs);
+  const dirty = stripEventLabel(appJs + '\n/* probe */ homework_open');
+  check(clean.indexOf('homework_open') < 0 && dirty.indexOf('homework_open') >= 0,
+    '变异可检测 :: 字典外塞回 homework_open 必须翻红');
+})();
 
 /* 4. 云函数与公共模块 */
 check(!exists('cloudfunctions/homework'), 'homework 云函数目录已删除');

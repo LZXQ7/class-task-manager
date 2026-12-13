@@ -38,8 +38,9 @@
 1. 改任何「共享语义」前，先 `grep` 出**所有平行实现点**，逐一核对；禁止只凭记忆改一处。
 2. 复制一段 SQL / 合并逻辑 / 加载函数后，**逐行重审过滤条件**，不假设源是正确的。
 3. 一个状态有两个写/读路径时，抽成**单一真源函数**，两处都调用，不各写一份。
+4. **新增小程序页面 / 功能 / 埋点键时，必须同步在 `cloudfunctions/admin-web/public/app.js` 的 `EVENT_LABEL` 配置非空中文名，并通过埋点中文全覆盖门禁**（2026-12-14 固化）：埋点事件键天然是「小程序上报 / 后台显示名」同源两点，只在前端加 `track.pageView` / `track.action` 而不补中文名，后台「使用统计」就会裸英文（历史已多次复发）。历史遗留键若 `usage_event` 表仍有记录，同样保留中文映射，但**只作显示名兼容、不得借机恢复已下线功能**。
 
-**自动化承载**：`check-speech-roster-duty-off`、`check-duty-week-speech-reload`、`check-timetable-class-scope`、`check-usage-duty-speech-split` 等逐点守卫；新场景出现即新增同类门禁。
+**自动化承载**：`check-speech-roster-duty-off`、`check-duty-week-speech-reload`、`check-timetable-class-scope`、`check-usage-duty-speech-split` 等逐点守卫；新场景出现即新增同类门禁。`check-admin-web.js` 的「埋点事件中文全覆盖」门禁自动扫全部前端埋点键（含驼峰、第二参数、`dutyViewEvent` 动态字面量）与 `EVENT_LABEL` 做差集，并校验映射值非空中文且不等于英文 key，自带变异自证；新增埋点漏配中文名必翻红。
 
 ---
 

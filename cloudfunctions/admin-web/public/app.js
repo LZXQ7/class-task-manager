@@ -4302,7 +4302,11 @@
     /* 体验版入口（mine 页「更多」）：进入/退出演示态埋点 */
     switch_demo_exit: '切换正式版', demo_back_login: '退出体验版',
     /* 班级切换（classinfo 页切班，ref=班级id）；re_open_class 为旧版遗留事件，库里仍有历史数据 */
-    class_switch: '切换班级', re_open_class: '换课'
+    class_switch: '切换班级', re_open_class: '换课',
+    /* 1.0.9.42：历史考勤页 onShow 上报驼峰键 attendanceHistory，旧门禁正则只认 [a-z_]+ 致漏配，统计页裸英文 */
+    attendanceHistory: '历史考勤',
+    /* 作业模块已下线（2026-11-28），usage_event 表仍可能有历史记录；此处仅保留显示名兼容，绝不恢复作业功能入口/路由/权限 */
+    home_feed_tap: '首页动态点击', homework_open: '打开作业'
   };
   /** 事件显示名：fee_open 再按 ref（class|league）细分「班费」「团费」 */
   function eventLabel(r) {

@@ -482,7 +482,7 @@ function stillPasses(file, tmpPath) {
       && /LS_MEM_SORT/.test(src);
     // 判据四（2026-10-25）：埋点事件中文映射必须全覆盖，删掉任一映射（如 fee_open）
     //   必须翻脸 —— 否则统计页会漏翻成英文 key（反复翻车的根因）
-    const labelOk = eventLabelCoversMiniProgram(src);
+    const labelOk = eventLabelCoversMiniProgram(src) && eventLabelsAreChinese(src);
     // 判据五（2026-11-16）：班级软删除必须有入口 + L3 勾选确认 + 走新接口，
     //    少任何一条都会让「删除」退化成无确认/无落库。
     const delOk = /data-c-del/.test(src)
@@ -886,13 +886,50 @@ t('使用统计：前端渲染成员各功能次数（中文标签 ×N）', () =
  * 这条门禁就是为堵「新增功能忘加映射」这种反复翻车的漏翻 —— 历史上曾有模块上线时
  * 小程序已经 track.action 上报，但 EVENT_LABEL 漏了它，统计页就裸奔成英文。
  */
-function extractEventLabelKeys(adminJsSrc) {
-  const blk = /var EVENT_LABEL = \{([\s\S]*?)\};/.exec(adminJsSrc);
-  if (!blk) return null;
+/**
+ * 2026-12-14 升级（card#668）：旧版两处正则只认 [a-z_]+ 且要求单参数闭合，
+ * 漏掉驼峰键（attendanceHistory）与带第二参数的入口（class_switch / fee_open），
+ * 且从不校验映射值是否真的是中文 ⇒ 门禁看着绿、统计页照样裸英文（M2 假绿）。
+ */
+// 正则内联在函数里：本文件的变异自证在文件上半段就会调到它，
+// 若提成模块级 const 会落进 TDZ（函数已提升、const 尚未初始化）。
+function extractTrackKeys(src) {
   const keys = new Set();
-  const kr = /([a-z_]+)\s*:\s*'/g;
+  const re = /track\.(?:pageView|action)\(\s*['"]([A-Za-z0-9_-]+)['"]\s*(?:,[^)]*)?\)/g;
+  let m;
+  while ((m = re.exec(src))) keys.add(m[1]);
+  return keys;
+}
+function extractEventLabelKeys(adminJsSrc) {
+  const blk = /var EVENT_LABEL\s*=\s*\{([\s\S]*?)\n\s*\};/.exec(adminJsSrc);
+  if (!blk) return null;
+  // 剥注释，避免注释里的示例键被当成映射；映射值只取引号内文本
+  const clean = blk[1].replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
+  const map = new Map();
+  const kr = /([A-Za-z0-9_-]+)\s*:\s*['"]([^'"]*)['"]/g;
   let k;
-  while ((k = kr.exec(blk[1]))) keys.add(k[1]);
+  while ((k = kr.exec(clean))) map.set(k[1], k[2]);
+  return map;
+}
+function eventLabelsAreChinese(adminJsSrc) {
+  const map = extractEventLabelKeys(adminJsSrc);
+  if (!map || map.size === 0) return false;
+  for (const [key, val] of map) {
+    if (typeof val !== 'string' || !val.trim()) return false;
+    if (!/[\u4e00-\u9fa5]/.test(val)) return false;
+    if (val === key) return false;
+  }
+  return true;
+}
+function dynamicEventKeys() {
+  // dutyViewEvent 等动态返回事件的已知字面量：从函数体抽字面量，避免写死清单与源码漂移
+  const src = fs.readFileSync(path.join(__dirname, '..', 'miniprogram', 'pages', 'duty', 'index.js'), 'utf8');
+  const fn = /function dutyViewEvent\s*\([^)]*\)\s*\{([\s\S]*?)\}/.exec(src);
+  const keys = new Set();
+  if (!fn) return keys;
+  const lr = /['"]([A-Za-z0-9_-]+)['"]/g;
+  let m;
+  while ((m = lr.exec(fn[1]))) keys.add(m[1]);
   return keys;
 }
 function miniProgramEventKeys() {
@@ -908,19 +945,19 @@ function miniProgramEventKeys() {
   };
   const keys = new Set();
   for (const f of walk(mpRoot)) {
-    const src = fs.readFileSync(f, 'utf8');
-    const re = /track\.(?:pageView|action)\(\s*['"]([a-z_]+)['"]\s*\)/g;
-    let m;
-    while ((m = re.exec(src))) keys.add(m[1]);
+    for (const k of extractTrackKeys(fs.readFileSync(f, 'utf8'))) keys.add(k);
   }
+  for (const k of dynamicEventKeys()) keys.add(k);
   return keys;
 }
-function eventLabelCoversMiniProgram(adminJsSrc) {
+function eventLabelCovers(adminJsSrc, keys) {
   const labelKeys = extractEventLabelKeys(adminJsSrc);
   if (!labelKeys) return false;
-  const ev = miniProgramEventKeys();
-  for (const k of ev) if (!labelKeys.has(k)) return false;
+  for (const k of keys) if (!labelKeys.has(k)) return false;
   return true;
+}
+function eventLabelCoversMiniProgram(adminJsSrc) {
+  return eventLabelCovers(adminJsSrc, miniProgramEventKeys());
 }
 t('使用统计：小程序所有埋点事件键都有中文映射（防漏翻）', () => {
   const adminJs = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
@@ -929,8 +966,46 @@ t('使用统计：小程序所有埋点事件键都有中文映射（防漏翻�
   const missing = [...ev].filter((k) => !labelKeys.has(k));
   assert.strictEqual(missing.length, 0,
     '以下小程序埋点事件缺中文映射（统计页会裸奔成英文 key）：' + missing.join(', '));
+  assert.ok(ev.has('attendanceHistory'), '升级后的正则仍未识别驼峰埋点键 attendanceHistory');
+  assert.ok(ev.has('speech') && ev.has('duty'), '动态返回事件 dutyViewEvent 的字面量未被覆盖');
+});
+t('使用统计：EVENT_LABEL 所有值均为非空中文且不等于英文 key', () => {
+  const adminJs = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.strictEqual(eventLabelsAreChinese(adminJs), true, 'EVENT_LABEL 含空值、纯英文值或与 key 同名的值');
+});
+t('埋点提取自证：驼峰键/第二参数/双引号可识别，旧正则漏检已钉死', () => {
+  const src = [
+    "track.pageView('attendanceHistory');",
+    'track.action("class_switch", id);',
+    "track.action('fee_open', this.data.feeType);",
+    "track.pageView(dutyViewEvent(mode));"
+  ].join('\n');
+  const keys = extractTrackKeys(src);
+  for (const k of ['attendanceHistory', 'class_switch', 'fee_open']) {
+    assert.ok(keys.has(k), '提取不到埋点键：' + k);
+  }
+  assert.strictEqual(/track\.(?:pageView|action)\(\s*['"]([a-z_]+)['"]\s*\)/.test("track.pageView('attendanceHistory')"), false,
+    '旧正则不应匹配驼峰键（证明本次升级不是摆设）');
+});
+t('门禁自证：注入未登记的驼峰埋点键必翻红', () => {
+  const adminJs = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  const synthetic = extractTrackKeys("track.pageView('attendanceHistoryV2');");
+  assert.ok(synthetic.has('attendanceHistoryV2'), '合成驼峰键未被提取');
+  assert.strictEqual(eventLabelCovers(adminJs, synthetic), false, '注入未登记驼峰键后门禁未翻红（假绿）');
 });
 
+mutateAndExpectFail(
+  '删除中文名映射（统计页裸奔成英文 key）',
+  'public/app.js',
+  "    attendanceHistory: '历史考勤',\n",
+  ''
+);
+mutateAndExpectFail(
+  '映射值改成纯英文（看着有映射其实没翻译）',
+  'public/app.js',
+  "attendanceHistory: '历史考勤',",
+  "attendanceHistory: 'attendanceHistory',"
+);
 mutateAndExpectFail(
   '成员功能点次不按功能细分（塌成每人才一行）',
   'lib/mod-usage.js',
