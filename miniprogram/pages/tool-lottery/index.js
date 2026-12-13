@@ -74,6 +74,21 @@ Page({
       this.setData({ result: [], history: [], drawnIds: [], remaining: 0, stampText: '', hasResult: false });
     }
     this._sourceKey = key;
+    // 2026-12-13：名单增删/排除/恢复后按单一真源实时重算剩余，不再保留过期剩余数
+    this._recomputeRemaining();
+  },
+
+  /** 剩余候选 = 当前名单扣除已抽 id（不放回口径）；sourceItems 与 drawnIds 是唯一真源（M1/M5） */
+  _recomputeRemaining() {
+    const items = this.data.sourceItems || [];
+    if (!this.data.noRepeat) {
+      this.setData({ remaining: items.length });
+      return;
+    }
+    const drawn = {};
+    (this.data.drawnIds || []).forEach((id) => { drawn[id] = true; });
+    const remaining = items.filter((it) => !drawn[it.id]).length;
+    this.setData({ remaining });
   },
 
   /** 人数上限：与 − / ＋ 步进按钮同一口径，避免两套上限（M1） */
@@ -117,7 +132,7 @@ Page({
   },
 
   onNoRepeatChange(e) {
-    this.setData({ noRepeat: !!(e && e.detail && e.detail.value) });
+    this.setData({ noRepeat: !!(e && e.detail && e.detail.value) }, () => this._recomputeRemaining());
   },
 
   _stopRoll() {
@@ -186,6 +201,7 @@ Page({
       stampText: stamp,
       hasResult: true
     }, () => {
+      this._recomputeRemaining();
       rt.vibrate();
       rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {
         result: this.data.result,
@@ -198,9 +214,29 @@ Page({
     });
   },
 
+  /** 重抽本轮：只退回本轮 winners（从 drawnIds 移出 + 弹出本轮历史），保留此前各轮与不放回约束。
+   *  ⚠️ _finishDraw 用 winners.concat(oldHistory)，本轮历史在数组头部；派单口语「末条」= 逻辑上最后一轮。 */
+  onRedraw() {
+    if (this.data.rolling || !this.data.hasResult) return;
+    const winners = this.data.result || [];
+    if (!winners.length) return;
+    const ids = {};
+    winners.forEach((w) => { ids[w.id] = true; });
+    const drawnIds = (this.data.drawnIds || []).filter((id) => !ids[id]);
+    const history = (this.data.history || []).slice(winners.length);
+    this.setData({ drawnIds, history, result: [], hasResult: false, stampText: '' }, () => {
+      // 先落盘退回态：重抽动画途中退出也不会恢复到旧结果
+      rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {
+        result: [], history, drawnIds, remaining: 0, stampText: '', sourceLabel: this.data.sourceLabel
+      });
+      this._recomputeRemaining();
+      this.onDraw();
+    });
+  },
+
   onResetPool() {
     if (this.data.rolling) return;
-    this.setData({ result: [], history: [], drawnIds: [], remaining: 0, stampText: '', hasResult: false });
+    this.setData({ result: [], history: [], drawnIds: [], remaining: 0, stampText: '', hasResult: false }, () => this._recomputeRemaining());
     rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {
       result: [], history: [], drawnIds: [], remaining: 0, stampText: '', sourceLabel: this.data.sourceLabel
     });

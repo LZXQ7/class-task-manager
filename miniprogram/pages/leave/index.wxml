@@ -32,6 +32,19 @@
               <view class="lv-date">{{endDate}}</view>
             </picker>
           </view>
+          <!-- 2026-12-13 方案3：今天/明天/后天单日快捷，点击即起止同日并即时重拉冲突 -->
+          <view class="lv-quick-dates">
+            <view
+              wx:for="{{quickOpts}}"
+              wx:key="key"
+              data-pressable
+              data-key="{{item.key}}"
+              class="lv-chip {{quickKey === item.key ? 'on' : ''}}"
+              catchtap="onQuickDate"
+              hover-class="press-dim"
+              hover-stay-time="60"
+            >{{item.text}}</view>
+          </view>
         </view>
 
         <!-- 2026-12-01 方案3：区间内已发布值日/演讲冲突，软提示不阻断提交 -->
@@ -54,12 +67,19 @@
 
         <view class="lv-field">
           <text class="lv-label">请假事由</text>
-          <picker mode="selector" range="{{reasonOpts}}" range-key="text" value="{{reasonIndex}}" bindchange="onReasonChange">
-            <view class="lv-picker">
-              <text>{{reasonText}}</text>
-              <app-icon name="chevron-down" variant="gray" size="{{26}}" />
-            </view>
-          </picker>
+          <!-- 2026-12-13 方案3：4 枚平铺单选胶囊替代 picker，减少跳转层级；复用 REASON_OPTS -->
+          <view class="lv-reasons">
+            <view
+              wx:for="{{reasonOpts}}"
+              wx:key="key"
+              data-pressable
+              data-i="{{index}}"
+              class="lv-chip {{reasonIndex === index ? 'on' : ''}}"
+              catchtap="onReasonTap"
+              hover-class="press-dim"
+              hover-stay-time="60"
+            >{{item.text}}</view>
+          </view>
           <!-- 选「其他」时补一句具体事由（必填，最多 30 字） -->
           <input wx:if="{{reasonIsOther}}" class="lv-input" value="{{reasonNote}}" placeholder="请填写具体事由（必填，最多 30 字）" placeholder-class="lv-input-ph" maxlength="30" bindinput="onReasonNoteInput" />
         </view>
@@ -129,8 +149,10 @@
             <view data-pressable wx:if="{{item.imgUrl || item.image}}" class="lv-thumb-wrap" data-fid="{{item.image}}" bindtap="onPreviewImage" hover-class="press-dim" hover-stay-time="60">
               <image class="lv-thumb" src="{{item.imgUrl}}" mode="aspectFill" />
             </view>
-            <view wx:if="{{item.status === 'PENDING'}}" class="lv-row-actions">
-              <view data-pressable class="lv-link {{busyId === item.leaveId ? 'disabled' : ''}}" data-id="{{item.leaveId}}" bindtap="onWithdraw" hover-class="press-dim" hover-stay-time="60">撤回</view>
+            <view wx:if="{{item.status === 'PENDING' || item.status === 'REJECTED' || item.status === 'CANCELLED'}}" class="lv-row-actions">
+              <view wx:if="{{item.status === 'PENDING'}}" data-pressable class="lv-link {{busyId === item.leaveId ? 'disabled' : ''}}" data-id="{{item.leaveId}}" bindtap="onWithdraw" hover-class="press-dim" hover-stay-time="60">撤回</view>
+              <!-- 2026-12-13 方案3：驳回/撤回记录一键回填重提；catchtap 防与左滑删除/图片预览手势冲突 -->
+              <view wx:else data-pressable class="lv-link" data-id="{{item.leaveId}}" catchtap="onRefill" hover-class="press-dim" hover-stay-time="60">修改重提</view>
             </view>
           </view>
         </view>

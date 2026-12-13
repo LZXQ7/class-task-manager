@@ -225,11 +225,17 @@ function dowOfDate(date) {
   return w === 0 ? 7 : w;
 }
 
-/** 某个日期属于第几周（从开学日算，开学前返回 0） */
-function weekOfDate(date) {
+/**
+ * 某个日期属于第几周（从开学日算，开学前返回 0）。
+ * termStartOverride 可选：首页等未进过课表页的场景，传班级 config.termStart 算本周，
+ * 避免落到 tt 模块默认的 3 班开学日（跨班开学日不同会算错周次）；缺省仍用模块 _termStart。
+ */
+function weekOfDate(date, termStartOverride) {
   const parts = ymdToParts(date);
   if (!parts) return 0;
-  const bp = String(_termStart || '').split('-');
+  const baseStr = (typeof termStartOverride === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(termStartOverride))
+    ? termStartOverride : _termStart;
+  const bp = String(baseStr || '').split('-');
   if (bp.length !== 3) return 0;
   const base = new Date(Number(bp[0]), Number(bp[1]) - 1, Number(bp[2]));
   const dt = new Date(parts.y, parts.m - 1, parts.d);

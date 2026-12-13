@@ -438,8 +438,12 @@ Page({
       if (speechIntent.viewMode === 'speech') {
         this.setData({ viewMode: 'speech', viewAnim: 'vp-anim' });
         const targetWeek = Number(speechIntent.week);
-        if (targetWeek >= 1 && targetWeek <= Number(this.data.totalWeeks)
-          && targetWeek !== Number(this.data.week)) {
+        const validWeek = targetWeek >= 1 && targetWeek <= Number(this.data.totalWeeks);
+        // 意图一落地就锁定手动周：否则下面 L497 的 _syncWeek（周日/冷启动/app.ready）会
+        // 在 onWeekChange 的 160ms 动画回调置位 _weekManual 之前把 week 拉回当前周，
+        // 导致跳偏或 loadSpeech 被触发两次的竞态。同周意图同样锁定，避免被拉偏。
+        if (validWeek) this._weekManual = true;
+        if (validWeek && targetWeek !== Number(this.data.week)) {
           this.onWeekChange({ detail: { week: targetWeek } });
         } else {
           this.loadSpeech();
@@ -924,10 +928,13 @@ Page({
 
   /** 演讲数据加载（与值日共用 week；草稿对非管理员隐藏） */
   loadSpeech() {
+    const seq = (this._speechReqSeq || 0) + 1;
+    this._speechReqSeq = seq;  // 递增代次：切周/切班/切号并发时只认最后一次回包
     const cid = Number(getApp().globalData.viewClassId) || 0;
     this.setData({ speechLoading: true });
     return api.speechList({ week: this.data.week, classId: cid || undefined }, { toast: false })
       .then((r) => {
+        if (seq !== this._speechReqSeq) return;  // 过期回包：不得覆盖新一周的演讲数据
         const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
         const days = ((r && r.days) || []).map(d => Object.assign({}, d, {
           weekdayText: '周' + (WEEKDAY[d.weekday] || ''),
@@ -995,7 +1002,10 @@ Page({
           }))
         });
       })
-      .catch((e) => { this.setData({ speechLoading: false }); util.toast((e && e.errMsg) || '加载演讲安排失败'); });
+      .catch((e) => {
+        if (seq !== this._speechReqSeq) return;
+        this.setData({ speechLoading: false }); util.toast((e && e.errMsg) || '加载演讲安排失败');
+      });
   },
 
   /* ---- 演讲：排班方式（进度双游标 + 周几×上下午 10 格人数，v4） ---- */

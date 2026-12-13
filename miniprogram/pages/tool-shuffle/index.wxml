@@ -23,12 +23,20 @@
 
     <view class="sh-card card">
       <view class="sh-sec-t">{{outputMode === 'group' ? '分组结果' : '排队顺序'}}</view>
+      <view wx:if="{{hasResult}}" class="sh-progress-row">
+        <view class="sh-progress-l">
+          <text class="sh-progress-t">已完成 {{doneCount}}/{{totalCount}}</text>
+          <view class="sh-progress-track"><view class="sh-progress-fill" style="width: {{totalCount ? doneCount * 100 / totalCount : 0}}%"></view></view>
+        </view>
+        <view data-pressable class="sh-filter {{onlyUndone ? 'on' : ''}}" catchtap="onOnlyUndoneTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">只看未完成</view>
+        <view data-pressable class="sh-filter" catchtap="onRestoreChecks" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">重置勾选</view>
+      </view>
       <view wx:if="{{!hasResult}}" class="sh-empty">选好名单，点底部「开始排序」</view>
       <block wx:if="{{hasResult && outputMode === 'order'}}">
         <view
-          wx:for="{{rows}}"
+          wx:for="{{rowsShown}}"
           wx:key="id"
-          data-ri="{{index}}"
+          data-ri="{{item._ri}}"
           class="sh-row {{item.done ? 'done' : ''}}"
           hover-class="press-dim"
           hover-start-time="0"
@@ -41,15 +49,15 @@
         </view>
       </block>
       <block wx:if="{{hasResult && outputMode === 'group'}}">
-        <view wx:for="{{groups}}" wx:for-item="g" wx:key="title" class="sh-group">
+        <view wx:for="{{groupsShown}}" wx:for-item="g" wx:key="title" class="sh-group">
           <view class="sh-group-t">{{g.title}} · {{g.list.length}} 人</view>
           <view
             wx:for="{{g.list}}"
             wx:for-item="it"
             wx:for-index="ri"
             wx:key="id"
-            data-gi="{{index}}"
-            data-ri="{{ri}}"
+            data-gi="{{g._gi}}"
+            data-ri="{{it._ri}}"
             class="sh-row {{it.done ? 'done' : ''}}"
             hover-class="press-dim"
             hover-start-time="0"

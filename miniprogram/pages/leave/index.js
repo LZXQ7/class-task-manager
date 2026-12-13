@@ -106,6 +106,9 @@ Page({
     startDate: '',
     endDate: '',
     maxDate: '',
+    /** 2026-12-13 方案3：今天/明天/后天单日快捷胶囊（date 在 onLoad 按当天算，打卡只高亮单日） */
+    quickOpts: [],
+    quickKey: '',
     leavePeriods: [],
     periodAllOn: true,
     periodAmOn: false,
@@ -149,6 +152,11 @@ Page({
     this.setData({ statusBarHeight: (app && app.globalData && app.globalData.statusBarHeight) || 20 });
     const now = new Date();
     const today = ymd(now);
+    const quickOpts = [
+      { key: 'today', text: '今天', date: today },
+      { key: 'tomorrow', text: '明天', date: ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)) },
+      { key: 'after', text: '后天', date: ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2)) }
+    ];
     const canApprove = !!(app && app.canApprove && app.canApprove());
     const tab = (options && options.tab === 'approve' && canApprove) ? 'approve' : 'apply';
     const segOpts = canApprove
@@ -159,6 +167,8 @@ Page({
       canApprove, tab, segOpts,
       startDate: today,
       endDate: today,
+      quickOpts,
+      quickKey: 'today',
       maxDate: ymd(new Date(now.getFullYear() + 1, now.getMonth(), now.getDate()))
     }, () => this._loadConflicts());
   },
@@ -293,7 +303,28 @@ Page({
   /* ---------------- 申请表单 ---------------- */
   onDateChange(e) {
     const key = e.currentTarget.dataset.kind === 'end' ? 'endDate' : 'startDate';
+    // 保持既有 setData 回调结构（check-leave-conflict-preview 钉此锚点）；高亮在 setData 后立即同源派生
     this.setData({ [key]: e.detail.value }, () => this._loadConflicts());
+    this._syncQuickHighlight();
+  },
+
+  /** 2026-12-13 方案3：单日快捷胶囊，点一下同步起止为同一天并即时重拉冲突 */
+  onQuickDate(e) {
+    const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '';
+    const opt = (this.data.quickOpts || []).filter((x) => x.key === key)[0];
+    if (!opt) return;
+    this.setData({ startDate: opt.date, endDate: opt.date, quickKey: key }, () => this._loadConflicts());
+  },
+
+  /** 手动改 picker 后：仅当仍是今/明/后单日时保留高亮，否则取消（与日期真源同源派生） */
+  _syncQuickHighlight() {
+    const { startDate, endDate, quickOpts } = this.data;
+    let key = '';
+    if (startDate && startDate === endDate) {
+      const hit = (quickOpts || []).filter((x) => x.date === startDate)[0];
+      if (hit) key = hit.key;
+    }
+    this.setData({ quickKey: key });
   },
 
   /**
@@ -354,8 +385,8 @@ Page({
     this._setLeavePeriods(next);
   },
 
-  onReasonChange(e) {
-    const idx = Number(e.detail.value);
+  /** 事由变更唯一真源：picker（保留兼容）与平铺胶囊都走这里，避免两处口径漂移（M1） */
+  _applyReason(idx) {
     const opt = REASON_OPTS[idx];
     if (!opt) return;
     const isOther = opt.key === 'OTHER';
@@ -366,6 +397,14 @@ Page({
       reasonIsOther: isOther,
       reasonNote: isOther ? this.data.reasonNote : ''
     });
+  },
+
+  onReasonChange(e) { this._applyReason(Number(e.detail.value)); },
+
+  /** 2026-12-13 方案3：4 枚平铺单选胶囊替代 picker，减少跳转层级（复用 REASON_OPTS） */
+  onReasonTap(e) {
+    const i = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.i) || 0);
+    this._applyReason(i);
   },
 
   /** 「其他」的手填说明（必填，最多 30 字） */
@@ -424,7 +463,7 @@ Page({
   _resetForm() {
     const today = ymd(new Date());
     this.setData({
-      startDate: today, endDate: today,
+      startDate: today, endDate: today, quickKey: 'today',
       leavePeriods: [], periodAllOn: true, periodAmOn: false, periodPmOn: false, periodEveOn: false,
       leavePeriodHint: '全天请假（区间内每天所有时段都算请假）。',
       reasonIndex: 3, reasonText: '其他', reasonIsOther: true, reasonNote: '',
@@ -553,6 +592,35 @@ Page({
           .then(() => { this.setData({ busyId: 0 }); util.toast('已撤回'); this._loadMy(); })
           .catch((err) => { this.setData({ busyId: 0 }); util.toast((err && err.errMsg) || '撤回失败'); });
       });
+  },
+
+  /* ---------------- 我的申请：驳回/撤回记录一键修改重提（2026-12-13 方案3） ---------------- */
+  onRefill(e) {
+    if (util.readonlyBlocked()) return;   // 只读预览（演示班 / 体验版）：不回填、不改表单
+    const id = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || 0);
+    const item = (this.data.myList || []).filter((x) => Number(x.leaveId) === id)[0];
+    if (!item || (item.status !== 'REJECTED' && item.status !== 'CANCELLED')) return;
+    const today = ymd(new Date());
+    const startDate = item.startDate || today;
+    const endDate = item.endDate || startDate;
+    // 老事由枚举（COURSE/INTERN 等换班口径）不崩溃：兜底 OTHER 并保留原说明
+    let idx = REASON_OPTS.map((r) => r.key).indexOf(item.reason);
+    if (idx < 0) idx = REASON_OPTS.map((r) => r.key).indexOf('OTHER');
+    const opt = REASON_OPTS[idx] || REASON_OPTS[REASON_OPTS.length - 1];
+    const isOther = opt.key === 'OTHER';
+    this._setLeavePeriods(parsePeriodsFront(item.periods));
+    this.setData({
+      startDate, endDate,
+      reasonIndex: idx, reasonText: opt.text, reasonIsOther: isOther,
+      reasonNote: isOther ? String(item.reasonNote || '').slice(0, 30) : '',
+      // 刻意不复用旧假条照片：错图/旧图合规风险，强制重新上传
+      imageFileId: '', imageThumb: ''
+    }, () => {
+      this._syncQuickHighlight();
+      this._loadConflicts();
+      wx.pageScrollTo({ scrollTop: 0, duration: 300 });
+      util.toast('已回填，假条需重新上传');
+    });
   },
 
   /* ---------------- 审批：通过 / 驳回（仅审批人） ---------------- */

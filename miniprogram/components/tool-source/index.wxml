@@ -12,6 +12,18 @@
       <text class="ts-hint">点成员可临时排除（请假 / 不参与），只影响本次</text>
     </view>
     <segmented items="{{groupItems}}" value="{{group}}" width="{{480}}" bind:change="onGroupChange" />
+    <!-- 2026-12-13：当前组排除计数 / 一键全部恢复 / 请假自动排除开关（按权限显示，普通成员不渲染） -->
+    <view class="ts-ex-row">
+      <text class="ts-ex-count">已排除 {{excludedCount}} 人</text>
+      <view data-pressable class="ts-restore" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onRestoreAll">全部恢复</view>
+    </view>
+    <view wx:if="{{canLeaveView && leaveTodayCount > 0}}" class="ts-leave-row">
+      <view class="ts-leave-l">
+        <text class="ts-leave-t">排除今日请假（{{leaveTodayCount}}人）</text>
+        <text class="ts-leave-h">只排除今日已通过的请假，不影响手动排除</text>
+      </view>
+      <switch checked="{{leaveExcludeOn}}" bindchange="onLeaveExcludeChange" color="var(--brand)" />
+    </view>
     <view wx:if="{{loading}}" class="ts-hint">名单加载中…</view>
     <view wx:if="{{loadFailed}}" class="ts-err">名单没拉到，可用「自定义」或「数字范围」先抽</view>
     <view wx:if="{{!loading && !displayMembers.length}}" class="ts-hint">该组没有可参与的班级成员</view>

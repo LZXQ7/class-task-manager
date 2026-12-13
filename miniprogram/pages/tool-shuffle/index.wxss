@@ -53,6 +53,50 @@
   font-size: 26rpx;
   color: var(--text-3);
 }
+/* 2026-12-13：完成进度 + 只看未完成 / 重置勾选（深浅色统一令牌） */
+.sh-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin: 4rpx 0 16rpx;
+}
+.sh-progress-l {
+  flex: 1;
+  min-width: 0;
+}
+.sh-progress-t {
+  display: block;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+}
+.sh-progress-track {
+  height: 8rpx;
+  margin-top: 6rpx;
+  background: var(--fill-soft);
+  border-radius: 999rpx;
+  overflow: hidden;
+}
+.sh-progress-fill {
+  height: 100%;
+  background: var(--brand);
+  border-radius: 999rpx;
+}
+.sh-filter {
+  flex: 0 0 auto;
+  padding: 8rpx 16rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-2);
+}
+.sh-filter.on {
+  background: var(--brand-light);
+  border-color: var(--brand);
+  color: var(--brand);
+}
 .sh-group {
   margin-top: 20rpx;
 }

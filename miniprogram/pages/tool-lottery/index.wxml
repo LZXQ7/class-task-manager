@@ -55,6 +55,8 @@
           <text class="lt-winner-name">{{item.name}}</text>
         </view>
         <view class="lt-stamp">生成时间 {{stampText}}</view>
+        <!-- 2026-12-13：只退回本轮、保留此前各轮，rolling 期间不渲染防重入 -->
+        <view wx:if="{{!rolling}}" data-pressable class="lt-redraw" catchtap="onRedraw" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">重抽本轮</view>
       </view>
       <view wx:else class="lt-empty">选好名单，点底部「开始抽取」</view>
     </view>

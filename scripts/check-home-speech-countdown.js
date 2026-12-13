@@ -45,7 +45,7 @@ function judge(src) {
   if (speech) {
     const b = speech[1];
     p(/globalData\.speechIntent = \{ viewMode: 'speech', week: wk/.test(b), '未写一次性演讲意图');
-    p(/tt\.weekOfDate\(date\)/.test(b), '目标周次未由演讲日期派生');
+    p(/tt\.weekOfDate\(date, cfg\.termStart\)/.test(b), '目标周次未按班级开学日 cfg.termStart 派生');
     p(/url: '\/pages\/duty\/index'/.test(b), '未 switchTab 到值日页');
     p((b.match(/globalData\.speechIntent = null/g) || []).length === 1, 'switchTab 失败未回滚意图');
     p(!/onHero\(\)/.test(b), 'onHeroSpeech 不得回调 onHero');
@@ -61,7 +61,17 @@ function judge(src) {
     p(/this\.setData\(\{ viewMode: 'speech', viewAnim: 'vp-anim' \}\)/.test(b), '未切到演讲视图');
     p(/this\.onWeekChange\(\{ detail: \{ week: targetWeek \} \}\)/.test(b), '目标周未复用切周链');
     p(/this\.loadSpeech\(\)/.test(b), '无有效目标周时未补拉演讲');
+    // 2026-12-13 修复：意图消费同步锁手动周，杜绝 _syncWeek / app.ready 在动画回调前拉偏
+    p(/const validWeek = targetWeek >= 1 && targetWeek <= Number\(this\.data\.totalWeeks\)/.test(b), '意图周次未先校验有效性');
+    p(/if \(validWeek\) this\._weekManual = true;/.test(b), '意图消费未同步锁定 _weekManual（切周竞态）');
+    p(/if \(validWeek && targetWeek !== Number\(this\.data\.week\)\)/.test(b), '切周分支未用 validWeek 守卫');
   }
+  // loadSpeech 代次守卫：并发切周/切班/切号只认最后一次回包
+  const ls = /loadSpeech\(\) \{([\s\S]*?)\n  \},/.exec(duty);
+  p(!!ls && /const seq = \(this\._speechReqSeq \|\| 0\) \+ 1;/.test(ls[1])
+    && /this\._speechReqSeq = seq;/.test(ls[1])
+    && (ls[1].match(/if \(seq !== this\._speechReqSeq\) return;/g) || []).length === 2,
+    'loadSpeech 缺递增代次守卫（then/catch 双处丢弃过期回包）');
   p(/if \(this\.data\.viewMode === 'speech' && \(corrected \|\| needClassReload\)\) this\.loadSpeech\(\);/.test(duty),
     'onShow 演讲重拉同行被改动（check-duty-week-speech-reload）');
   const applyWeek = /_applyWeek\(wk\) \{([\s\S]*?)\n  \},/.exec(duty);
@@ -85,7 +95,10 @@ function judge(src) {
     p(/countdownProximity\.nearestWithinDays\(\(d && d\.list\) \|\| \[\], 7\)/.test(b), '未用共享 7 天判断');
     p(/\.catch\(\(\) => \{/.test(b), '失败未静默降级');
     p(!/loading: true/.test(b), '倒数日读取不得阻塞首屏');
-    p(/groupTag === 'X' \|\| this\.data\.isCounselor/.test(b), '辅导员隐藏边界缺失');
+    p((b.match(/groupTag === 'X' \|\| this\.data\.isCounselor/g) || []).length === 2, '辅导员隐藏边界缺入口+回包双检');
+    p(/const seq = \(this\._cdSeq \|\| 0\) \+ 1;/.test(b) && /this\._cdSeq = seq;/.test(b)
+      && /if \(seq !== this\._cdSeq\) return;/.test(b),
+      '倒数日异步回包缺代次守卫（快速切辅导员残显）');
   }
   p(/cdRemindText: ''/.test(homeJ), '缺 cdRemindText 初值');
   p(/\.cd-remind\s*\{/.test(homeCss) && /background: var\(--brand-light\)/.test(homeCss)
@@ -199,7 +212,11 @@ const MUT = [
   { name: '值日页读后不清空', file: 'dutyJs', from: 'app.globalData.speechIntent = null;', to: '// cleared' },
   { name: '值日页不走切周链', file: 'dutyJs', from: 'this.onWeekChange({ detail: { week: targetWeek } });', to: 'this.setData({ week: targetWeek });' },
   { name: 'classinfo 不复用真源', file: 'classinfoJs', from: 'countdownProximity.enrichCountdowns(list, new Date())', to: 'list' },
-  { name: '共享真源 7 天放宽', file: 'util', from: 'near: diff >= 0 && diff <= 7', to: 'near: diff >= 0' }
+  { name: '共享真源 7 天放宽', file: 'util', from: 'near: diff >= 0 && diff <= 7', to: 'near: diff >= 0' },
+  { name: 'home 用默认开学日算周', file: 'homeJs', from: 'tt.weekOfDate(date, cfg.termStart)', to: 'tt.weekOfDate(date)' },
+  { name: 'home 倒数日去代次守卫', file: 'homeJs', from: 'if (seq !== this._cdSeq) return;', to: '' },
+  { name: '意图消费不锁手动周', file: 'dutyJs', from: 'if (validWeek) this._weekManual = true;', to: '' },
+  { name: 'loadSpeech 去代次守卫', file: 'dutyJs', from: 'if (seq !== this._speechReqSeq) return;', to: '' }
 ];
 MUT.forEach((mu) => {
   const next = Object.assign({}, base);

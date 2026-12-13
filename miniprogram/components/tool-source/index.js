@@ -52,7 +52,16 @@ Component({
     group: 'ALL',
     members: [],
     displayMembers: [],
+    /** 排除态拆成两套真源：手动临时排除（点 chip）与「今日请假」自动排除。
+     *  关开关只撤回自动那套，绝不误清手动排除（M5 状态语义不漂移）。excluded 是二者合并后的展示真源。 */
+    manualExcluded: {},
+    autoExcluded: {},
     excluded: {},
+    excludedCount: 0,
+    /** 请假自动排除：与首页/请假看板同源门控（班委 canLeave 或辅导员/超管），普通成员不渲染、不发请求 */
+    canLeaveView: false,
+    leaveExcludeOn: false,
+    leaveTodayCount: 0,
     rangeStart: '1',
     rangeEnd: '45',
     rangeError: '',
@@ -64,12 +73,24 @@ Component({
     loadFailed: false
   },
   observers: {
-    'classId': function () { this._loadMembers(); }
+    'classId': function () {
+      // 切班：作废在途请假请求 + 同步复位手动/自动排除、开关与计数，杜绝跨班串号（M5）
+      this._leaveGen = (this._leaveGen || 0) + 1;
+      this._leaveMemberIds = {};
+      this.setData({
+        manualExcluded: {}, autoExcluded: {}, excluded: {}, excludedCount: 0,
+        leaveExcludeOn: false, leaveTodayCount: 0
+      }, () => { this._loadMembers(); this._maybeLoadLeave(); });
+    }
   },
   lifetimes: {
     attached() {
-      this.setData({ customText: rt.readCustom(), mode: this.properties.mode || 'class' });
+      this.setData({
+        customText: rt.readCustom(), mode: this.properties.mode || 'class',
+        canLeaveView: this._canLeaveView()
+      });
       this._loadMembers();
+      this._maybeLoadLeave();
       this._emit();
     }
   },
@@ -77,6 +98,81 @@ Component({
     /** 供父页在开抽/排序前同步取最新候选，避免事件与点击同帧时拿到旧数组 */
     getItems() {
       return this.data.items || [];
+    },
+
+    /** 请假看板查看权：与首页请假卡同源（班委 canLeave 已含超管，另显式兼容辅导员 X 组） */
+    _canLeaveView() {
+      const app = getApp();
+      const p = (app && app.globalData && app.globalData.profile) || {};
+      return !!(p && p.groupTag === 'X')
+        || !!(app && app.canLeave && app.canLeave())
+        || !!(app && app.isSuper && app.isSuper());
+    },
+
+    /** 静默拉今日已通过请假名单，只用于「排除今日请假」开关的计数与自动排除；
+     *  普通成员不发请求、失败或 0 人一律静默隐藏入口，严守隐私红线（M3 静默失败）。 */
+    _maybeLoadLeave() {
+      if (!this._canLeaveView()) {
+        this.setData({ canLeaveView: false, leaveTodayCount: 0, leaveExcludeOn: false, autoExcluded: {} });
+        return;
+      }
+      if (this.data.canLeaveView === false) this.setData({ canLeaveView: true });
+      const gen = (this._leaveGen || 0) + 1;
+      this._leaveGen = gen;
+      const cid = Number(this.properties.classId) || 0;
+      const payload = cid ? { classId: cid } : {};
+      api.leaveBoard(payload, { toast: false })
+        .then((r) => {
+          if (gen !== this._leaveGen) return;
+          const ids = {};
+          (((r && r.list) || [])).forEach((x) => {
+            const id = x && x.memberId;
+            if (id !== undefined && id !== null && id !== '') ids[String(id)] = true;
+          });
+          this._leaveMemberIds = ids;
+          const count = Object.keys(ids).length;
+          if (!count) {
+            this.setData({ leaveTodayCount: 0, leaveExcludeOn: false, autoExcluded: {} }, () => this._emit());
+            return;
+          }
+          this.setData({ leaveTodayCount: count }, () => {
+            // 开关已开时（如重进页面）按最新请假名单重算自动排除
+            if (this.data.leaveExcludeOn) {
+              this.setData({ autoExcluded: this._autoMap() }, () => this._emit());
+            }
+          });
+        })
+        .catch((e) => {
+          if (gen !== this._leaveGen) return;
+          console.error('[tool-source] 请假看板加载失败（静默隐藏开关）', e && e.message ? e.message : e);
+          this.setData({ leaveTodayCount: 0, leaveExcludeOn: false, autoExcluded: {} }, () => this._emit());
+        });
+    },
+
+    /** 由今日请假名单派生自动排除键（裸成员 id，与 WXML data-id / 手动排除同一键空间） */
+    _autoMap() {
+      const out = {};
+      const ids = this._leaveMemberIds || {};
+      Object.keys(ids).forEach((id) => { out[id] = true; });
+      return out;
+    },
+
+    /** 「排除今日请假」开关：开=并入自动排除，关=只撤回自动、不动手动排除 */
+    onLeaveExcludeChange(e) {
+      const on = !!(e && e.detail && e.detail.value);
+      if (!this.data.canLeaveView || !this.data.leaveTodayCount) {
+        this.setData({ leaveExcludeOn: false });
+        return;
+      }
+      this.setData({ leaveExcludeOn: on, autoExcluded: on ? this._autoMap() : {} }, () => this._emit());
+    },
+
+    /** 全部恢复：撤回所有手动与自动排除并关闭开关，计数归零 */
+    onRestoreAll() {
+      this.setData({
+        manualExcluded: {}, autoExcluded: {}, excluded: {}, excludedCount: 0, leaveExcludeOn: false
+      }, () => this._emit());
+      wx.showToast({ title: '已恢复全部', icon: 'none' });
     },
 
     _loadMembers() {
@@ -114,9 +210,11 @@ Component({
       let label = '';
       let rangeError = '';
       if (d.mode === 'class') {
+        // 两套排除合并后才喂候选：手动临时排除 + 今日请假自动排除，互不覆盖（M1/M5）。
+        const excluded = Object.assign({}, d.manualExcluded || {}, d.autoExcluded || {});
         // excluded 键名真源 = WXML 的 data-id（裸成员 id）；memberItems 现在同时认裸 id 与 'm:' 前缀，
         // 此处不再另做键名转换，避免两端各写一份导致排除静默失效（M1/M3）。
-        items = rt.memberItems(d.members, d.group, d.excluded);
+        items = rt.memberItems(d.members, d.group, excluded);
         const g = GROUPS.filter(x => x.key === d.group)[0];
         label = (g ? g.text : '全体') + '名单';
       } else if (d.mode === 'number') {
@@ -132,7 +230,16 @@ Component({
       // 不能连同排除一起滤掉，否则用户以为名单里的人消失了。
       const group = d.group || 'ALL';
       const displayMembers = (d.members || []).filter(m => group === 'ALL' || String(m.groupTag || '') === group);
-      this.setData({ items, label, rangeError, selectedCount: items.length, displayMembers });
+      // 「当前组已排除 N 人」按展示层同源派生：同一键空间（裸 id），不另写一套口径（M1）。
+      const ex = Object.assign({}, d.manualExcluded || {}, d.autoExcluded || {});
+      const excludedCount = displayMembers.filter((m) => {
+        const k = String(m.id);
+        return !!(ex[k] || ex['m:' + k]);
+      }).length;
+      this.setData({
+        items, label, rangeError, selectedCount: items.length,
+        displayMembers, excluded: ex, excludedCount
+      });
       this.triggerEvent('change', { items, label, mode: d.mode, count: items.length });
     },
 
@@ -149,10 +256,17 @@ Component({
     onMemberTap(e) {
       const id = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '';
       if (!id) return;
-      const excluded = Object.assign({}, this.data.excluded);
-      if (excluded[id]) delete excluded[id];
-      else excluded[id] = true;
-      this.setData({ excluded }, () => this._emit());
+      // 自动带入的人点一下 = 单独放回（只动自动集合，不动手动排除）；再点才进手动排除。
+      const auto = Object.assign({}, this.data.autoExcluded);
+      if (auto[id]) {
+        delete auto[id];
+        this.setData({ autoExcluded: auto }, () => this._emit());
+        return;
+      }
+      const manual = Object.assign({}, this.data.manualExcluded);
+      if (manual[id]) delete manual[id];
+      else manual[id] = true;
+      this.setData({ manualExcluded: manual }, () => this._emit());
     },
 
     onStartInput(e) {

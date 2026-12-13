@@ -53,6 +53,20 @@
 }
 .lv-chip.on { font-weight: 600; color: var(--brand); background: var(--brand-light); }
 
+/* 2026-12-13 方案3：日期快捷胶囊 + 事由平铺单选（深浅色统一走既有令牌） */
+.lv-quick-dates, .lv-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+.lv-quick-dates .lv-chip, .lv-reasons .lv-chip {
+  min-width: 0;
+  height: 60rpx;
+  line-height: 60rpx;
+  padding: 0 24rpx;
+}
+
 .lv-hint { margin-top: 12rpx; font-size: 22rpx; line-height: 32rpx; color: var(--text-3); }
 
 /* 事由选择器（原生 picker） */

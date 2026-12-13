@@ -32,7 +32,16 @@ function judge(src) {
   p(/function parseWeeks\(weeks\)/.test(util), 'util 缺 parseWeeks');
   p(/function expandWeeks\(weeks, totalWeeks\)/.test(util), 'util 缺 expandWeeks');
   p(/function applyShifts\(sessionId, day, period, weeks, shifts\)/.test(util), 'util 缺 applyShifts');
-  p(/function aggregateOverview\(sessions, personal, shifts, totalWeeks, currentWeek\)/.test(util), 'util 缺 aggregateOverview');
+  p(/function aggregateOverview\(sessions, personal, shifts, totalWeeks, currentWeek, viewGroup\)/.test(util), 'util 缺 aggregateOverview(viewGroup)');
+  // 2026-12-13 修复：总览按 viewGroup 隔离 + 同周 MOVE 保留 + 个人选修不套班级调课
+  p(/const g = String\(viewGroup == null \? 'ALL' : viewGroup\)/.test(util), 'viewGroup 缺省 ALL 兼容缺失');
+  p(/if \(g === 'A' \|\| g === 'B'\) return !gs \|\| gs === g;/.test(util), 'A/B 分组过滤未与 _filterByGroup 同源');
+  p(/return !gs;/.test(util), '无组视图未排除分组课');
+  p(/if \(!inGroup\(it\)\) return;/.test(util), '汇总未做分组隔离');
+  p(/if \(Number\(sh\.sessionId\) !== Number\(sessionId\)\) return;/.test(util), 'applyShifts 未跳过他课调课（撞号污染）');
+  p(/Number\.isInteger\(tw\) && tw > 0 && tw !== wk/.test(util), '同周 MOVE 未保留原周');
+  p(/const weeks = isPersonal\s*\n\s*\? expandWeeks\(it\.weeks, totalWeeks\)/.test(util), '个人选修课未跳过班级调课');
+  p(/course\.personal\s*\n\s*\? expandWeeks\(course\.weeks, totalWeeks\)/.test(util), '详情进度 personal 未跳过班级调课');
   p(/function filterOverview\(rows, query\)/.test(util), 'util 缺 filterOverview');
   p(/function progressForCourse\(course, shifts, totalWeeks, currentWeek\)/.test(util), 'util 缺 progressForCourse');
   p(/if \(a > 0 && b >= a\)/.test(util), '周次区间解析丢了上界校验');
@@ -52,8 +61,10 @@ function judge(src) {
   p(!!cw, '缺 onCourseWeekTap 方法体');
   if (cw) p(/this\.onWeekChange\(\{ detail: \{ week: wk \} \}\)/.test(cw[1]), '周次直跳方法体未复用切周链');
   p(/this\._rebuildCourseOverview\(\)/.test(js), '缺总览重算入口');
-  p(/courseOverview\.aggregateOverview\(\s*tt\.sessions\(\), this\._personal \|\| \[\], tt\.sessShifts\(\)/.test(js),
-    '重算未从当前班真源取数（切班会串课）');
+  p(/courseOverview\.aggregateOverview\(\s*tt\.sessions\(\), this\._showPersonal\(\) \? \(this\._personal \|\| \[\]\) : \[\], tt\.sessShifts\(\),\s*this\.data\.totalWeeks, this\.data\.week, this\.data\.viewGroup\s*\)/.test(js),
+    '重算未按 _showPersonal 门控个人选修 / 未传 viewGroup 隔离（切班切组串课）');
+  p(/const pg = courseOverview\.progressForCourse\(co, tt\.sessShifts\(\), this\.data\.totalWeeks, this\.data\.week\);\n\s*this\.setData\(\{ detail: Object\.assign\(\{\}, co, \{ progressText: pg\.text \}\) \}\)/.test(js),
+    '_ensureDuties 回填详情未重算 progressText（学期进度被清成 —）');
   p(/courseOverview\.filterOverview\(this\.data\.courseAll, (this\.data\.courseQuery|q)\)/.test(js),
     '搜索未复用共享筛选函数');
   p(/courseOverview\.progressForCourse\(course, tt\.sessShifts\(\), this\.data\.totalWeeks, this\.data\.week\)/.test(js),
@@ -136,6 +147,34 @@ const other = u2 => u2.aggregateOverview([{ id: 3, name: '数学', teacher: '李
 if (other(U).some(r => r.name === '语文')) bad('回放：切班真源串课');
 else ok('回放：纯函数按传入数组隔离（切班不串课）');
 
+/* 2026-12-13 修复回放：分组隔离 / 同周 MOVE / 他课污染 / 选修撞号 */
+const groupSessions = [
+  { id: 1, name: '语文', teacher: '张', room: 'A', group: 'A', day: 1, period: 1, weeks: '1-2' },
+  { id: 2, name: '数学', teacher: '李', room: 'B', group: 'B', day: 2, period: 2, weeks: '1-2' },
+  { id: 3, name: '体育', teacher: '王', room: 'C', group: '', day: 3, period: 3, weeks: '1-2' }
+];
+const ga = (g) => U.aggregateOverview(groupSessions, [], [], 18, 1, g).map(r => r.name).sort().join(',');
+[['ALL', '体育,数学,语文'], ['A', '体育,语文'], ['B', '体育,数学'], ['', '体育']].forEach(([g, want]) => {
+  if (ga(g) !== want) bad('回放：viewGroup=' + (g || '空') + ' 隔离错误 → ' + ga(g));
+  else ok('回放：viewGroup=' + (g || '空') + ' 隔离正确');
+});
+const sameWeek = U.applyShifts(1, 1, 1, [2], [{ sessionId: 1, week: 2, kind: 'MOVE', toWeek: null }]);
+if (!eq(sameWeek, [2])) bad('回放：同周 MOVE 删丢原周 ' + JSON.stringify(sameWeek));
+else ok('回放：同周 MOVE 保留原周');
+const noPollute = U.applyShifts(1, 1, 1, [2], [{ sessionId: 2, week: 2, kind: 'MOVE', toDay: 1, toPeriod: 1, toWeek: 6 }]);
+if (!eq(noPollute, [2])) bad('回放：他课调课污染本课 ' + JSON.stringify(noPollute));
+else ok('回放：他课跨周调课不污染本课');
+const personalClash = U.aggregateOverview(
+  [{ id: 1, name: '语文', teacher: '张', room: 'A', day: 1, period: 1, weeks: '1-4' }],
+  [{ id: 1, name: '英语', teacher: '', room: '', day: 2, period: 2, weeks: '1-4' }],
+  [{ sessionId: 1, week: 2, kind: 'OFF' }], 18, 1, 'ALL');
+const en = personalClash.find(r => r.name === '英语');
+if (!en || !eq(en.weeks, [1, 2, 3, 4])) bad('回放：选修误吃班级调课 ' + JSON.stringify(en));
+else ok('回放：个人选修课 id 撞号不吃班级调课');
+const pgp = U.progressForCourse({ sessionId: 1, personal: true, weeks: '1-4' }, [{ sessionId: 1, week: 2, kind: 'OFF' }], 18, 3);
+if (pgp.total !== 4) bad('回放：详情 personal 吃了班级调课 ' + JSON.stringify(pgp));
+else ok('回放：详情 personal 不套班级调课');
+
 /* 基线 + 变异 */
 const base = {
   util: stripJs(read('miniprogram/utils/course-overview.js')),
@@ -151,13 +190,20 @@ const MUT = [
   { name: '区间解析丢上界', file: 'util', from: 'if (a > 0 && b >= a) {', to: 'if (a > 0) {' },
   { name: 'OFF 不删周次', file: 'util', from: "if (kind === 'OFF') delete set[wk];", to: "if (kind === 'OFF') set[wk] = 1;" },
   { name: '详情不接共享真源', file: 'js', from: 'courseOverview.progressForCourse(course, tt.sessShifts(), this.data.totalWeeks, this.data.week)', to: 'progressForCourse(course)' },
-  { name: '总览不用当前班真源', file: 'js', from: 'tt.sessions(), this._personal || [], tt.sessShifts()', to: 'tt.sessions(), [], []' },
+  { name: '总览不用当前班真源', file: 'js', from: 'tt.sessions(), this._showPersonal() ? (this._personal || []) : [], tt.sessShifts()', to: 'tt.sessions(), [], []' },
   { name: '周次直跳不走切周链', file: 'js', from: "this.setData({ courseShow: false });\n    if (!(wk >= 1 && wk <= Number(this.data.totalWeeks))) return;\n    this.onWeekChange({ detail: { week: wk } });", to: "this.setData({ courseShow: false });\n    this.setData({ week: wk });" },
   { name: 'nav 按钮改绑空方法', file: 'wxml', from: 'bindtap="onCourseOpen">课程</text>', to: 'bindtap="noop">课程</text>' },
   { name: '周次胶囊改成冒泡', file: 'wxml', from: 'data-week="{{w}}" catchtap="onCourseWeekTap"', to: 'data-week="{{w}}" bindtap="onWeekChange"' },
   { name: '滚动锁漏掉 courseShow', file: 'wxml', from: '|| courseShow) ?', to: ') ?' },
   { name: '详情进度行移除', file: 'wxml', from: '<text class="k">学期进度</text>', to: '<text class="k">说明</text>' },
-  { name: '抽屉样式写死颜色', file: 'wxss', from: '.co-wrap {', to: '.co-wrap { color: #EAF1FF;' }
+  { name: '抽屉样式写死颜色', file: 'wxss', from: '.co-wrap {', to: '.co-wrap { color: #EAF1FF;' },
+  { name: '总览不按分组隔离', file: 'util', from: 'if (!inGroup(it)) return;', to: '' },
+  { name: '他课调课污染本课', file: 'util', from: 'if (Number(sh.sessionId) !== Number(sessionId)) return;', to: '' },
+  { name: '同周 MOVE 删丢原周', file: 'util', from: 'tw > 0 && tw !== wk', to: 'tw > 0' },
+  { name: '个人选修套班级调课', file: 'util', from: 'const weeks = isPersonal', to: 'const weeks = false' },
+  { name: '详情 personal 套班级调课', file: 'util', from: 'const weeks = course.personal', to: 'const weeks = false' },
+  { name: '重算不门控个人选修/不传分组', file: 'js', from: 'this._showPersonal() ? (this._personal || []) : [], tt.sessShifts(),\n        this.data.totalWeeks, this.data.week, this.data.viewGroup', to: 'this._personal || [], tt.sessShifts(),\n        this.data.totalWeeks, this.data.week' },
+  { name: '详情回填丢学期进度', file: 'js', from: 'this.setData({ detail: Object.assign({}, co, { progressText: pg.text }) });', to: 'this.setData({ detail: co });' }
 ];
 MUT.forEach((mu) => {
   const next = Object.assign({}, base);

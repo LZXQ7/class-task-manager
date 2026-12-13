@@ -663,8 +663,8 @@ Page({
     let rows = [];
     try {
       rows = courseOverview.aggregateOverview(
-        tt.sessions(), this._personal || [], tt.sessShifts(),
-        this.data.totalWeeks, this.data.week
+        tt.sessions(), this._showPersonal() ? (this._personal || []) : [], tt.sessShifts(),
+        this.data.totalWeeks, this.data.week, this.data.viewGroup
       );
     } catch (e) {
       console.error('[timetable] course overview failed', e);
@@ -725,7 +725,11 @@ Page({
         // 详情正开着：把新拿到的名单回填进去
         if (this.data.detailShow && this.data.detail) {
           const co = (this._courses || []).find(c => Number(c.sessionId) === Number(this.data.detail.sessionId));
-          if (co) this.setData({ detail: co });
+          if (co) {
+            // co 来自 _courses（不含 progressText），直接回填会把 onCell 刚算好的学期进度清成 '—'
+            const pg = courseOverview.progressForCourse(co, tt.sessShifts(), this.data.totalWeeks, this.data.week);
+            this.setData({ detail: Object.assign({}, co, { progressText: pg.text }) });
+          }
         }
       })
       .catch(() => { this._dutyLoading = false; });

@@ -1800,8 +1800,10 @@ Page({
     const tapped = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.date) || '';
     const first = (this.data.mySpeech || [])[0] || {};
     const date = tapped || first.date || '';
-    let wk = tt.weekOfDate(date);
     const cfg = (app && app.globalData && app.globalData.config) || {};
+    // 用班级自己的开学日算周次：首页没进过课表页，tt 模块 _termStart 是兜底默认值（3 班），
+    // 非默认开学日班级会被算偏；weekOfDate 支持可选第二参，缺省仍兼容旧行为。
+    let wk = tt.weekOfDate(date, cfg.termStart);
     const total = Number(cfg.totalWeeks) || tt.TOTAL_WEEKS;
     if (!(wk >= 1 && wk <= total)) wk = 0;
     if (app && app.globalData) {
@@ -1824,6 +1826,8 @@ Page({
    * 仅非辅导员且存在 <=7 天未到期倒数日时给一行文案，否则恒为空串。
    */
   _loadCountdownReminder() {
+    const seq = (this._cdSeq || 0) + 1;
+    this._cdSeq = seq;  // 递增代次：快速切辅导员/切号时丢弃过期回包
     const app = getApp();
     const p = (app && app.globalData && app.globalData.profile) || {};
     if (p.groupTag === 'X' || this.data.isCounselor) {
@@ -1832,6 +1836,11 @@ Page({
     }
     api.countdownList({}, { toast: false })
       .then((d) => {
+        if (seq !== this._cdSeq) return;  // 过期回包：不残显上一身份的提醒条
+        if (p.groupTag === 'X' || this.data.isCounselor) {
+          if (this.data.cdRemindText) this.setData({ cdRemindText: '' });
+          return;
+        }
         const hit = countdownProximity.nearestWithinDays((d && d.list) || [], 7);
         const text = hit ? ('临近倒数日：' + (hit.name || '') + ' ' + hit.dayText) : '';
         if (text !== this.data.cdRemindText) this.setData({ cdRemindText: text });

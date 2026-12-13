@@ -82,6 +82,16 @@ function methodBlock(src, name) {
   return '';
 }
 
+/** 抽方法体后在 mock this 上真跑（可注入模块级依赖如 rt/wx），用于行为回放而非宽泛词代理（M2） */
+function callMethod(src, name, ctx, e, extra) {
+  const body = methodBlock(src, name);
+  if (!body) return false;
+  const keys = Object.keys(extra || {});
+  const fn = new Function(...keys, 'e', body);
+  fn.apply(ctx, keys.map((k) => extra[k]).concat([e]));
+  return true;
+}
+
 /** 按选择器抽 CSS 块（锚点含选择器本身，保证变异只打目标块，不会误命中同款声明） */
 function cssBlock(src, sel) {
   const m = new RegExp('(?:^|\\n)[ \\t]*' + sel.replace(/\./g, '\\.') + '\\s*\\{').exec(src);
@@ -242,6 +252,82 @@ function judge(X) {
     && /width="\{\{622\}\}"/.test(X.shWxml), 'segWidth', p);
   expect(/padding:\s*28rpx 32rpx/.test(cssBlock(X.srcWxss, '.ts')), 'tsPadding', p);
   expect(/margin-bottom/.test(cssBlock(X.shWxss, '.sh-sec-t')), 'shSecGap', p);
+
+  // ⑫ 2026-12-13 方案2：小工具课堂实战增强
+  // 自动请假排除与手动临时排除解耦成双集合，合并后才喂候选（不污染 name / 复制文案）
+  expect(/manualExcluded/.test(X.srcJs) && /autoExcluded/.test(X.srcJs), 'exDualSets', p);
+  expect(/const excluded = Object\.assign\(\{\}, d\.manualExcluded \|\| \{\}, d\.autoExcluded \|\| \{\}\);/.test(X.srcJs), 'exMerge', p);
+  expect(/app\.canLeave/.test(X.srcJs) && /groupTag === 'X'/.test(X.srcJs) && /_canLeaveView\(\)/.test(X.srcJs), 'exPermGate', p);
+  expect(/api\.leaveBoard\(/.test(X.srcJs), 'exLeaveBoardCall', p);
+  expect(/excludedCount/.test(X.srcJs) && /excludedCount/.test(X.srcWxml), 'exCount', p);
+  expect(/onRestoreAll/.test(X.srcJs) && /onRestoreAll/.test(X.srcWxml), 'exRestoreAll', p);
+  expect(/onLeaveExcludeChange/.test(X.srcJs) && /onLeaveExcludeChange/.test(X.srcWxml), 'exToggle', p);
+  expect(/canLeaveView && leaveTodayCount > 0/.test(X.srcWxml), 'exTogglePrivHide', p);
+  expect(/_leaveGen/.test(X.srcJs), 'exClassReset', p);
+  // 行为回放：开→关只撤回自动排除，手动排除仍在（M5 状态语义）
+  const exCtx = {
+    data: { canLeaveView: true, leaveTodayCount: 2, manualExcluded: { 1: true }, autoExcluded: {}, leaveExcludeOn: false },
+    _autoMap: () => ({ 2: true, 3: true }),
+    _emit() {},
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
+  };
+  callMethod(X.srcJs, 'onLeaveExcludeChange', exCtx, { detail: { value: true } });
+  expect(exCtx.data.leaveExcludeOn === true && exCtx.data.autoExcluded['2'] === true && exCtx.data.manualExcluded['1'] === true, 'exToggleOn', p);
+  callMethod(X.srcJs, 'onLeaveExcludeChange', exCtx, { detail: { value: false } });
+  expect(exCtx.data.leaveExcludeOn === false && Object.keys(exCtx.data.autoExcluded).length === 0
+    && exCtx.data.manualExcluded['1'] === true, 'exToggleOffKeepsManual', p);
+
+  // 抽奖：remaining 以 sourceItems − drawnIds 为单一真源，名单一变即重算
+  expect(/_recomputeRemaining\(\)/.test(methodBlock(X.lotJs, 'onSourceChange')), 'lotRemainingWired', p);
+  expect(/onRedraw/.test(X.lotWxml) && /catchtap="onRedraw"/.test(X.lotWxml), 'lotRedrawWired', p);
+  expect(/this\.data\.rolling \|\| !this\.data\.hasResult/.test(methodBlock(X.lotJs, 'onRedraw')), 'lotRedrawGuard', p);
+  const lotCtx = {
+    data: { sourceItems: [{ id: 'm:1' }, { id: 'm:2' }, { id: 'm:3' }], drawnIds: ['m:2'], noRepeat: true, remaining: 99 },
+    setData(patch) { Object.assign(this.data, patch); }
+  };
+  callMethod(X.lotJs, '_recomputeRemaining', lotCtx, {});
+  expect(lotCtx.data.remaining === 2, 'lotRemainingSingleSource', p);
+  lotCtx.data.noRepeat = false;
+  callMethod(X.lotJs, '_recomputeRemaining', lotCtx, {});
+  expect(lotCtx.data.remaining === 3, 'lotRemainingNoRepeat', p);
+  const redrawCtx = {
+    data: { rolling: false, hasResult: true, result: [{ id: 'm:1', name: '甲' }], drawnIds: ['m:1', 'm:2'],
+      history: [{ id: 'm:1' }, { id: 'm:3' }], classId: 0, sourceItems: [{ id: 'm:1' }, { id: 'm:2' }], noRepeat: true },
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); },
+    _recomputeRemaining() {},
+    onDraw() { this._drew = true; }
+  };
+  callMethod(X.lotJs, 'onRedraw', redrawCtx, {}, { rt: { STORE_LOTTERY: 'k', writeLast: () => {} } });
+  expect(redrawCtx.data.drawnIds.join(',') === 'm:2' && redrawCtx.data.history.length === 1
+    && redrawCtx.data.history[0].id === 'm:3' && redrawCtx._drew === true, 'lotRedrawRollback', p);
+
+  // 排序：进度/只看未完成只派生展示数组，底层序号与复制全文不动
+  expect(/_recomputeProgress/.test(X.shJs) && /_syncShown/.test(X.shJs), 'shProgressWired', p);
+  expect(/rowsShown/.test(X.shWxml) && /groupsShown/.test(X.shWxml), 'shShownWired', p);
+  expect(/onOnlyUndoneTap/.test(X.shJs) && /onOnlyUndoneTap/.test(X.shWxml), 'shFilterWired', p);
+  expect(/onRestoreChecks/.test(X.shJs) && /onRestoreChecks/.test(X.shWxml), 'shResetWired', p);
+  const copyBody = methodBlock(X.shJs, 'onCopy');
+  expect(/this\.data\.groups/.test(copyBody) && /this\.data\.rows/.test(copyBody)
+    && !/rowsShown|groupsShown/.test(copyBody), 'shCopyFull', p);
+  const shCtx = {
+    data: { outputMode: 'order', rows: [{ id: '1', no: 1, done: true }, { id: '2', no: 2, done: false }],
+      groups: [], onlyUndone: false },
+    _syncShown() { callMethod(X.shJs, '_syncShown', this, {}); },
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
+  };
+  callMethod(X.shJs, '_recomputeProgress', shCtx, {});
+  expect(shCtx.data.totalCount === 2 && shCtx.data.doneCount === 1 && (shCtx.data.rowsShown || []).length === 2, 'shProgress', p);
+  shCtx.data.onlyUndone = true;
+  callMethod(X.shJs, '_syncShown', shCtx, {});
+  expect((shCtx.data.rowsShown || []).length === 1 && shCtx.data.rowsShown[0].id === '2'
+    && shCtx.data.rows.length === 2 && shCtx.data.rows[0].no === 1, 'shOnlyUndone', p);
+  const restoreCtx = {
+    data: { hasResult: true, outputMode: 'order', rows: [{ id: '1', done: true }, { id: '2', done: false }] },
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); },
+    _save() { this._saved = true; }, _recomputeProgress() {}
+  };
+  callMethod(X.shJs, 'onRestoreChecks', restoreCtx, {}, { wx: { showToast: () => {} } });
+  expect(restoreCtx.data.rows.every((r) => r.done === false) && restoreCtx._saved === true, 'shResetChecks', p);
   return p;
 }
 
@@ -355,6 +441,36 @@ mutate('无序号成员不再安全降级到末尾',
 mutate('临时排除退回只认 m: 前缀键（裸 id 失效）',
   { util: S.util.replace('if ((rawId && ex[rawId]) || ex[id]) return;', 'if (ex[id]) return;') },
   'memberFilterBareId');
+mutate('自动/手动排除不再合并（请假排除失效）',
+  { srcJs: S.srcJs.replace('const excluded = Object.assign({}, d.manualExcluded || {}, d.autoExcluded || {});', 'const excluded = Object.assign({}, d.manualExcluded || {});') },
+  'exMerge');
+mutate('关请假开关误留自动排除（误清/残留）',
+  { srcJs: S.srcJs.replace('on ? this._autoMap() : {}', 'this._autoMap()') },
+  'exToggleOffKeepsManual');
+mutate('普通成员也渲染请假开关（隐私破防）',
+  { srcWxml: S.srcWxml.replace('canLeaveView && leaveTodayCount > 0', 'true') },
+  'exTogglePrivHide');
+mutate('不再静默调用请假看板',
+  { srcJs: S.srcJs.replace('api.leaveBoard(payload, { toast: false })', 'Promise.resolve({ list: [] })') },
+  'exLeaveBoardCall');
+mutate('抽奖剩余数不再随名单重算（保留过期数）',
+  { lotJs: S.lotJs.replace('    this._recomputeRemaining();\n  },\n\n  /** 剩余候选', '  },\n\n  /** 剩余候选') },
+  'lotRemainingWired');
+mutate('重抽本轮按钮断开',
+  { lotWxml: S.lotWxml.replace('catchtap="onRedraw"', 'catchtap="onGone"') },
+  'lotRedrawWired');
+mutate('重抽本轮弹出旧记录（退错轮）',
+  { lotJs: S.lotJs.replace('(this.data.history || []).slice(winners.length)', '(this.data.history || []).slice(0, -winners.length)') },
+  'lotRedrawRollback');
+mutate('只看未完成开关断开',
+  { shWxml: S.shWxml.replace('catchtap="onOnlyUndoneTap"', 'catchtap="onGone"') },
+  'shFilterWired');
+mutate('复制文案改用过滤后数组（发群漏人）',
+  { shJs: S.shJs.replace('? this.data.groups\n      : [{ list: this.data.rows }]', '? this.data.groupsShown\n      : [{ list: this.data.rowsShown }]') },
+  'shCopyFull');
+mutate('完成后进度不更新',
+  { shJs: S.shJs.replace('this.setData({ totalCount: total, doneCount: done }, () => this._syncShown());', 'this.setData({ totalCount: total, doneCount: done });') },
+  'shProgress');
 
 console.log('\n通过=' + pass + ' 漏放=' + miss + ' 主判据失败=' + problems.length);
 process.exit(problems.length || miss ? 1 : 0);

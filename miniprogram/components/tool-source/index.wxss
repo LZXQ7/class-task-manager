@@ -20,6 +20,52 @@
   line-height: 32rpx;
   color: var(--brand);
 }
+/* 2026-12-13：排除计数 / 全部恢复 / 请假自动排除开关（深浅色统一令牌） */
+.ts-ex-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14rpx;
+}
+.ts-ex-count {
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-3);
+}
+.ts-restore {
+  padding: 6rpx 18rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--brand);
+}
+.ts-leave-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16rpx;
+  padding: 12rpx 16rpx;
+  background: var(--fill-soft);
+  border-radius: 16rpx;
+}
+.ts-leave-l {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-right: 16rpx;
+}
+.ts-leave-t {
+  font-size: 24rpx;
+  line-height: 34rpx;
+  color: var(--text-1);
+}
+.ts-leave-h {
+  font-size: 20rpx;
+  line-height: 28rpx;
+  color: var(--text-3);
+}
 .ts-sub {
   margin-top: 18rpx;
 }

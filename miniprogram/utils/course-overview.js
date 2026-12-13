@@ -54,10 +54,13 @@ function expandWeeks(weeks, totalWeeks) {
 }
 
 /**
- * 把临时调课落到周次集合：
- *   OFF           → 删掉该周；
- *   MOVE + toWeek → 从原周挪到目标周；
- *   别人调进本课次（toDay/toPeriod 命中、sessionId 不同）→ 加上目标周。
+ * 把临时调课落到周次集合（只处理 sessionId 命中的本课次自己的调课）：
+ *   OFF              → 删掉该周；
+ *   跨周 MOVE        → 从原周挪到合法目标周（toWeek 必须为正整数且 ≠ 原周）；
+ *   同周 MOVE        → 只是改了星期/节次，周次不变，原周必须保留。
+ * ⚠️ 旧实现两处错：① 同周 MOVE（toWeek 为 null/0）先 delete 原周、又因 tw>0 不成立
+ *    不再补回，把该周整周删丢；② 把「别人调课的目标周」按 toDay/toPeriod 命中加到本课次，
+ *    实际是别的课跨周补到本格，不该算进本课次的周次（会污染他课）。
  * 与逐周视图（sessionsOfWeek）保持一致，避免「总览有、逐周没有」的假信息（M5）。
  */
 function applyShifts(sessionId, day, period, weeks, shifts) {
@@ -65,20 +68,19 @@ function applyShifts(sessionId, day, period, weeks, shifts) {
   (Array.isArray(weeks) ? weeks : []).forEach(w => { set[w] = 1; });
   (Array.isArray(shifts) ? shifts : []).forEach((sh) => {
     if (!sh) return;
+    // 只认本课次自己的调课：别门课的 shift 不得动本行周次（撞号/污染防护）
+    if (Number(sh.sessionId) !== Number(sessionId)) return;
     const wk = Number(sh.week);
     if (!Number.isInteger(wk) || wk < 1) return;
     const kind = String(sh.kind || '');
-    if (Number(sh.sessionId) === Number(sessionId)) {
-      if (kind === 'OFF') delete set[wk];
-      if (kind === 'MOVE') {
-        delete set[wk];
-        const tw = Number(sh.toWeek);
-        if (Number.isInteger(tw) && tw > 0) set[tw] = 1;
-      }
-    } else if (kind === 'MOVE'
-      && Number(sh.toDay) === Number(day) && Number(sh.toPeriod) === Number(period)) {
+    if (kind === 'OFF') delete set[wk];
+    if (kind === 'MOVE') {
       const tw = Number(sh.toWeek);
-      if (Number.isInteger(tw) && tw > 0) set[tw] = 1;
+      // 仅跨周且目标周有效才挪周；同周 MOVE（无目标周/等于原周）保留原周
+      if (Number.isInteger(tw) && tw > 0 && tw !== wk) {
+        delete set[wk];
+        set[tw] = 1;
+      }
     }
   });
   return Object.keys(set).map(Number).sort((a, b) => a - b);
@@ -101,19 +103,34 @@ function progressOf(weeks, currentWeek) {
 /**
  * 全学期总览：汇总去重课程 / 教师 / 教室 / 周次与进度。
  * personal 行带 personal:true，只用于展示区分，绝不写回任何真源。
+ * viewGroup 缺省 'ALL' 保持兼容；传入时按与页面 _filterByGroup 严格同源的口径过滤：
+ *   'ALL' 不过滤；'A'/'B' 留「全体课 + 该组」；'' 只留全体课（无组账号）。
+ * 分组字段统一取 groupScope || group || groupTag（sessions 用 group、personal 用 groupTag）。
  */
-function aggregateOverview(sessions, personal, shifts, totalWeeks, currentWeek) {
+function aggregateOverview(sessions, personal, shifts, totalWeeks, currentWeek, viewGroup) {
+  const g = String(viewGroup == null ? 'ALL' : viewGroup);
+  const inGroup = (it) => {
+    if (g === 'ALL') return true;
+    const gs = String(it.groupScope || it.group || it.groupTag || '');
+    if (g === 'A' || g === 'B') return !gs || gs === g;
+    return !gs;
+  };
   const map = {};
   const add = (src, isPersonal) => {
     (Array.isArray(src) ? src : []).forEach((it) => {
       if (!it) return;
+      if (!inGroup(it)) return;  // 按当前分组视图隔离，别组课不进总览
       const name = String(it.name || '').trim();
       if (!name || /打扫|大扫除/.test(name)) return;  // 与逐周视图同口径排除助教室
       const groupScope = it.groupScope || it.group || it.groupTag || '';
       const key = rowKey({ name, teacher: it.teacher, room: it.room, groupScope });
       const sid = Number(it.id || it.sessionId || it.courseId || 0) || 0;
       const day = (it.day != null ? it.day : it.dayOfWeek);
-      const weeks = applyShifts(sid, day, it.period, expandWeeks(it.weeks, totalWeeks), shifts);
+      // 个人选修课不套班级调课：personal_course.id 可能与 course_session.id 撞号，
+      // 误吃班级 OFF/MOVE 会把选修周的周次算错；选修只按自身 weeks 展开。
+      const weeks = isPersonal
+        ? expandWeeks(it.weeks, totalWeeks)
+        : applyShifts(sid, day, it.period, expandWeeks(it.weeks, totalWeeks), shifts);
       let row = map[key];
       if (!row) {
         row = {
@@ -161,7 +178,10 @@ function progressForCourse(course, shifts, totalWeeks, currentWeek) {
   if (!course) return { attended: 0, total: 0, text: '' };
   const sid = Number(course.sessionId || course.courseId || 0) || 0;
   const day = (course.dayOfWeek != null ? course.dayOfWeek : course.day);
-  const weeks = applyShifts(sid, day, course.period, expandWeeks(course.weeks, totalWeeks), shifts);
+  // 个人选修课同样不套班级调课（id 撞号会误吃 OFF/MOVE），只按自身 weeks 展开
+  const weeks = course.personal
+    ? expandWeeks(course.weeks, totalWeeks)
+    : applyShifts(sid, day, course.period, expandWeeks(course.weeks, totalWeeks), shifts);
   return progressOf(weeks, currentWeek);
 }
 

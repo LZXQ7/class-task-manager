@@ -31,7 +31,13 @@ Page({
     rows: [],
     groups: [],
     stampText: '',
-    hasResult: false
+    hasResult: false,
+    /* 2026-12-13：进度与「只看未完成」只派生展示数组，不改底层 rows/groups 的序号与复制逻辑 */
+    doneCount: 0,
+    totalCount: 0,
+    onlyUndone: false,
+    rowsShown: [],
+    groupsShown: []
   },
 
   onLoad(options) {
@@ -52,7 +58,7 @@ Page({
         groups: last.groups || [],
         stampText: last.stampText || '',
         hasResult: !!(last.outputMode === 'group' ? (last.groups || []).length : (last.rows || []).length)
-      });
+      }, () => this._recomputeProgress());
     }
   },
 
@@ -69,21 +75,83 @@ Page({
     this.setData({ sourceItems: d.items || [], sourceLabel: d.label || '' });
     const key = String(d.mode || '') + '|' + String(d.label || '');
     if (this._sourceKey && this._sourceKey !== key) {
-      this.setData({ rows: [], groups: [], stampText: '', hasResult: false });
+      // 切班/切组/切数据源：结果与过滤态一并复位，杜绝旧结果串到新名单（M5）
+      this.setData({
+        rows: [], groups: [], rowsShown: [], groupsShown: [],
+        doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false
+      });
     }
     this._sourceKey = key;
+  },
+
+  /** 进度与展示过滤从底层 rows/groups 派生，原序号 no/组序 title 与复制全文一字不动（M1/M5） */
+  _recomputeProgress() {
+    let total = 0, done = 0;
+    if (this.data.outputMode === 'group') {
+      (this.data.groups || []).forEach((g) => {
+        (g.list || []).forEach((it) => { total++; if (it.done) done++; });
+      });
+    } else {
+      total = (this.data.rows || []).length;
+      done = (this.data.rows || []).filter((it) => it.done).length;
+    }
+    this.setData({ totalCount: total, doneCount: done }, () => this._syncShown());
+  },
+
+  _syncShown() {
+    const only = !!this.data.onlyUndone;
+    if (this.data.outputMode === 'group') {
+      const groupsShown = (this.data.groups || []).map((g, gi) => {
+        const list = [];
+        (g.list || []).forEach((it, ri) => {
+          if (only && it.done) return;
+          list.push(Object.assign({}, it, { _ri: ri }));
+        });
+        return Object.assign({}, g, { _gi: gi, list });
+      });
+      this.setData({ groupsShown });
+    } else {
+      const rowsShown = [];
+      (this.data.rows || []).forEach((it, ri) => {
+        if (only && it.done) return;
+        rowsShown.push(Object.assign({}, it, { _ri: ri }));
+      });
+      this.setData({ rowsShown });
+    }
+  },
+
+  onOnlyUndoneTap() {
+    this.setData({ onlyUndone: !this.data.onlyUndone }, () => this._syncShown());
+  },
+
+  /** 重置勾选：全部恢复未完成并写回本地暂存，刷新进度与展示过滤 */
+  onRestoreChecks() {
+    if (!this.data.hasResult) return;
+    const apply = (arr) => (arr || []).map((it) => Object.assign({}, it, { done: false }));
+    const patch = this.data.outputMode === 'group'
+      ? { groups: (this.data.groups || []).map((g) => Object.assign({}, g, { list: apply(g.list) })) }
+      : { rows: apply(this.data.rows) };
+    this.setData(patch, () => { this._recomputeProgress(); this._save(); });
+    wx.showToast({ title: '已重置勾选', icon: 'none' });
   },
 
   onOutputChange(e) {
     const key = (e && e.detail && e.detail.key) || 'order';
     if (key === this.data.outputMode) return;
-    this.setData({ outputMode: key, rows: [], groups: [], stampText: '', hasResult: false });
+    this.setData({
+      outputMode: key, rows: [], groups: [], rowsShown: [], groupsShown: [],
+      doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false
+    });
   },
 
   onGroupByChange(e) {
     const key = (e && e.detail && e.detail.key) || 'count';
     if (key === this.data.groupBy) return;
-    this.setData({ groupBy: key, groupValue: key === 'size' ? '3' : '4', rows: [], groups: [], hasResult: false });
+    this.setData({
+      groupBy: key, groupValue: key === 'size' ? '3' : '4',
+      rows: [], groups: [], rowsShown: [], groupsShown: [],
+      doneCount: 0, totalCount: 0, onlyUndone: false, hasResult: false
+    });
   },
 
   onGroupValueInput(e) {
@@ -102,13 +170,17 @@ Page({
       const rows = rt.shuffle(items).map((it, i) => ({
         id: it.id, no: i + 1, name: it.name, done: false
       }));
-      this.setData({ rows, groups: [], stampText: stamp, hasResult: true }, () => this._save());
+      this.setData({ rows, groups: [], stampText: stamp, hasResult: true }, () => {
+        this._recomputeProgress(); this._save();
+      });
     } else {
       const groups = rt.balancedGroups(items, this.data.groupBy, this.data.groupValue).map((g, i) => ({
         title: '第' + (i + 1) + '组',
         list: g.map(it => ({ id: it.id, name: it.name, done: false }))
       }));
-      this.setData({ groups, rows: [], stampText: stamp, hasResult: true }, () => this._save());
+      this.setData({ groups, rows: [], stampText: stamp, hasResult: true }, () => {
+        this._recomputeProgress(); this._save();
+      });
     }
     rt.vibrate();
   },
@@ -135,11 +207,11 @@ Page({
           list: g.list.map((it, j) => (j === ri ? Object.assign({}, it, { done: !it.done }) : it))
         });
       });
-      this.setData({ groups }, () => this._save());
+      this.setData({ groups }, () => { this._recomputeProgress(); this._save(); });
       return;
     }
     const rows = this.data.rows.map((it, i) => (i === ri ? Object.assign({}, it, { done: !it.done }) : it));
-    this.setData({ rows }, () => this._save());
+    this.setData({ rows }, () => { this._recomputeProgress(); this._save(); });
   },
 
   onCopy() {
