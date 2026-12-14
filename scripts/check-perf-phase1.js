@@ -163,18 +163,35 @@ async function probeP1_2(src) {
 /* ============================================================
  * P1-3：media 惰性 / 去 N+1 / msgBadge
  * ============================================================ */
-function probeP1_3(src) {
+async function probeP1_3(src) {
   // require 时 music-metadata 计数必须为 0（顶层不再 require）
   let mmCount = 0;
   const origLoad = Module._load;
-  const cloudStub = { DYNAMIC_CURRENT_ENV: 'x', init() {}, getWXContext: () => ({ OPENID: 'oc-a' }), downloadFile: async () => ({ fileContent: Buffer.alloc(0) }), getTempFileURL: async () => ({ fileList: [] }) };
+  let wxOpenid = 'oc-a';
+  const memberStub = (id, openid, group, name) => ({
+    id, openid, class_id: 1, role: 'MEMBER', is_super: 0, group_tag: group,
+    status: 'ACTIVE', student_no: '260801000' + id, name,
+    bind_time: '2026-01-01 00:00:00', impersonated_id: 0
+  });
+  const cloudStub = { DYNAMIC_CURRENT_ENV: 'x', init() {}, getWXContext: () => ({ OPENID: wxOpenid }), downloadFile: async () => ({ fileContent: Buffer.alloc(0) }), getTempFileURL: async () => ({ fileList: [] }) };
   const fakePool = {
     query: async (sql, args) => {
       const s = String(sql).replace(/\s+/g, ' ');
-      if (/^SELECT \* FROM member WHERE openid = \? LIMIT 1$/.test(s)) return [[{ id: 1, openid: 'oc-a', class_id: 1, role: 'MEMBER', is_super: 0, group_tag: 'A', status: 'ACTIVE', student_no: '2608010001', name: '甲' }]];
-      if (/impersonation/.test(s)) return [[]];
-      if (/^SELECT id FROM `class` WHERE is_demo = 1$/.test(s)) return [[]];
-      if (/^SELECT COUNT\(\*\) AS unreadCount/.test(s)) return [[{ unreadCount: 2 }]];
+      /* 严格判据：占位符数 === 实参长度。缺参立即模拟线上 ER_WRONG_ARGUMENTS，
+         信号源与防护目标同一集合（M2）；demoIds 非空时 3 个 ? 必须传 3 个参数。 */
+      const ph = (String(sql).match(/\?/g) || []).length;
+      if (ph !== (args || []).length) {
+        const e = new Error('ER_WRONG_ARGUMENTS placeholders=' + ph + ' args=' + (args || []).length);
+        e.code = 'ER_WRONG_ARGUMENTS';
+        throw e;
+      }
+      if (/^SELECT m\.\*, \(SELECT member_id FROM impersonation WHERE openid = \? LIMIT 1\) AS impersonated_id FROM member m WHERE m\.openid = \? LIMIT 1$/.test(s))
+        return [[wxOpenid === 'oc-x' ? memberStub(2, 'oc-x', 'X', '辅导员') : memberStub(1, 'oc-a', 'A', '甲')]];
+      if (/^SELECT id FROM `class` WHERE is_demo = 1$/.test(s)) return [[{ id: 9 }]];   // demoIds 非空：覆盖线上 500 分支
+      if (/^SELECT bind_time FROM member WHERE id = \?/.test(s)) return [[{ bind_time: '2026-01-01 00:00:00' }]];
+      if (/^SELECT COUNT\(\*\) AS unreadCount/.test(s))
+        // 辅导员闸门命中（0 = 1）⇒ 角标恒 0；普通成员返回 2
+        return [[{ unreadCount: /0 = 1 OR n\.publisher_id/.test(s) ? 0 : 2 }]];
       if (/^SELECT n\.id, n\.title/.test(s)) {
         // msgList 主查询：3 行罐头数据，用于验证批量预聚合只发 1 条
         return [[
@@ -185,6 +202,7 @@ function probeP1_3(src) {
       }
       if (/^SELECT 'member' AS kind/.test(s)) return [[]];
       if (/^SELECT CASE n\.scope/.test(s)) return [[]];
+      if (/impersonation/.test(s)) return [[]];
       if (/^SELECT notice_id FROM notice_msg_target WHERE member_id = \?$/.test(s)) return [[]];
       if (/^SELECT notice_id FROM notice_msg_class WHERE class_id = \?$/.test(s)) return [[]];
       return [[]];
@@ -201,10 +219,13 @@ function probeP1_3(src) {
   let main = null;
   const mediaPath = path.join(ROOT, 'cloudfunctions/media/index.js');
   try {
-    // 用真 require 加载生产文件（父模块路径正确，nested require 才解析得到）；
-    // 源码被变异时 probe 会用 next.media，但反向变异 P1-3 只改顶层 require 文本，
-    // 结构判据直接读 src.media 即可，故这里始终加载磁盘上的真源码。
-    main = require(mediaPath).main;
+    // 从内存源码编译：正向测磁盘真源码、反向测变异体，信号源与防护目标同一集合（M2）。
+    // Module 父节点设为当前模块，嵌套 require('./common/*') 仍按真实路径解析。
+    const mod = new Module(mediaPath, module);
+    mod.filename = mediaPath;
+    mod.paths = Module._nodeModulePaths(path.dirname(mediaPath));
+    mod._compile(src.media, mediaPath);
+    main = mod.exports.main;
   } finally { Module._load = origLoad; }
   if (mmCount !== 0) return false;
   if (!main) return false;
@@ -221,6 +242,13 @@ function probeP1_3(src) {
   if (!/msgBadge: C\('media', 'msgBadge'\)/.test(read('miniprogram/utils/api.js'))) return false;
   const home = read('miniprogram/pages/home/index.js');
   if (!/api\.msgBadge\(\{\}/.test(home) || !/catch\(\(\) => fallback\(\)\)/.test(home)) return false;
+  // 真跑①：demoIds=[9] 非空、占位符 3 = 实参 3 ⇒ 普通成员角标正常返回（不再 50000）
+  const asMember = await main({ action: 'msgBadge' });
+  if (!asMember || asMember.errCode !== 0 || !asMember.data || asMember.data.unreadCount !== 2) return false;
+  // 真跑②：辅导员与 msgList 同口径（只看自己发布的，角标不算自己的）⇒ 恒 0
+  wxOpenid = 'oc-x';
+  const asCounselor = await main({ action: 'msgBadge' });
+  if (!asCounselor || asCounselor.errCode !== 0 || !asCounselor.data || asCounselor.data.unreadCount !== 0) return false;
   return true;
 }
 
@@ -336,6 +364,10 @@ const PROBES = {
       apply: (s) => s.replace('const maxRetry = RETRY.delays.length;', 'const maxRetry = 0;') },
     { k: 'P1-3', file: 'media', name: 'music-metadata 恢复顶层加载',
       apply: (s) => s.replace("const { getPool } = require('./common/db');", "const mm = require('music-metadata');\nconst { getPool } = require('./common/db');") },
+    { k: 'P1-3', file: 'media', name: 'msgBadge cntRows 漏传 demoIds（占位符3≠实参1 → 50000）',
+      apply: (s) => s.replace('WHERE (${forMe}) AND r.member_id IS NULL ${commonWhere}`,\n        [me.id, ...demoIds, ...demoIds]', 'WHERE (${forMe}) AND r.member_id IS NULL ${commonWhere}`,\n        [me.id]') },
+    { k: 'P1-3', file: 'media', name: '辅导员角标闸门被删（与 msgList 口径漂移）',
+      apply: (s) => s.replace('AND (${isCounselor ? 0 : 1} = 1 OR n.publisher_id = ${me.id})`;', 'AND (1 = 1)`;') },
     { k: 'P1-4', file: 'week', name: '缓存 TTL 归零（60s 热缓存失效）',
       apply: (s) => s.replace('const MEMO_TTL = 60 * 1000;', 'const MEMO_TTL = 0;') },
     { k: 'P1-5', file: 'duty', name: '重复查 class 表恢复',

@@ -13,7 +13,15 @@ const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const BASE = '7f806dd';
-const VERSION = '1.0.9.45';
+// M1 单一真源：版本号从 config.js 的 APP_VERSION 动态读取，支持 --version= 覆盖（杜绝三脚手架硬编码漂移）
+const CONFIG = path.join(ROOT, 'miniprogram', 'utils', 'config.js');
+function appVersion() {
+  const m = fs.readFileSync(CONFIG, 'utf8').match(/const\s+APP_VERSION\s*=\s*'([^']+)'/);
+  if (!m) throw new Error('config.js 缺少 APP_VERSION 真源');
+  return m[1];
+}
+const vArg = process.argv.find((a) => a.indexOf('--version=') === 0);
+const VERSION = vArg ? vArg.slice('--version='.length) : appVersion();
 const OUT = path.join(ROOT, 'outputs', 'verify', VERSION);
 const WARMUP = 3, SAMPLES = 15;
 
@@ -122,6 +130,8 @@ function mMedia(C, B) {
 
 /* 指标 4：guard 鉴权 SQL 合并（3→1） */
 function mGuard(C, B) {
+  const schedule = cur('cloudfunctions/schedule/index.js');
+  const cron = cur('cloudfunctions/cron-weekly/index.js');
   const n = (s) => {
     const g = s.replace(/'\s*\+\s*'/g, '').replace(/\s+/g, ' ');
     return /SELECT m\.\*, \(SELECT member_id FROM impersonation/.test(g) ? 1 : 3;
@@ -130,8 +140,12 @@ function mGuard(C, B) {
   return { id: 'P1-4', name: 'guard 单次鉴权 SQL 数', before, after, unit: 'queries',
     delta: '-' + ((1 - after / before) * 100).toFixed(0) + '%', method: 'source-analysis',
     pass: after <= before && after <= 2,
+    // freshWired 是 schedule / cron-weekly 的游标直读计数，不是 guard 副本里的计数（M1 同源口径）
     detail: { memoTTL: /MEMO_TTL = 60 \* 1000/.test(cur('cloudfunctions/common/week.js')),
-      freshWired: (C.match(/getConfig\([^)]*\{ fresh: true \}/g) || []).length } };
+      scheduleFresh: (schedule.match(/getConfig\([^)]*\{ fresh: true \}/g) || []).length,
+      cronFresh: (cron.match(/getConfig\([^)]*\{ fresh: true \}/g) || []).length,
+      freshWired: (schedule.match(/getConfig\([^)]*\{ fresh: true \}/g) || []).length
+        + (cron.match(/getConfig\([^)]*\{ fresh: true \}/g) || []).length } };
 }
 
 /* 指标 5：duty.today 并行（Promise.all 数，0→≥2） */

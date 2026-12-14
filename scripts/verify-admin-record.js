@@ -12,7 +12,15 @@ const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const VERSION = '1.0.9.45';
+// M1 单一真源：版本号从 config.js 的 APP_VERSION 动态读取，支持 --version= 覆盖（杜绝三脚手架硬编码漂移）
+const CONFIG = path.join(ROOT, 'miniprogram', 'utils', 'config.js');
+function appVersion() {
+  const m = fs.readFileSync(CONFIG, 'utf8').match(/const\s+APP_VERSION\s*=\s*'([^']+)'/);
+  if (!m) throw new Error('config.js 缺少 APP_VERSION 真源');
+  return m[1];
+}
+const vArg = process.argv.find((a) => a.indexOf('--version=') === 0);
+const VERSION = vArg ? vArg.slice('--version='.length) : appVersion();
 const OUT = path.join(ROOT, 'outputs', 'verify', VERSION);
 const SHOT = path.join(OUT, 'screenshots');
 const PUBLIC = path.join(ROOT, 'cloudfunctions', 'admin-web', 'public');
@@ -37,8 +45,20 @@ const MEMBERS = Array.from({ length: 8 }, (_, i) => ({
   bound: true, status: 'ACTIVE', lastDutyAt: '2026-12-10', dutyCount: 3 + i, note: ''
 }));
 const NOTICES = [
-  { id: 1, title: '第16周值日安排', content: '请各位同学按时到岗', publisherName: '系统', createdAt: '2026-12-14 09:00', ackCount: 12, recipientCount: 42, canSeeAck: true, isPublisher: false, images: null, linkUrl: '', linkName: '', popup: 0, acked: 1 }
+  { id: 1, title: '第16周值日安排', content: '请各位同学按时到岗', publisherName: '系统', createdAt: '2026-12-14 09:00', needAck: 1, ackCount: 12, recipientCount: 42, scopeText: '全班', canSeeAck: true, isPublisher: false, images: null, linkUrl: '', linkName: '', popup: 0, acked: 1 }
 ];
+/* 与 admin-web/public/app.js 真实契约对齐：
+ *  成员页读 data.items/page/total；考勤读 data.items + data.stat，按成员视角读 data.list + data.stat；
+ *  通知页读 data.items + data.needAckCount。旧 mock 只给 rows/stats ⇒ 页面停在加载中 / 显示 undefined。 */
+const SESSIONS = [
+  { sessionId: 101, classDate: '2026-12-10', period: 1, courseName: '软件工程', scope: 'ALL', normal: 38, late: 3, absent: 1, marked: 42 }
+];
+const ATT_STAT = { normal: 38, late: 3, absent: 1, marked: 42 };
+const MEMBER_STATS = MEMBERS.map((m, i) => ({
+  memberId: m.id, studentNo: m.studentNo, name: m.name, groupTag: m.groupTag,
+  absent: i % 2, late: i % 3, lateMinutes: (i % 3) * 5, leave: 0, anomaly: (i % 2) + (i % 3)
+}));
+const MEMBER_ATT_STAT = { absent: 4, late: 3, lateMinutes: 10, leave: 0 };
 function apiData(url) {
   const p = url.split('?')[0];
   if (p === '/admin/api/me') return {
@@ -46,11 +66,14 @@ function apiData(url) {
     classes: CLASSES, perms: ['overview', 'members', 'leave', 'fee', 'notice', 'attendance', 'countdown', 'course', 'duty', 'swap', 'config', 'class', 'audit', 'speech', 'perm']
   };
   if (p === '/admin/api/overview') return { ok: true, data: { stats: { classCount: 2, memberCount: 80, boundCount: 76, sessionCount: 232, adminCount: 3, audit7d: 18 }, classes: CLASSES, notices: NOTICES } };
-  if (p.indexOf('/admin/api/members') === 0) return { ok: true, data: { rows: MEMBERS, list: MEMBERS, total: 8, stats: { total: 8, bound: 8 } } };
-  if (p.indexOf('/admin/api/attendance') === 0) return { ok: true, data: { rows: MEMBERS, stats: { total: 8, present: 7, late: 1 }, memberStats: MEMBERS } };
-  if (p.indexOf('/admin/api/notice') === 0) return { ok: true, data: { rows: NOTICES, list: NOTICES, total: 1 } };
+  if (p.indexOf('/admin/api/members') === 0) return { ok: true, data: { items: MEMBERS, rows: MEMBERS, list: MEMBERS, total: MEMBERS.length, page: 1, stats: { total: 8, bound: 8 } } };
+  if (p.indexOf('/admin/api/attendance/member-stats') === 0) return { ok: true, data: { list: MEMBER_STATS, items: MEMBER_STATS, stat: MEMBER_ATT_STAT, stats: MEMBER_ATT_STAT } };
+  if (p.indexOf('/admin/api/attendance/detail') === 0) return { ok: true, data: { items: MEMBER_STATS, date: '2026-12-10', period: 1, courseName: '软件工程' } };
+  if (p.indexOf('/admin/api/attendance/member-detail') === 0) return { ok: true, data: { list: MEMBER_STATS } };
+  if (p.indexOf('/admin/api/attendance') === 0) return { ok: true, data: { items: SESSIONS, rows: SESSIONS, stat: ATT_STAT, stats: ATT_STAT } };
+  if (p.indexOf('/admin/api/notice') === 0) return { ok: true, data: { items: NOTICES, rows: NOTICES, list: NOTICES, total: 1, needAckCount: 1 } };
   if (p.indexOf('/admin/api/classes') === 0) return { ok: true, data: CLASSES };
-  if (p.indexOf('/admin/api/leave') === 0 || p.indexOf('/admin/api/fee') === 0 || p.indexOf('/admin/api/duty') === 0) return { ok: true, data: { rows: [], list: [], total: 0, stats: {} } };
+  if (p.indexOf('/admin/api/leave') === 0 || p.indexOf('/admin/api/fee') === 0 || p.indexOf('/admin/api/duty') === 0) return { ok: true, data: { rows: [], list: [], items: [], total: 0, stats: {} } };
   if (p.indexOf('/admin/api/auth/') === 0) return { ok: true, data: {} };
   return { ok: true, data: {} };
 }
@@ -152,12 +175,24 @@ let chrome = null, srv = null, ws = null;
   if (!ready) throw new Error('后台主界面未就绪（导航未出现）—— mock 数据契约可能不匹配');
   console.log('  [OK] 后台主界面就绪（/api/me 内存会话）');
 
+  // 每页就绪特征（来自 app.js 真实渲染文案），等真实内容而非固定 sleep
+  const READY = { overview: '各班规模', member: '不含测试账号', attendance: '课堂考勤', notice: '班级通知' };
   const shots = [];
   for (let i = 0; i < VIEWS.length; i++) {
     const v = VIEWS[i];
     const clicked = await cdp.evaluate("(function(){var b=document.querySelector('[data-view=\"" + v.key + "\"]');if(b){b.click();return true}return false})()");
     if (!clicked) throw new Error('导航项未找到: ' + v.key);
-    await sleep(900);
+    let viewReady = false;
+    for (let k = 0; k < 50; k++) {
+      try {
+        viewReady = await cdp.evaluate("(function(){var h=document.querySelector('#view');if(!h)return false;var t=h.textContent||'';return t.indexOf(" + JSON.stringify(READY[v.key] || '') + ")>=0 && t.indexOf('加载中')<0})()");
+      } catch (_) { viewReady = false; }
+      if (viewReady) break;
+      await sleep(120);
+    }
+    if (!viewReady) throw new Error('视图渲染未就绪（或仍停在加载中）: ' + v.key);
+    // 卡片飞入/数字滚动动画尚未落定，等一拍再截，避免证据帧发白看不清
+    await sleep(650);
     const file = path.join(SHOT, String(i + 1).padStart(2, '0') + '-' + v.key + '.png');
     const size = await cdp.screenshot(file);
     shots.push({ view: v.key, label: v.label, file: path.relative(ROOT, file), bytes: size });
@@ -180,7 +215,7 @@ let chrome = null, srv = null, ws = null;
   let perf = null;
   try { perf = JSON.parse(fs.readFileSync(path.join(OUT, 'perf-diff.json'), 'utf8')); } catch (_) { /* noop */ }
   const lines = [
-    '# 1.0.9.45 实跑验证报告', '',
+    '# ' + VERSION + ' 实跑验证报告', '',
     '## 性能前后对比（bench-perf.js）', '',
     '| 指标 | 前 | 后 | 单位 |', '|---|---|---|---|'
   ];

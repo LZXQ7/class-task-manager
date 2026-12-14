@@ -1032,7 +1032,9 @@ const routes = {
     handler: async (payload, ctx) => {
       const me = guard.requireBind(ctx);
       const myClassId = guard.classIdOf(ctx);
-      const meIsCommittee = (ctx.member.role === 'ADMIN' && ctx.member.is_super !== 1 && ctx.member.group_tag !== 'X');
+      // 与 msgList 同口径：辅导员只负责发布、不接收普通通知（guard.isCounselor 单一真源）
+      const isCounselor = guard.isCounselor(ctx.member);
+      const meIsCommittee = (ctx.member.role === 'ADMIN' && ctx.member.is_super !== 1 && !isCounselor);
       const pool = getPool();
       const demoIds = await guard.demoClassIds(pool);
       const isDemo = await guard.isDemoMember(pool, ctx, demoIds);
@@ -1057,13 +1059,15 @@ const routes = {
            AND (n.title NOT IN ('请假已通过', '请假未通过') OR EXISTS (
                  SELECT 1 FROM notice_msg_target t3 WHERE t3.notice_id = n.id AND t3.member_id = ${me.id}))
            ${isDemo ? '' : "AND n.created_at > COALESCE((SELECT bind_time FROM member WHERE id = " + me.id + " AND student_no NOT LIKE '0000000000%'), '2000-01-01')"}
-           ${demoClause}`;
+           ${demoClause}
+           /* 与 msgList 同口径：辅导员只看自己发布的，而角标排除自己发布的 ⇒ 角标恒 0 */
+           AND (${isCounselor ? 0 : 1} = 1 OR n.publisher_id = ${me.id})`;
       const [cntRows] = await pool.query(
         `SELECT COUNT(*) AS unreadCount
            FROM notice_msg n
            LEFT JOIN notice_msg_read r ON r.notice_id = n.id AND r.member_id = ?
           WHERE (${forMe}) AND r.member_id IS NULL ${commonWhere}`,
-        [me.id]
+        [me.id, ...demoIds, ...demoIds]
       );
       const [popRows] = await pool.query(
         `SELECT n.id, n.title, n.content, n.images, n.link_url, n.link_name, n.popup
@@ -1071,7 +1075,7 @@ const routes = {
            LEFT JOIN notice_popup_seen ps ON ps.notice_id = n.id AND ps.member_id = ?
           WHERE n.popup = 1 AND ps.notice_id IS NULL AND (${forMe}) ${commonWhere}
           ORDER BY n.id DESC LIMIT 1`,
-        [me.id]
+        [me.id, ...demoIds, ...demoIds]
       );
       const p = popRows[0] || null;
       return {
