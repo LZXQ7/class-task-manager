@@ -1,7 +1,7 @@
 /**
  * 云函数：media —— 附件与内容安全（开发文档 8.2 #7 / 第 10、11、14 章）
  * action: attachList / deleteAttachment / markNoticeRead / publishNotice
- *         msgPublish / msgList / msgRead（班级文字通知：全体或指定成员、可选确认收到、在线文档链接）
+ *         msgPublish / msgList / msgRead / msgAckDetail（班级文字通知：全体或指定成员、可选确认收到、在线文档链接）
  *         testRemind（向本人发一条值日提醒模板测试消息，验证订阅链路）
  *         appNoticePublish / appNoticeLatest / appNoticeSeen（更新公告：超管发、全员主页弹一次）
  * 校验链：云端魔数 → 大小 → 时长（音频）→ 异步送审（先审后显）
@@ -295,6 +295,21 @@ async function pushNoticeMsg(pool, title, content, scope, memberIds, classIds, e
     }
   }
   return { receivers: rows.length, sent, refused, failed };
+}
+
+/**
+ * 回执明细的纯划分函数（2026-12-14）：收件人名单按已读集合切成「已读 / 未读」两段。
+ * 抽出来给 msgAckDetail 与门禁行为回放共用同一真源（M1/M5），避免两处各写一遍口径漂移。
+ * @param {Array<{id,name,student_no}>} rows 收件人（已排除发布人 / 辅导员 / 测试号）
+ * @param {Array<number>|Set<number>} readIds 已读成员 id
+ */
+function partitionAck(rows, readIds) {
+  const read = readIds instanceof Set ? readIds : new Set(readIds || []);
+  const toView = (r) => ({ name: r.name, seq: week.seqOf(r.student_no) });
+  return {
+    ackedList: rows.filter(r => read.has(Number(r.id))).map(toView),
+    unackedList: rows.filter(r => !read.has(Number(r.id))).map(toView)
+  };
 }
 
 const routes = {
@@ -851,6 +866,78 @@ const routes = {
         });
       }
       return out;
+    }
+  },
+
+  /**
+   * 通知回执未读/已读明细（只读，2026-12-14 三项体验优化之一）。
+   * 复用 msgList 同源的 canSeeAck（发布人 / 超管 / 班级视角辅导员）与按 scope 的
+   * 收件人口径（ACTIVE / 非辅导员 / 非测试号 / 排除发布人），返回 {未读, 已读} 名单。
+   * ⚠️ 只读：不做任何写库、不入 review-demo 写名单；无权或通知不可见时静默返回空名单，
+   *    不泄漏「请假结果 / 日程提醒」等定向通知的回执（与 msgList 隐私收窄同闸）。
+   */
+  msgAckDetail: {
+    auth: { needBind: true },
+    handler: async (payload, ctx) => {
+      const me = guard.requireBind(ctx);
+      const isSuper = guard.isSuper(ctx.member);
+      const pool = getPool();
+      const noticeId = Number(payload && payload.noticeId) || 0;
+      if (!noticeId) throw new BizError(41001, '通知参数错误');
+      const viewClassId = await resolveViewClassId(pool, ctx, payload);
+      const [rows] = await pool.query(
+        'SELECT id, scope, class_id, publisher_id FROM notice_msg WHERE id = ?', [noticeId]);
+      const n = rows[0];
+      if (!n) return { unackedList: [], ackedList: [] };
+      // 与 msgList 同源的 canSeeAck：发布人自己 / 超管 / 正在按班管理的辅导员
+      const canSeeAck = (Number(n.publisher_id) === me.id) || isSuper || viewClassId > 0;
+      if (!canSeeAck) return { unackedList: [], ackedList: [] };
+      // 可见性闸（软删 / 演示域隔离 / 定向通知隐私 / 班级归属）与 msgRead 共用同一口径，
+      // 防止绕过列表直接探测他人通知的回执。
+      if (!await noticeTouchable(pool, ctx, payload, noticeId)) return { unackedList: [], ackedList: [] };
+      const publisherId = Number(n.publisher_id) || 0;
+      // 收件人集合：四类 scope 逐字套用 msgList / 接收人口径唯一来源
+      let recRows = [];
+      if (n.scope === 'ALL') {
+        const [rs] = await pool.query(
+          `SELECT id, name, student_no FROM member
+            WHERE status = 'ACTIVE' AND id <> ? AND group_tag <> 'X'
+              AND student_no NOT LIKE '0000000000%'
+              AND (class_id = ? OR (class_id = 0 AND class_id IN (
+                    SELECT nc.class_id FROM notice_msg_class nc WHERE nc.notice_id = ?)))
+            ORDER BY student_no`,
+          [publisherId, Number(n.class_id) || 0, noticeId]
+        );
+        recRows = rs;
+      } else if (n.scope === 'COMMITTEE') {
+        const [rs] = await pool.query(
+          `SELECT id, name, student_no FROM member
+            WHERE role = 'ADMIN' AND is_super = 0 AND group_tag <> 'X'
+              AND student_no NOT LIKE '0000000000%' AND status = 'ACTIVE'
+              AND openid IS NOT NULL AND id <> ?
+            ORDER BY student_no`,
+          [publisherId]
+        );
+        recRows = rs;
+      } else {
+        // POSITION / PICK：按人发的通知，收件人即 target 表
+        const [rs] = await pool.query(
+          `SELECT mm.id, mm.name, mm.student_no FROM notice_msg_target t
+              JOIN member mm ON mm.id = t.member_id
+            WHERE t.notice_id = ? AND mm.id <> ?
+            ORDER BY mm.student_no`,
+          [noticeId, publisherId]
+        );
+        recRows = rs;
+      }
+      // 已读集合：与 msgList 的 ackList 同一份 SQL（排除发布人 / 辅导员 / 测试号）
+      const [readRows] = await pool.query(
+        `SELECT x.member_id FROM notice_msg_read x JOIN member mm ON mm.id = x.member_id
+          WHERE x.notice_id = ? AND x.member_id <> ? AND mm.group_tag <> 'X'
+            AND mm.student_no NOT LIKE '0000000000%'`,
+        [noticeId, publisherId]
+      );
+      return partitionAck(recRows, readRows.map(r => Number(r.member_id)));
     }
   },
 

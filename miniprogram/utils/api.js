@@ -251,6 +251,8 @@ module.exports = {
   msgPublish: C('media', 'msgPublish'),
   msgList: C('media', 'msgList'),
   msgRead: C('media', 'msgRead'),
+  /** 回执未读/已读明细（只读；接口未部署时前端静默降级） */
+  msgAckDetail: C('media', 'msgAckDetail'),
   /** 标记「发布通知」附带的一次性弹窗已看过（v1.0.5，写 notice_popup_seen） */
   msgPopupSeen: C('media', 'msgPopupSeen'),
   msgDelete: C('media', 'msgDelete'),

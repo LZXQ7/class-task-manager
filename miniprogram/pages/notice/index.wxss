@@ -588,3 +588,52 @@
   background: var(--danger-bg);
 }
 .t-dark .rc-clear { color: var(--danger); }
+
+/* 回执明细弹层（2026-12-14）：双段切换 + 名单行，纯只读 */
+.ad { padding: 8rpx 0 24rpx; }
+.ad-tabs {
+  display: flex;
+  flex-direction: row;
+  gap: 12rpx;
+  margin-bottom: 18rpx;
+}
+.ad-tab {
+  flex: 1;
+  height: 68rpx;
+  line-height: 68rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: var(--text-2);
+  background: var(--bg-fill);
+  border-radius: 999rpx;
+}
+.ad-tab.on {
+  color: var(--brand);
+  background: var(--brand-light);
+  font-weight: 600;
+}
+.ad-tip {
+  padding: 40rpx 0;
+  text-align: center;
+  font-size: 25rpx;
+  color: var(--text-3);
+}
+.ad-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 20rpx;
+  padding: 18rpx 8rpx;
+  border-bottom: 2rpx solid var(--bg-fill);
+}
+.ad-seq {
+  flex: 0 0 84rpx;
+  font-size: 24rpx;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.ad-name {
+  flex: 1;
+  font-size: 27rpx;
+  color: var(--text-1);
+}

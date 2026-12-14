@@ -88,7 +88,10 @@ function audit(S) {
     '普通成员 / 学生班委：恒回落 0（没有跨班视角，传别班也只看本班）');
 
   /* ---------------- ② msgList 双分支 ---------------- */
-  const listSeg = section(media, 'msgList: {', 'msgDelete: {');
+  // 边界必须停在新增的只读 action 之前：msgAckDetail 也复用了 resolveViewClassId /
+  // noticeTouchable，若把它算进 msgList 段，变异「msgList 不调 resolveViewClassId」
+  // 会被新调用点顶住而假通过（M2，2026-12-14 实测）。
+  const listSeg = section(media, 'msgList: {', 'msgAckDetail: {');
   ok(!!listSeg, '解析到 msgList 段（解析不到直接判失败，防止判据空转）');
   ok(/resolveViewClassId\(pool, ctx, payload\)/.test(listSeg),
     'msgList 真的调了 resolveViewClassId');
@@ -101,8 +104,11 @@ function audit(S) {
   /* ---------------- ③ 读写单条：同口径 ---------------- */
   ok(/async function noticeTouchable\(pool, ctx, payload, noticeId\)/.test(media),
     'msgRead / msgDelete 共用 noticeTouchable（消灭双份可见性 SQL）');
-  ok((media.match(/noticeTouchable\(/g) || []).length >= 3,
-    '两处调用点都真的用了它（定义 1 + 调用 ≥2）');
+  // 只数真实调用点（带 await）：定义 `async function noticeTouchable(` 不带 await；
+  // 2026-12-14 新增 msgAckDetail 只读 action 后调用点为 msgRead / msgDelete / msgAckDetail 三处，
+  // 仍以「≥3」钉死，删任一处必红（旧写法把定义也计入，新增调用点后会被变异顶成假绿）。
+  ok((media.match(/await noticeTouchable\(/g) || []).length >= 3,
+    'msgRead / msgDelete / msgAckDetail 三处都真的用了它（调用 ≥3）');
   ok(/canAck: !!r\.need_ack && !isPublisher && !r\.acked && forMe/.test(media),
     '后端算 canAck（按班管理时看到的别班通知不给「确认收到」按钮）');
   ok(/canSeeAck = \(r\.publisher_id === me\.id\) \|\| isSuper \|\| viewClassId > 0/.test(media),

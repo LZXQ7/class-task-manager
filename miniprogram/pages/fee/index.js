@@ -11,6 +11,7 @@ const api = require('../../utils/api');
 const util = require('../../utils/util');
 const request = require('../../utils/request');
 const theme = require('../../utils/theme');
+const feeMoney = require('../../utils/fee-money');
 
 /** 经费数据默认形状（与后端 feeSummary 对齐；未拉到时先用它占位） */
 const EMPTY_FUND = {
@@ -75,7 +76,10 @@ Page({
     /** 2026-12-09 方案三：余额消耗进度条（纯展示派生，不改后端余额口径） */
     feeProgress: { percent: 0, width: '0%', text: '0%', cls: 'empty', over: false, low: false },
     /** 月度折叠态真源（页内内存，不落 storage）：key → 是否展开；切班/切类型复位 */
-    feeMonthOpen: {}
+    feeMonthOpen: {},
+    /* 2026-12-14 三项体验优化：整数分预扣余额预览 + 常用备注胶囊 */
+    feePreview: null,
+    feeNoteCaps: []
   },
 
   onLoad(options) {
@@ -146,7 +150,16 @@ Page({
       feeCanManage: canManage,
       navTitle: type === 'class' ? '班费' : '团费'
     });
+    // 2026-12-14：切班/切经费同步重算备注胶囊与预扣预览（单一真源 fee-money）
+    this.setData({ feeNoteCaps: feeMoney.topNotes(fund && fund.records, 6) });
+    this._refreshPreview();
     this._refreshGroups();
+  },
+  /** 表单金额/编辑态变化时重算预计余额（整数分，编辑态回补原金额差额） */
+  _refreshPreview() {
+    this.setData({
+      feePreview: feeMoney.previewBalance(this.data.feeActive, this.data.feeAmount, this.data.feeEditId)
+    });
   },
 
   /* ---------------- 班费 / 团费（从首页迁出，逻辑不变） ---------------- */
@@ -386,6 +399,7 @@ Page({
   onFeeAddOpen() {
     if (!this.data.feeCanManage) return;
     this.setData({ feeView: 'form', feeViewAnim: 'vp-anim', feeEditId: 0, feeAmount: '', feeNote: '', feeImages: [] });
+    this._refreshPreview();
   },
   /**
    * 2026-12-03 方案二：记录卡「编辑」入口，复用同一张内联表单。
@@ -404,6 +418,7 @@ Page({
       feeAmount: String(rec.amount), feeNote: rec.note || '',
       feeImages: (rec.images || []).slice()
     });
+    this._refreshPreview();
   },
   /** 给「已有消费记录」补图（仅管理人；当前图数 < 9 才能补）。选图即上传追加，不进表单。 */
   onFeeAppendTap(e) {
@@ -453,9 +468,22 @@ Page({
   onFeeFormBack() {
     this.setData({ feeView: 'list', feeViewAnim: 'vp-anim', feeAmount: '', feeNote: '', feeImages: [] });
     this.setData({ feeEditId: 0 });
+    this._refreshPreview();
   },
-  onFeeAmountInput(e) { this.setData({ feeAmount: String(e.detail.value || '') }); },
+  onFeeAmountInput(e) {
+    this.setData({ feeAmount: String(e.detail.value || '') }, () => this._refreshPreview());
+  },
   onFeeNoteInput(e) { this.setData({ feeNote: String(e.detail.value || '') }); },
+  /** 搜索框一键清空：清词后由 _refreshGroups 恢复用户此前的月度折叠态 */
+  onFeeSearchClear() {
+    this.setData({ feeSearch: '' }, () => this._refreshGroups());
+  },
+  /** 常用备注胶囊：点一下回填备注（仅表单态可见） */
+  onFeeNoteTap(e) {
+    const note = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.note) || '');
+    if (!note) return;
+    this.setData({ feeNote: note });
+  },
   onFeePickImage() {
     if (util.readonlyBlocked()) return;   // 只读预览（演示班 / 体验版）：不选图
     if (this.data.feeEditId) return;       // 编辑态不改图（新增/删除仍走卡片「追加图片」）

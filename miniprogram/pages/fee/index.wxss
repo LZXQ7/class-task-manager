@@ -160,3 +160,46 @@
 /* 表单视图的态标识（2026-12-03 方案二） */
 .fee-form-title { margin-bottom: 16rpx; font-size: 30rpx; font-weight: 600; color: var(--text-1); }
 .fee-edit-tip { margin-top: 12rpx; font-size: 22rpx; line-height: 1.5; color: var(--text-3); }
+
+/* 2026-12-14：整数分预扣余额预览（仅表单态，超支温和警示不阻断保存） */
+.fee-preview {
+  margin-top: 12rpx;
+  padding: 10rpx 18rpx;
+  border-radius: 16rpx;
+  background: var(--bg-fill);
+  font-size: 23rpx;
+  color: var(--text-2);
+}
+.fee-preview.over { color: var(--warning); }
+/* 搜索框一键清空（非空才出现，catchtap 不触发输入） */
+.fee-search-wrap { position: relative; }
+.fee-search { padding-right: 64rpx; }
+.fee-search-clear {
+  position: absolute;
+  top: 16rpx;
+  right: 12rpx;
+  width: 56rpx;
+  height: 56rpx;
+  line-height: 52rpx;
+  text-align: center;
+  border-radius: 999rpx;
+  font-size: 34rpx;
+  color: var(--text-3);
+  background: var(--brand-light);
+}
+/* 常用备注胶囊（从当前记录派生，点一下回填备注） */
+.fee-note-caps {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
+.fee-note-cap {
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  background: var(--bg-fill);
+  color: var(--text-2);
+  font-size: 23rpx;
+  line-height: 34rpx;
+}

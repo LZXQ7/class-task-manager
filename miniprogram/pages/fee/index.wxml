@@ -74,6 +74,10 @@
         <text class="fee-bal-num">¥{{feeActive.balanceText}}</text>
         <!-- 只读小字：总额 / 已消费，用来核对 -->
         <text class="fee-bal-sub">总额 ¥{{feeActive.totalText}} · 已消费 ¥{{feeActive.expenseText}}</text>
+        <!-- 2026-12-14：记账时按整数分预扣预览（编辑态回补原金额差额）；超支只温和警示、不阻断保存 -->
+        <view wx:if="{{feeView === 'form' && feeAmount && feePreview}}" class="fee-preview {{feePreview.over ? 'over' : ''}}">
+          提交后预计余额 ¥{{feePreview.text}}{{feePreview.over ? ' · 提交后将超支' : ''}}
+        </view>
         <!-- 2026-12-09 方案三：消耗进度条（已支出占总额比例；0%/超支/低余额/深浅色均有确定态） -->
         <view class="fee-prog {{feeProgress.cls}}">
           <view class="fee-prog-track"><view class="fee-prog-fill" style="width:{{feeProgress.width}}"></view></view>
@@ -92,7 +96,10 @@
         <view class="fee-rec-head">消费明细</view>
         <!-- 2026-12-03 方案二：本地搜索（备注/经手人）+ 按「YYYY年M月」分组展示月小计与笔数。
              ⚠️ 全部是展示层派生（JS 的 feeGroups），不改动 feeClass/feeLeague 与余额口径。 -->
-        <input class="fee-search" value="{{feeSearch}}" placeholder="搜索备注或经手人" placeholder-class="f-ph" bindinput="onFeeSearchInput" />
+        <view class="fee-search-wrap">
+          <input class="fee-search" value="{{feeSearch}}" placeholder="搜索备注或经手人" placeholder-class="f-ph" bindinput="onFeeSearchInput" />
+          <view wx:if="{{feeSearch}}" data-pressable class="fee-search-clear" catchtap="onFeeSearchClear" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">×</view>
+        </view>
         <view class="fee-month" wx:for="{{feeGroups}}" wx:for-item="grp" wx:for-index="monthIdx" wx:key="key">
           <!-- 2026-12-09 方案三：月头可点折叠/展开（纯展示层）；「复制本月」catchtap 阻断冒泡不误折叠 -->
           <view
@@ -157,6 +164,10 @@
         <view class="np-field">
           <view class="np-label">备注<text class="np-opt">选填</text></view>
           <input class="np-input" value="{{feeNote}}" placeholder="例如：买卫生工具" placeholder-class="f-ph" maxlength="200" bindinput="onFeeNoteInput" />
+          <!-- 2026-12-14：从当前经费记录派生高频备注胶囊（最多 6 枚），点一下回填 -->
+          <view wx:if="{{feeNoteCaps.length}}" class="fee-note-caps">
+            <text wx:for="{{feeNoteCaps}}" wx:key="*this" data-pressable class="fee-note-cap" data-note="{{item}}" bindtap="onFeeNoteTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{item}}</text>
+          </view>
         </view>
         <view class="np-field">
           <view class="np-label">凭证图片<text class="np-opt">{{feeEditId ? '点击放大核对 · 编辑时保持不变' : '最多 9 张，选填'}}</text></view>

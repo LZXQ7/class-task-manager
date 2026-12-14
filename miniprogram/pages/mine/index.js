@@ -163,6 +163,10 @@ Page({
     dutyListLoading: false,
     dutyListTitle: '',
     dutyList: [],
+    /* 2026-12-14：值日全览条目点开详情（复用既有 duty-sheet，自带 bottom-sheet）。
+       列表先关、详情单弹层再开，两弹层不叠；changed 后刷新 mine 并置 dutyDirty。 */
+    sheetShow: false,
+    sheetDutyId: 0,
 
     /**
      * 深色模式总开关（config.DARK_MODE_ENABLED）—— 「外观」卡的整体显隐。
@@ -963,7 +967,7 @@ Page({
   onShowDutyList(e) {
     const type = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.type) || 'pending';
     if (this.data.dutyListLoading) return; // 防连点：静默忽略，不报错（避免「点了没反应」无反馈的歧义）
-    const title = type === 'past' ? '已结束的值日' : '待值日';
+    const title = type === 'all' ? '本学期值日' : (type === 'past' ? '已结束的值日' : '待值日');
     this.setData({ dutyListShow: true, dutyListLoading: true, dutyListTitle: title, dutyList: [] });
     api.dutyMyList({ type }, { toast: false })
       .then((r) => {
@@ -978,6 +982,21 @@ Page({
       });
   },
   onDutyListClose() { this.setData({ dutyListShow: false }); },
+
+  /** 值日全览条目点击（2026-12-14）：同一条 setData 关列表、开详情单弹层，绝不叠两层。
+   *  与值日页 onGroupPick 同构；列表关掉后详情浮起，changed 时刷新 mine 并置 dutyDirty。 */
+  onDutyRowTap(e) {
+    const id = Number(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || 0;
+    if (!id) return;
+    this.setData({ dutyListShow: false, sheetShow: true, sheetDutyId: id });
+  },
+  onSheetClose() { this.setData({ sheetShow: false }); },
+  onSheetChanged() {
+    const app = getApp();
+    if (app && app.globalData) app.globalData.dutyDirty = true;
+    this.load(true);
+  },
+
   /** 用户协议 / 隐私政策：先收起「关于」弹层，再进二级页，回来时不会还挂着弹层 */
   onAgreement() { this._openDoc('agreement'); },
   onPrivacy() { this._openDoc('privacy'); },

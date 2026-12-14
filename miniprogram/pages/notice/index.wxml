@@ -1,9 +1,9 @@
-<page-meta page-style="{{(recycleShow || viewerShow) ? 'overflow:hidden' : ''}}"></page-meta>
+<page-meta page-style="{{(recycleShow || viewerShow || ackDetailShow) ? 'overflow:hidden' : ''}}"></page-meta>
 <view class="page nt page-fade {{tClass}}">
 
   <!-- 非 Tab 二级页：左上角必须有返回键（show-back） -->
   <!-- sheet-open：弹层打开时隐藏返回键（会被弹层左上角透出来，详见 nav-bar 的 sheetOpen 属性） -->
-  <nav-bar title="{{navTitle}}" show-back="{{true}}" sheet-open="{{recycleShow || viewerShow}}" />
+  <nav-bar title="{{navTitle}}" show-back="{{true}}" sheet-open="{{recycleShow || viewerShow || ackDetailShow}}" />
 
   <!-- 微信服务通知授权入口：只在「模板上线 + 未开启 + 总开关没关」时显示，
        微信通知正常（已授权）的用户不再看到这一行 -->
@@ -194,7 +194,7 @@
             <text class="nt-acknum {{item.approvedByName ? 'approved' : ''}}">{{item.approvedByName ? (item.approvedByName + '已审批') : '待审批'}}</text>
           </view>
           <view wx:elif="{{item.canSeeAck && !item.isLeaveNotice}}" class="nt-ackinfo">
-            <text class="nt-acknum">已收到 {{item.ackText}}</text>
+            <text data-pressable class="nt-acknum" data-id="{{item.id}}" bindtap="onAckDetail" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">已收到 {{item.ackText}}</text>
             <view wx:if="{{item.ackSeqPreview}}" class="nt-acklist">
               <text class="nt-ackchip">{{item.ackSeqPreview}}号</text>
               <text wx:if="{{item.ackMore}}" class="nt-ackmore">+{{item.ackMore}}</text>
@@ -256,6 +256,28 @@
           hover-stay-time="60"
         >恢复</view>
       </view>
+    </view>
+  </bottom-sheet>
+
+  <!-- 回执明细（2026-12-14）：点「已收到 x/y」查看未读 / 已读名单，纯只读。
+       双段切换用 data-tab，不引入新组件；接口未部署时静默降级展示已有已读名单。 -->
+  <bottom-sheet show="{{ackDetailShow}}" title="{{ackDetailTitle}}" tall bind:close="onAckDetailClose">
+    <view class="ad">
+      <view class="ad-tabs">
+        <view data-pressable class="ad-tab {{ackDetailTab === 'unacked' ? 'on' : ''}}" data-tab="unacked" bindtap="onAckDetailTab" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">未读 {{ackDetailUnacked.length}}</view>
+        <view data-pressable class="ad-tab {{ackDetailTab === 'acked' ? 'on' : ''}}" data-tab="acked" bindtap="onAckDetailTab" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">已读 {{ackDetailAcked.length}}</view>
+      </view>
+      <view wx:if="{{ackDetailLoading}}" class="ad-tip">加载中…</view>
+      <block wx:else>
+        <view wx:if="{{ackDetailTab === 'unacked'}}">
+          <view wx:if="{{!ackDetailUnacked.length}}" class="ad-tip">没有未读成员</view>
+          <view wx:for="{{ackDetailUnacked}}" wx:key="key" class="ad-row"><text class="ad-seq">{{item.seq}}号</text><text class="ad-name">{{item.name}}</text></view>
+        </view>
+        <view wx:else>
+          <view wx:if="{{!ackDetailAcked.length}}" class="ad-tip">还没有人确认</view>
+          <view wx:for="{{ackDetailAcked}}" wx:key="key" class="ad-row"><text class="ad-seq">{{item.seq}}号</text><text class="ad-name">{{item.name}}</text></view>
+        </view>
+      </block>
     </view>
   </bottom-sheet>
 

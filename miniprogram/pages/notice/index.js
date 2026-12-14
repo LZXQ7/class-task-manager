@@ -153,6 +153,16 @@ Page({
     /** 卡片正飞进回收站时，垃圾桶「接一下」（缩放脉冲），让落点看得见 */
     trashPulse: false,
 
+    /* 回执明细（2026-12-14 三项体验优化之一）：点「已收到 x/y」开站内 bottom-sheet，
+       双段「未读 / 已读」切换；只读，接口未部署或失败时静默降级用已有 ackList。 */
+    ackDetailShow: false,
+    ackDetailTitle: '回执明细',
+    ackDetailId: 0,
+    ackDetailTab: 'unacked',
+    ackDetailUnacked: [],
+    ackDetailAcked: [],
+    ackDetailLoading: false,
+
     /* 图片查看器（v0.7.14，截图② Shared-element Image Expansion）：
        点击缩略图 → 图片从缩略图位置连续放大到全屏，关闭时缩回原位置。
        viewerStyle 由 JS 计算内联写入（px，视口坐标），分两拍 setData 起过渡。 */
@@ -510,6 +520,44 @@ Page({
       })
       .catch(() => { this._acking = false; });
   },
+
+  /** 回执明细（2026-12-14）：点「已收到 x/y」开双段 bottom-sheet（未读 / 已读）。
+   *  只读：后端 media.msgAckDetail 未部署或请求失败时静默降级 —— 用 msgList 已有的
+   *  ackList（已确认人）填「已读」段，未读段留空，不弹错、不阻断列表。 */
+  onAckDetail(e) {
+    const id = Number(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || 0;
+    if (!id) return;
+    const item = (this._all || []).find(x => Number(x.id) === id) || null;
+    const title = (item && item.titleText) || '通知回执';
+    // 先开面板并展示已读缓存（同源 ackList），再拉云端明细覆盖
+    const keyed = (list) => (list || []).map((a, i) => ({ name: a.name, seq: a.seq || 0, key: 'a' + i }));
+    const cachedAcked = keyed(item && item.ackList);
+    this.setData({
+      ackDetailShow: true, ackDetailId: id, ackDetailTitle: title,
+      ackDetailTab: 'unacked', ackDetailLoading: true,
+      ackDetailUnacked: [], ackDetailAcked: cachedAcked
+    });
+    api.msgAckDetail(this._noticeArg(id), { toast: false })
+      .then((r) => {
+        if (!this.data.ackDetailShow || Number(this.data.ackDetailId) !== id) return;
+        this.setData({
+          ackDetailUnacked: keyed(r && r.unackedList),
+          ackDetailAcked: (r && r.ackedList) ? keyed(r.ackedList) : cachedAcked,
+          ackDetailLoading: false
+        });
+      })
+      .catch(() => {
+        // 静默降级：保留已有 ackList，仅清加载态（接口未部署 / 网络失败都不打扰用户）
+        if (this.data.ackDetailShow && Number(this.data.ackDetailId) === id) {
+          this.setData({ ackDetailLoading: false });
+        }
+      });
+  },
+  onAckDetailTab(e) {
+    const tab = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.tab) === 'acked' ? 'acked' : 'unacked';
+    if (tab !== this.data.ackDetailTab) this.setData({ ackDetailTab: tab });
+  },
+  onAckDetailClose() { this.setData({ ackDetailShow: false }); },
 
   /** 系统事件动作通知：调课后按当前游标重排值日 / 演讲（后端一次性消费） */
   onResync(e) {
