@@ -74,7 +74,8 @@ Component({
   },
   observers: {
     'classId': function () {
-      // 切班：作废在途请假请求 + 同步复位手动/自动排除、开关与计数，杜绝跨班串号（M5）
+      // 切班：作废在途请假/名单请求 + 同步复位手动/自动排除、开关与计数，杜绝跨班串号（M5）
+      this._memberGen = (this._memberGen || 0) + 1;
       this._leaveGen = (this._leaveGen || 0) + 1;
       this._leaveMemberIds = {};
       this.setData({
@@ -176,6 +177,9 @@ Component({
     },
 
     _loadMembers() {
+      // 代次守卫：与 _leaveGen 同源，快速切班时在途旧班回包不得覆盖新班名单（M5）
+      const gen = (this._memberGen || 0) + 1;
+      this._memberGen = gen;
       const app = getApp();
       const p = (app && app.globalData && app.globalData.profile) || {};
       const canManage = !!(app && app.isSuper && app.isSuper()) || !!(p && p.groupTag === 'X');
@@ -183,6 +187,7 @@ Component({
       if (Number(this.properties.classId) || 0) payload.classId = Number(this.properties.classId);
       api.memberList(payload, { toast: false })
         .then((list) => {
+          if (gen !== this._memberGen) return;
           const rows = (list || [])
             .filter(x => x && x.status !== 'DISABLED' && x.groupTag !== 'X')
             .map(x => ({
@@ -199,6 +204,7 @@ Component({
           this.setData({ members: ordered, loading: false, loadFailed: false }, () => this._emit());
         })
         .catch((e) => {
+          if (gen !== this._memberGen) return;
           console.error('[tool-source] 名单加载失败', e && e.stack ? e.stack : e);
           this.setData({ members: [], loading: false, loadFailed: true }, () => this._emit());
         });
@@ -256,16 +262,18 @@ Component({
     onMemberTap(e) {
       const id = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '';
       if (!id) return;
-      // 自动带入的人点一下 = 单独放回（只动自动集合，不动手动排除）；再点才进手动排除。
-      const auto = Object.assign({}, this.data.autoExcluded);
-      if (auto[id]) {
+      // 放回一次到位：同时命中自动与手动排除时，两套集合一并移除再 _emit，
+      // 杜绝「只删 auto 就 return、合并 excluded 仍含此人」的首次点击静默无变化（M1/M3）。
+      // 只命中其中一套时行为不变；都不命中则加入手动排除。
+      const auto = Object.assign({}, this.data.autoExcluded || {});
+      const manual = Object.assign({}, this.data.manualExcluded || {});
+      if (auto[id] || manual[id]) {
         delete auto[id];
-        this.setData({ autoExcluded: auto }, () => this._emit());
+        delete manual[id];
+        this.setData({ autoExcluded: auto, manualExcluded: manual }, () => this._emit());
         return;
       }
-      const manual = Object.assign({}, this.data.manualExcluded);
-      if (manual[id]) delete manual[id];
-      else manual[id] = true;
+      manual[id] = true;
       this.setData({ manualExcluded: manual }, () => this._emit());
     },
 

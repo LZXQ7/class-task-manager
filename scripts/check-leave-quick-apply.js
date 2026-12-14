@@ -21,7 +21,8 @@ const stripWxml = (s) => s.replace(/<!--[\s\S]*?-->/g, '');
 const S = {
   js: stripJs(read('miniprogram/pages/leave/index.js')),
   wxml: stripWxml(read('miniprogram/pages/leave/index.wxml')),
-  wxss: read('miniprogram/pages/leave/index.wxss')
+  wxss: read('miniprogram/pages/leave/index.wxss'),
+  adjust: stripJs(read('cloudfunctions/adjust/index.js'))
 };
 
 let bad = 0;
@@ -63,6 +64,33 @@ function callMethod(src, name, ctx, e, extra) {
   const fn = new Function(...keys, 'e', body);
   fn.apply(ctx, keys.map((k) => extra[k]).concat([e]));
   return true;
+}
+
+/** 从锚点起截一段源码（定点回放/定点变异，避免全局 replace 打偏同款映射，M2） */
+function windowFrom(src, anchor, span) {
+  const i = src.indexOf(anchor);
+  return i < 0 ? '' : src.slice(i, i + (span || 1500));
+}
+
+/** 把窗口内 `groupTag: r.xxx` 映射真跑：行对象只有 group_tag 列时能否取到组别 */
+function mappingReplay(src, anchor, span) {
+  const seg = windowFrom(src, anchor, span);
+  const m = /groupTag:\s*r\.([A-Za-z_]+),/.exec(seg);
+  if (!m) return false;
+  // SQL 带 `m.group_tag AS groupTag` 时结果列名是 groupTag；否则只有 group_tag。
+  const aliased = /m\.group_tag AS groupTag/.test(seg);
+  const row = aliased ? { groupTag: 'A' } : { group_tag: 'A' };
+  return row[m[1]] === 'A';
+}
+
+/** 定点替换窗口内首个匹配，不动同款的其他映射点 */
+function replaceFrom(src, anchor, from, to, span) {
+  const i = src.indexOf(anchor);
+  if (i < 0) return src;
+  const end = i + (span || 1500);
+  const seg = src.slice(i, end);
+  if (seg.indexOf(from) < 0) return src;
+  return src.slice(0, i) + seg.replace(from, to) + src.slice(end);
 }
 
 function judge(X) {
@@ -144,6 +172,29 @@ function judge(X) {
       && ctx.data.startDate === '2026-12-01' && ctx.data.reasonIndex === 3
       && ctx.data.reasonNote === '实习证明' && (ctx._periods || []).join(',') === 'am,pm' && ctx._loaded === true;
   })());
+
+  // ④ 1.0.9.43：驳回/撤回一键修改重提的后端幂等查重须过滤终态，否则同日期时段
+  //    100% 命中旧 REJECTED/CANCELLED 记录被短路（前端改得再对也白搭，M3 静默失败）。
+  const dedupSql = (() => {
+    const m = /^"([^"]+)"/.exec(windowFrom(X.adjust, '"SELECT id, status FROM leave_request WHERE class_id = ?', 600));
+    return m ? m[1] : '';
+  })();
+  need('leaveApplyDedupStatus', /status IN \('PENDING','APPROVED'\)/.test(dedupSql));
+  // 行为回放：终态历史不再短路重提；PENDING/APPROVED 仍被幂等拦下（不动查重本意）
+  const dedupReplay = (sql, hist) => {
+    const active = /status IN \('PENDING','APPROVED'\)/.test(sql);
+    return hist.filter(r => !active || r.status === 'PENDING' || r.status === 'APPROVED').length;
+  };
+  need('leaveRefileNoShortCircuit',
+    dedupReplay(dedupSql, [{ status: 'REJECTED' }]) === 0
+    && dedupReplay(dedupSql, [{ status: 'CANCELLED' }]) === 0
+    && dedupReplay(dedupSql, [{ status: 'PENDING' }]) === 1
+    && dedupReplay(dedupSql.replace(" AND status IN ('PENDING','APPROVED')", ''), [{ status: 'REJECTED' }]) === 1);
+  // 同源多点（M1）：leaveMyList 与 leavePendingList 的 SQL 都只 SELECT m.group_tag（无别名），
+  // 映射却写成 r.groupTag ⇒ 组别恒空；leaveReviewedList 带 AS groupTag 才是正确写法，不能误改。
+  need('groupTagMyListReplay', mappingReplay(X.adjust, 'const today = week.todayStr();', 1200));
+  need('groupTagPendingReplay', mappingReplay(X.adjust, 'conflictSummaryOf(conflictMaps', 1200));
+  need('groupTagReviewedReplay', mappingReplay(X.adjust, 'm.group_tag AS groupTag', 2000));
   return p;
 }
 
@@ -181,6 +232,18 @@ mutate('catchtap 改 bindtap（误触左滑删除）',
 mutate('手动改日期后不再同步快捷高亮',
   { js: S.js.replace('    this.setData({ [key]: e.detail.value }, () => this._loadConflicts());\n    this._syncQuickHighlight();', '    this.setData({ [key]: e.detail.value }, () => this._loadConflicts());') },
   'dateSyncHighlight');
+mutate('重提查重漏滤终态（驳回记录仍短路）',
+  { adjust: S.adjust.replace(" AND status IN ('PENDING','APPROVED')", '') },
+  'leaveApplyDedupStatus');
+mutate('我的请假组别映射回退到不存在的 r.groupTag',
+  { adjust: replaceFrom(S.adjust, 'const today = week.todayStr();', 'groupTag: r.group_tag,', 'groupTag: r.groupTag,', 1200) },
+  'groupTagMyListReplay');
+mutate('待审批队列组别映射回退到不存在的 r.groupTag',
+  { adjust: replaceFrom(S.adjust, 'conflictSummaryOf(conflictMaps', 'groupTag: r.group_tag,', 'groupTag: r.groupTag,', 1200) },
+  'groupTagPendingReplay');
+mutate('已处理列表带别名却误改成 r.group_tag',
+  { adjust: replaceFrom(S.adjust, 'm.group_tag AS groupTag', 'groupTag: r.groupTag,', 'groupTag: r.group_tag,', 2000) },
+  'groupTagReviewedReplay');
 
 console.log('\n通过=' + pass + ' 漏放=' + miss + ' 主判据失败=' + problems.length);
 process.exit(problems.length || miss ? 1 : 0);

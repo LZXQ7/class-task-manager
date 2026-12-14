@@ -328,6 +328,80 @@ function judge(X) {
   };
   callMethod(X.shJs, 'onRestoreChecks', restoreCtx, {}, { wx: { showToast: () => {} } });
   expect(restoreCtx.data.rows.every((r) => r.done === false) && restoreCtx._saved === true, 'shResetChecks', p);
+
+  // ⑬ 1.0.9.43 三处每日 Bug：双排除放回 / 名单代次守卫 / 切源中止滚动 + 跨源缓存核对
+  // (a) 同时命中自动与手动排除时，首次点击须两套集合一并移除再 _emit（否则静默无变化 M1/M3）
+  expect(/auto\[id\] \|\| manual\[id\]/.test(methodBlock(X.srcJs, 'onMemberTap')), 'memberTapBothSets', p);
+  const tapCtx = {
+    data: { autoExcluded: { 7: true }, manualExcluded: { 7: true } },
+    _emit() { this._emitted = true; },
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
+  };
+  callMethod(X.srcJs, 'onMemberTap', tapCtx, { currentTarget: { dataset: { id: 7 } } });
+  expect(!tapCtx.data.autoExcluded['7'] && !tapCtx.data.manualExcluded['7'] && tapCtx._emitted === true,
+    'memberTapRestoresBoth', p);
+  const tapManualCtx = {
+    data: { autoExcluded: {}, manualExcluded: { 8: true } },
+    _emit() {},
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
+  };
+  callMethod(X.srcJs, 'onMemberTap', tapManualCtx, { currentTarget: { dataset: { id: 8 } } });
+  expect(!tapManualCtx.data.manualExcluded['8'], 'memberTapManualToggle', p);
+
+  // (b) _loadMembers 代次守卫：切班后在途旧班回包不得覆盖新班名单（与 _leaveGen 同源 M5）
+  expect(/_memberGen/.test(X.srcJs)
+    && /if \(gen !== this\._memberGen\) return;/.test(methodBlock(X.srcJs, '_loadMembers')), 'memberGenGuard', p);
+  const genCtx = {
+    data: {}, properties: { classId: 0 },
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); },
+    _emit() {}
+  };
+  let memberThen = null;
+  callMethod(X.srcJs, '_loadMembers', genCtx, {}, {
+    getApp: () => ({ globalData: {}, isSuper: () => false }),
+    api: { memberList: () => ({ then(cb) { memberThen = cb; return { catch() {} }; } }) },
+    rt: { orderedMembers: (rows) => rows },
+    util: { seqOf: () => 0 },
+    tailOf: () => ''
+  });
+  const genAtLoad = genCtx._memberGen;
+  genCtx._memberGen = genAtLoad + 10;
+  if (memberThen) memberThen([{ id: 1, name: '旧班', groupTag: 'A' }]);
+  expect(!(genCtx.data.members || []).length, 'memberGenStaleDropped', p);
+  genCtx._memberGen = genAtLoad;
+  if (memberThen) memberThen([{ id: 2, name: '新班', groupTag: 'A' }]);
+  expect((genCtx.data.members || []).some(m => m.name === '新班'), 'memberGenFreshApplied', p);
+
+  // (c) 切数据源：正在滚动先停定时器；首次 change 与恢复的缓存 sourceLabel 核对，不一致清池（M3/M5）
+  const lotSrcBlock = methodBlock(X.lotJs, 'onSourceChange');
+  expect(/if \(this\.data\.rolling\)/.test(lotSrcBlock) && /this\._stopRoll\(\)/.test(lotSrcBlock),
+    'lotSourceStopRoll', p);
+  const staleCtx = {
+    data: { rolling: true, sourceItems: [], sourceLabel: '', result: [{ id: 'old' }],
+      history: [{ id: 'old' }], drawnIds: ['old'], remaining: 3, stampText: '旧', hasResult: true },
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); },
+    _stopRoll() { this._stopped = true; },
+    _recomputeRemaining() {}
+  };
+  staleCtx._restoredSourceLabel = 'A组名单';
+  callMethod(X.lotJs, 'onSourceChange', staleCtx,
+    { detail: { mode: 'class', label: '全体名单', items: [{ id: 1 }] } });
+  expect(staleCtx._stopped === true && staleCtx.data.rolling === false
+    && staleCtx.data.result.length === 0 && staleCtx.data.history.length === 0
+    && staleCtx.data.drawnIds.length === 0 && staleCtx.data.remaining === 0
+    && staleCtx.data.stampText === '' && staleCtx.data.hasResult === false, 'lotSourceCacheReset', p);
+  const sameCtx = {
+    data: { rolling: false, sourceItems: [], sourceLabel: '', result: [{ id: 'keep' }],
+      history: [], drawnIds: [], remaining: 1, stampText: '今', hasResult: true },
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); },
+    _stopRoll() { this._stopped = true; },
+    _recomputeRemaining() {}
+  };
+  sameCtx._restoredSourceLabel = '全体名单';
+  callMethod(X.lotJs, 'onSourceChange', sameCtx,
+    { detail: { mode: 'class', label: '全体名单', items: [] } });
+  expect(sameCtx.data.hasResult === true && sameCtx.data.result[0].id === 'keep' && sameCtx._stopped !== true,
+    'lotSourceCacheKept', p);
   return p;
 }
 
@@ -471,6 +545,19 @@ mutate('复制文案改用过滤后数组（发群漏人）',
 mutate('完成后进度不更新',
   { shJs: S.shJs.replace('this.setData({ totalCount: total, doneCount: done }, () => this._syncShown());', 'this.setData({ totalCount: total, doneCount: done });') },
   'shProgress');
+mutate('双命中成员点击只清自动集合（首次放回静默失效）',
+  { srcJs: S.srcJs.replace('        delete auto[id];\n        delete manual[id];\n        this.setData({ autoExcluded: auto, manualExcluded: manual }, () => this._emit());',
+    '        delete auto[id];\n        this.setData({ autoExcluded: auto }, () => this._emit());') },
+  'memberTapRestoresBoth');
+mutate('名单加载去掉代次守卫（旧班回包覆盖新班）',
+  { srcJs: S.srcJs.replace('          if (gen !== this._memberGen) return;\n          const rows', '          const rows') },
+  'memberGenStaleDropped');
+mutate('切源不再中止在途滚动（旧源结果写进新源）',
+  { lotJs: S.lotJs.replace('    if (this.data.rolling) {\n      this._stopRoll();\n      this.setData({ rolling: false });\n    }\n', '') },
+  'lotSourceStopRoll');
+mutate('切源不再核对恢复缓存的数据源（跨源串池）',
+  { lotJs: S.lotJs.replace('&& this._restoredSourceLabel !== label;', '&& false;') },
+  'lotSourceCacheReset');
 
 console.log('\n通过=' + pass + ' 漏放=' + miss + ' 主判据失败=' + problems.length);
 process.exit(problems.length || miss ? 1 : 0);

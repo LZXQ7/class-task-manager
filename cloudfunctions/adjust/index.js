@@ -1363,7 +1363,7 @@ const routes = {
       if (fileId.indexOf('cloud://') !== 0) throw new BizError(41001, '假条图片上传失败，请重试');
       // 幂等：同人同区间同段已存在 apply 记录 → 直接返回（避免连点/重试双写）
       const [dup] = await pool.query(
-        "SELECT id, status FROM leave_request WHERE class_id = ? AND member_id = ? AND start_date = ? AND end_date = ? AND IFNULL(periods,'') = ? AND source = 'apply'",
+        "SELECT id, status FROM leave_request WHERE class_id = ? AND member_id = ? AND start_date = ? AND end_date = ? AND IFNULL(periods,'') = ? AND source = 'apply' AND status IN ('PENDING','APPROVED')",
         [classId, me.id, startDate, endDate, periods.join(',')]
       );
       if (dup.length) return { leaveId: Number(dup[0].id), existed: true, status: dup[0].status };
@@ -1522,7 +1522,7 @@ const routes = {
             leaveId: Number(r.leaveId),
             memberId: Number(r.memberId),
             name: r.name,
-            groupTag: r.groupTag,
+            groupTag: r.group_tag,
             studentNo: String(r.student_no || ''),
             startDate: week.dateStr(r.start_date),
             endDate: week.dateStr(r.end_date),
@@ -1594,7 +1594,7 @@ const routes = {
             memberId: Number(r.memberId),
             conflicts: conflictSummaryOf(conflictMaps[Number(r.class_id)] || new Map(), tupleOf(r)),
             name: r.name,
-            groupTag: r.groupTag,
+            groupTag: r.group_tag,
             studentNo: String(r.student_no || ''),
             startDate: week.dateStr(r.start_date),
             endDate: week.dateStr(r.end_date),

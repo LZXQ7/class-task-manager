@@ -53,6 +53,8 @@ Page({
         stampText: last.stampText || '',
         hasResult: !!(last.result && last.result.length)
       });
+      // 记下缓存所属数据源：首次 onSourceChange 据此核对，防跨数据源恢复旧奖池（M5）
+      this._restoredSourceLabel = String(last.sourceLabel || '');
     }
   },
 
@@ -67,13 +69,25 @@ Page({
 
   onSourceChange(e) {
     const d = e && e.detail ? e.detail : {};
+    // 切源时若正在滚动，先停掉在途定时器/开奖回调：否则旧源 setTimeout 仍会触发
+    // _finishDraw，把旧奖池结果写进新数据源的缓存（M3 静默失败 / M5 跨源串池）。
+    if (this.data.rolling) {
+      this._stopRoll();
+      this.setData({ rolling: false });
+    }
     this.setData({ sourceItems: d.items || [], sourceLabel: d.label || '' });
     const key = String(d.mode || '') + '|' + String(d.label || '');
-    // 数据源一变，上一份奖池/中奖记录立即失效：不让 A 班的已抽名单串到 B 班（M5）
-    if (this._sourceKey && this._sourceKey !== key) {
+    // 数据源一变，上一份奖池/中奖记录立即失效：不让 A 班的已抽名单串到 B 班（M5）。
+    // 首次 change 还要与 onLoad 恢复的缓存 sourceLabel 核对——此时 _sourceKey 还是空的，
+    // 旧逻辑只比 _sourceKey 会放过缓存，导致别的数据源恢复的旧结果串进本源。
+    const label = String(d.label || '');
+    const cacheMismatch = !this._sourceKey && this._restoredSourceLabel != null
+      && this._restoredSourceLabel !== label;
+    if ((this._sourceKey && this._sourceKey !== key) || cacheMismatch) {
       this.setData({ result: [], history: [], drawnIds: [], remaining: 0, stampText: '', hasResult: false });
     }
     this._sourceKey = key;
+    this._restoredSourceLabel = null; // 仅首次核对，之后一律以 _sourceKey 为准
     // 2026-12-13：名单增删/排除/恢复后按单一真源实时重算剩余，不再保留过期剩余数
     this._recomputeRemaining();
   },

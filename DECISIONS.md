@@ -18,6 +18,15 @@
 
 ---
 
+## 2026-12-14 · 每日巡检三处缺陷本地修复（请假重提查重/组别映射、小工具双排除放回、切班代次与切源串池）
+
+- **需求原话**：本机 `miniprogram.bug daily-bug` 派单（卡片 677 本人已拍板「批准派给 WorkBuddy 本地修复，先不动线上云端」；detail 直给三处根因与修法，按新规 1 直接开工、不重复弹窗）：①`cloudfunctions/adjust/index.js` 的 `leaveApply` 幂等查重 SQL 未过滤 status，1.0.9.40 上线的「驳回/撤回一键修改重提」在日期时段不变时 100% 命中旧 REJECTED/CANCELLED 记录被短路返回 existed:true；`leaveMyList` 查询列为 `m.group_tag`（无别名）却映射 `r.groupTag`。②`tool-source.onMemberTap` 在成员同时位于 autoExcluded 与 manualExcluded 时只删 auto 就 return，首次点击放回静默无变化。③`tool-source._loadMembers` 缺代次守卫，快速切班时旧班在途回包覆盖新班名单；`tool-lottery.onSourceChange` 切源未中止在途滚动、`onLoad` 恢复缓存未核对 sourceLabel，存在跨源串池。
+- **我理解的口径**：三处均为既有能力的边界纠正，非新功能、不改产品方向/权限/数据结构，机械落地。**跨领域对标**：①幂等查重只让活跃态参与唯一性判定 ≈ 订单重复提交只拦 PENDING/PAID、不拦 CANCELLED（状态机 + 乐观锁通例）；②双集合排除 ≈ GitHub label + milestone 双维度过滤，移除任一来源都要重算合并视图；③代次守卫 ≈ 请求 requestId / AbortController，过期回包直接丢弃；④切源清池 ≈ 多租户切换清掉上一租户本地草稿。**二三阶推演**：二阶 A——查重过滤 PENDING/APPROVED 后驳回/撤回记录不再短路重提，用户能真正重交，同日期时段活跃态仍幂等拦下、审批人收到新待审批通知符合预期；`leave_request` 无唯一索引，保留历史记录不撞键。三阶 A——本轮不动线上云端，该后端修复须本人后续另行批准部署 adjust 才在线上生效，前端 1.0.9.40 回填/清假条/冲突重拉逻辑不变。**M1 同源多点**：grep 出三处 `groupTag: r.groupTag`，`leaveMyList`(1525) 与 `leavePendingList`(1597) 的 SELECT 均为 `m.group_tag` 无别名 ⇒ 同款 bug 一并修；`leaveReviewedList`(1657) 带 `m.group_tag AS groupTag` 是正确的，保持 `r.groupTag` 不动（误改反坏）。二阶 B——双命中成员首次点击两套集合一并移除并 `_emit`，候选实时刷新；只命中单套时行为不变；「关请假开关仅清 autoExcluded、不动 manualExcluded」「onRestoreAll 全恢复」「WXML data-id 裸成员 id 同键空间」三契约一律不动。三阶 B——代次守卫与 `_leaveGen` 各自独立递增，切班同时作废两类在途请求；`_memberGen` 在 `observers.classId` 与 `_loadMembers` 内递增，旧回包 gen 不等即丢弃，不影响 setData 回调。二阶 C——切源时若 rolling 为真先 `_stopRoll()` 并置 false，旧源定时器不再触发开奖写进新源缓存；首次 change 核对恢复缓存的 sourceLabel，不一致才清旧池。三阶 C——同数据源重进（label 相同）不清、`onRedraw` 退回本轮 winners 与 `_recomputeRemaining` 末尾重算均不动；`_restoredSourceLabel` 仅首次核对后清空，后续以 `_sourceKey` 为准，不引入新持久化状态。**复杂度**：全部复用既有集合/代次/键空间，零新依赖、零新页面、零结构变更；门禁数不变（两只门禁补判据与变异），长期维护成本可控。**明确不动**：不部署 adjust 云函数、不 push main、不上传开发版/体验版、不提审发版、不改线上数据库与权限、不碰 `F:\LZXQ-XCX` 与微信开发者工具/模拟器/自动化端口。
+- **触发文件**：`cloudfunctions/adjust/index.js`（补后端查重与组别映射）、`miniprogram/components/tool-source/index.js`（双排除放回 + 名单代次守卫）、`miniprogram/pages/tool-lottery/index.js`（切源中止滚动 + 跨源缓存核对，含 `wx.navigateBack` 呈现类）、`scripts/check-leave-quick-apply.js`、`scripts/check-mini-tools.js`（行为回放 + 变异自证）、本条 `DECISIONS.md`、`CHANGELOG.md`、`outputs/v1.0.9.43-更新说明.md`、`HANDOFF.md`、`miniprogram/utils/config.js`。
+- **确认结果**：事件 detail 带已决卡片 677 且为每日巡检根因明确的自动化修复单，按新规 1 直接开工、严禁重复弹窗；本轮无部署/上传/线上数据与权限变更，无待拍板事项。基线取干净 `main d7dcd52`（1.0.9.42），派生独立分支 `autoloop/bug-20261214-0922`；按 `bump-version.js` 升至 **1.0.9.43**（已核本地与远端 tag 最高 1.0.9.42、v1.0.10.x 为 11-15 旧支且是 main 祖先，无撞号）。本轮只落本地源码/门禁/文档，adjust 后端修复在线上生效须本人另行批准部署。
+
+---
+
 ## 2026-12-14 · 后台使用统计中文名全覆盖 + 埋点中文门禁升级 + 新增功能同步规范固化
 
 - **需求原话**：本机 `miniprogram.feature feishu-mp-usage-zh-labels`（detail 已带 `[已复述确认: card#668]`，直接开工、不重复弹窗）：「后台使用统计全改中文名 + 埋点中文全覆盖门禁升级 + 新增功能同步中文名规范固化」。补齐 `attendanceHistory`→「历史考勤」；历史遗留键 `home_feed_tap`→「首页动态点击」、`homework_open`→「打开作业」；升级 `check-admin-web.js` 的埋点键提取（支持驼峰/数字/下划线/短横线、可选第二参数、映射值必须非空中文且不等于英文 key、覆盖 `dutyViewEvent` 动态返回字面量）并补变异自证；把「新增小程序页面/功能或埋点必须同步 admin-web EVENT_LABEL 中文名并过门禁」写入 `RULES-RECURRENCE.md`。
