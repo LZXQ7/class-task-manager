@@ -745,14 +745,14 @@
           segBtn('B', 'B 组', state.group) +
           '</div>' +
           '<div class="toolbar-right">' +
-          '<button class="btn btn-primary" id="btn-add">添加课次</button>' +
+          '<button class="btn" id="btn-add">添加课次</button>' +
           '<button class="btn btn-danger" id="btn-clear">清空课表</button>' +
-          '<button class="btn btn-primary" id="btn-import">导入课表</button>' +
+          '<button class="btn" id="btn-import">导入课表</button>' +
           (superOnly()
             ? '<button class="btn" id="btn-shift">临时调课</button> ' +
               '<button class="btn" id="btn-shift-undo">撤销调课</button> ' +
               '<button class="btn" id="btn-holiday">节假日</button> ' +
-              '<button class="btn btn-danger" id="btn-publish-class">发布到全班</button>'
+              '<button class="btn btn-primary" id="btn-publish-class">发布到全班</button>'
             : '') +
           '</div></div>' +
           '<div class="card">' +
@@ -1852,7 +1852,7 @@
           '<input type="number" id="duty-week" min="1" max="40" style="width:72px" value="' + (state.dutyWeek || '') + '" placeholder="本周">' +
           '<button class="btn" id="duty-refresh">刷新</button> ' +
           '<button class="btn" id="duty-generate">生成</button> ' +
-          '<button class="btn" id="duty-publish">发布</button> ' +
+          '<button class="btn btn-primary" id="duty-publish">发布</button> ' +
           '<button class="btn" id="duty-unpublish">撤回发布</button> ' +
           (superOnly() ? '<button class="btn btn-danger" id="duty-clear">清空本周</button> ' : '') +
           '</div>' +
@@ -2374,7 +2374,7 @@
             '<td>' + esc(scope) + '</td>' +
             '<td>' + esc(r.name) + '<span class="muted-note"> · 尾号 ' + esc(r.studentNoTail) + '</span></td>' +
             '<td>' + esc(src) + '</td>' +
-            '<td><button class="link" data-sp-swap="' + r.id +
+            '<td class="td-ops"><button class="link" data-sp-swap="' + r.id +
               '" data-sp-name="' + esc(r.name) + '">换人</button> ' +
             '<button class="link link-danger" data-sp-del="' + r.id +
               '" data-sp-name="' + esc(r.name) + '">删除</button></td>' +
@@ -2396,7 +2396,7 @@
           '<button class="btn" id="sp-generate">生成本周</button> ' +
           '<button class="btn" id="sp-cursor">游标设置</button> ' +
           (superOnly() ? '<button class="btn btn-danger" id="sp-clear">清空</button> ' : '') +
-          '<button class="btn btn-primary" id="sp-publish">' + (v.published ? '撤回发布' : '发布本周') + '</button>' +
+          '<button class="btn' + (v.published ? '' : ' btn-primary') + '" id="sp-publish">' + (v.published ? '撤回发布' : '发布本周') + '</button>' +
           '</div>' +
           '</div>' +
           '<div class="card">' +
@@ -2544,7 +2544,7 @@
             '<td>' + esc(r.scopeText) + '</td>' +
             '<td>' + esc(r.publisherName) + '</td>' +
             '<td>' + ack + '</td>' +
-            '<td><button class="link link-danger" data-nt-del="' + r.id +
+            '<td class="td-ops"><button class="link link-danger" data-nt-del="' + r.id +
               '" data-nt-title="' + esc(r.title) + '">删除</button></td>' +
             '</tr>';
         }).join('') : '<tr><td colspan="6">' + emptyHtml({
@@ -3952,7 +3952,7 @@
               '" data-c-name="' + esc(c.name) + '">重置口令</button>' : '') +
             (canImport ? '<button class="link" data-c-import="' + c.id + '" data-c-name="' + esc(c.name) + '">导入名单</button>' : '') +
             /* 软删除：需要 class 权限；演示班是审核入口，不给删 */
-            (canCreate && !c.isDemo ? '<button class="link" data-c-del="' + c.id + '" data-c-name="' + esc(c.name) + '">删除</button>' : '') +
+            (canCreate && !c.isDemo ? '<button class="link link-danger" data-c-del="' + c.id + '" data-c-name="' + esc(c.name) + '">删除</button>' : '') +
             '</td>' +
             '</tr>';
         }).join('') + '</tbody></table></div>' +
@@ -4081,7 +4081,7 @@
             '<td>' + a.failCount + (a.lockedUntil ? ' <span class="tag tag-warn">锁定至 ' + esc(a.lockedUntil.slice(11, 16)) + '</span>' : '') + '</td>' +
             '<td>' + (a.status ? '是' : '否') + '</td>' +
             '<td>' + (a.effective ? '<span class="tag tag-ok">可用</span>' : '<span class="tag tag-off">不可用</span>') + '</td>' +
-            '<td><button class="link" data-a-pw="' + a.id + '">改密码</button>' +
+            '<td class="td-ops"><button class="link" data-a-pw="' + a.id + '">改密码</button>' +
             (a.failCount ? '<button class="link" data-a-reset="' + a.id + '">解锁</button>' : '') +
             '</td></tr>';
         }).join('') : '<tr><td colspan="8">' + emptyHtml({

@@ -475,6 +475,15 @@ button, input, select, textarea { font-family: inherit; font-size: 14px; color: 
   color: var(--text-on-brand);
   box-shadow: 0 1px 2px rgba(182, 43, 47, .22);
 }
+/* 危险层级分两档：工具栏里的日常清理（清空回收站/课表/本周等）只做轻量浅红描边，
+   与表格 .td-ops .link-danger 同族（--err-ink on --err-soft 已过 WCAG AA 4.5:1）；
+   确认弹层 .dlg-ft .btn-danger 仍继承上面的实底警示，区分「清理」与「最终确认」。 */
+.toolbar .btn-danger {
+  background: var(--err-soft);
+  border-color: var(--err-line);
+  color: var(--err-ink);
+  box-shadow: none;
+}
 .btn-ghost {
   background: transparent;
   border-color: var(--line);
@@ -490,6 +499,9 @@ button, input, select, textarea { font-family: inherit; font-size: 14px; color: 
     box-shadow: 0 4px 12px rgba(51, 112, 255, .26);
   }
   .btn-danger:hover:not(:disabled) { background: var(--err-deep); border-color: var(--err-deep); color: var(--text-on-brand); }
+  .toolbar .btn-danger:hover:not(:disabled) {
+    background: var(--err-ink); border-color: var(--err-ink); color: var(--text-on-brand); box-shadow: none;
+  }
   .btn-ghost:hover:not(:disabled) { background: var(--hover); border-color: var(--brand-soft-2); color: var(--brand-strong); }
 }
 /* 文字按钮（表格操作列）：默认克制，悬停才显底色；
@@ -1170,7 +1182,7 @@ button, input, select, textarea { font-family: inherit; font-size: 14px; color: 
   gap: 12px;
   margin-bottom: 16px;
 }
-.toolbar-right { display: flex; gap: 8px; }
+.toolbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .input-search { max-width: 260px; }
 /* 使用统计工具栏：时间范围 / 班级范围 / 对比 三组同排流式排布，紧凑尺寸，窄屏才自然换行 */
 .toolbar-usage { flex-wrap: wrap; row-gap: 8px; column-gap: 12px; }
@@ -2034,16 +2046,43 @@ button, input, select, textarea { font-family: inherit; font-size: 14px; color: 
   flex-wrap: wrap;
   gap: 8px;
 }
+/* 工具栏 / 行内字段输入控件全量统一：此前只有 .toolbar-left 的 date/search/select 有样式，
+   导致值日 #duty-week、课前演讲 #sp-week、考勤 #at-sid 等 number 框落回浏览器默认直角黑框。
+   这里一次覆盖 .toolbar-left / .toolbar-right / .inline-field 内的 number/text/date/search/select，
+   沿用令牌（--r-md / --line-strong / --focus-ring），与 .btn 同高协调对齐。 */
+.toolbar-left input[type="number"],
+.toolbar-left input[type="text"],
 .toolbar-left input[type="date"],
 .toolbar-left input[type="search"],
-.toolbar-left select {
+.toolbar-left select,
+.toolbar-right input[type="number"],
+.toolbar-right input[type="text"],
+.toolbar-right input[type="date"],
+.toolbar-right input[type="search"],
+.toolbar-right select,
+.inline-field input[type="number"],
+.inline-field input[type="text"],
+.inline-field input[type="date"],
+.inline-field input[type="search"],
+.inline-field select {
   height: 32px;
   padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
   background: var(--bg-card, var(--surface));
   color: var(--text);
   font-size: 13px;
+  outline: none;
+  transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.toolbar-left input:focus,
+.toolbar-left select:focus,
+.toolbar-right input:focus,
+.toolbar-right select:focus,
+.inline-field input:focus,
+.inline-field select:focus {
+  border-color: var(--brand);
+  box-shadow: var(--focus-ring);
 }
 .toolbar-left input[type="search"] { min-width: 180px; }
 

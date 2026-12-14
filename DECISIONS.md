@@ -18,6 +18,15 @@
 
 ---
 
+## 2026-12-14 · 网页管理后台按钮视觉与主次语义统一（17 页工具栏 / 输入框 / 表格操作列）
+
+- **需求原话**：本机 `miniprogram.bug admin-web-ui-btn-unify` 派单，detail 带 `[已复述确认: card#795]`（用户飞书反馈附通知/课程表/值日记录/课前演讲 4 张截图）：网页管理后台多处按钮与整体浅色极光玻璃 UI 风格及同类按钮样式不一致，要求全面排查并修复——① 工具栏危险操作改轻量浅红描边、确认弹层保留实底；② 每页工具栏最多 1 个主蓝按钮、发布类不可标红；③ 工具栏输入框全量统一消除原生直角黑框；④ 全站表格操作列补齐 `.td-ops`、删除补 `link-danger`。
+- **我理解的口径**：纯 CSS 类名与 className 替换的呈现类修复，**不改任何后端 API / 权限逻辑、不动小程序端页面、不改按钮 id 与 onclick 行为**。**跨领域对标**：① 参考 Ant Design / Radix 的「危险层级分层」——日常清理（轻量描边）与最终确认（实底警示）分两档，避免全站一片红导致警示疲劳；② 参考原子设计（Atomic Design）的「单一按钮变体 + 上下文修饰」——`.btn-danger` 保持实底基类、`.toolbar .btn-danger` 作上下文轻量变体，杜绝复制一套按钮样式造成 M1 同源漂移；③ 参考 WCAG 2.5 / Design System 的 token 化输入控件——全站工具栏输入统一走 `--r-md` / `--line-strong` / `--focus-ring` 令牌。**二三阶推演**：二阶——`.toolbar .btn-danger` 轻量变体只命中工具栏，确认弹层 `.dlg-ft .btn-danger` 仍继承实底基类，「最终破坏性确认更重」的层级不被抹平；课程表「发布到全班」由 `btn-danger` 改 `btn-primary`、「添加课次/导入课表」降为常规 `.btn`，仅换 className，按钮 id（`btn-add`/`btn-import`/`btn-publish-class`）与事件绑定零改动，埋点与门禁断言不变；课前演讲「撤回发布」在已发布态降为常规 `.btn`（未发布态「发布本周」仍为唯一主按钮），与值日记录页口径一致；输入框统一规则扩展自现有 `.toolbar-left` 规则（沿用 32px 与 `--bg-card` 兜底），覆盖此前漏掉的 `input[type=number|text]` 与 `.toolbar-right` / `.inline-field`，消除 `#duty-week`/`#sp-week`/`#at-sid` 原生黑框，内联 `width:72px` 保留避免布局跳动；表格操作列补 `.td-ops` 仅改变对齐与间距、不碰操作入口类名（`.link` / `.link-danger` 体系不变）。三阶——引入「工具栏轻量 / 弹层实底」两档后需在 CSS 注释中固化约定，防止后续迭代把所有危险按钮又刷回实底（M1/M5 语义漂移）；新增统一输入规则后不再依赖每页内联样式，长期降低新增页面漏样式成本；本轮不新增门禁、不改任何门禁断言，门禁总数与维护成本不变。**明确不动**：不改 `.btn-primary` 内 `var(--brand-strong) 0%` 渐变（守 `check-admin-css-mutations.js` A7）、不动使用统计 scope 按钮的 `btn-primary`（守 `check-suite-notice-roster.js`）、不引入 `.btn-sm`、不写死 hex 或新增写死 px 圆角、不按窗口宽度写 `@media`、不改后端 API / 权限 / 数据库、不部署云函数、不上传开发版/体验版、不提审发版、不 `push main`、不碰 `F:\LZXQ-XCX` 与微信开发者工具/模拟器/自动化端口。
+- **触发文件**：`cloudfunctions/admin-web/public/admin.css`（`.btn-danger` 工具栏轻量变体 + hover、`.toolbar-right` 布局、工具栏/行内输入框统一规则与焦点态）、`cloudfunctions/admin-web/public/app.js`（课程表/值日/课前演讲/通知工具栏按钮语义、课前演讲已发布态主次、课前演讲/通知/账号班级/改密表操作列 `.td-ops` 与 `link-danger`）、`DECISIONS.md`（本条）。
+- **确认结果**：detail 已带 `[已复述确认: card#795]`，按新规 1 直接开工、不重复弹 ask；派生自干净 `main = 9a9d0d2`（`1.0.9.52`）的独立分支 `autoloop/bug-20261214-2349`，目标升版 `1.0.9.53`（本地/远端 v* tag 最高 1.0.9.52，1.0.10.x 为 11-15 旧支且是 main 祖先，无撞号），全程零线上写动作。
+
+---
+
 ## 2026-12-14 · 四条历史旁支「逐个变基合流、解冲突、验收、升版后双仓同步」的合流结论核实
 
 - **需求原话**：本机 `miniprogram.feature sidebranch-auto-merge` 派单，detail 带 `[已复述确认: card#693]`、承接 `card#781` 拍板「逐个变基合流、解冲突、验收、升版后同步双仓」；列出 4 条与 1.0.9.51 主线存在合并冲突的实质旁支：`autoloop/bug-20261207-1838`（演讲换人撞 uq_speech 唯一键 500 + 弹层防呆）、`autoloop/feat-20261208-0843`（小工具一键排除请假 / 选人即时搜索 / 请假快捷日期）、`autoloop/bug-20261210-0904`（12-10 三处修复）、`autoloop/feat-20261214-1045`（msgBadge 缺参 500 + 三层脚手架证据）。
