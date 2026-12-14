@@ -10,10 +10,10 @@ const SUBSCRIBE_TEMPLATE_ID = 'jU9_n9F15wuTab9dQyehEGrd9fprneyXTiYt3dm0xok';
 const NOTICE_TEMPLATE_ID = '';
 
 /** 通知提醒点开后落到的小程序页面 */
-const NOTICE_PAGE = 'pages/notice/index';
+const NOTICE_PAGE = 'pkg-affairs/notice/index';
 
 /** 对外版本号（唯一真源，按 scripts/bump-version.js 末位递增） */
-const APP_VERSION = '1.0.9.49';
+const APP_VERSION = '1.0.9.50';
 
 /** ICP 备案号与工信部查询地址（我的 → 关于） */
 const ICP_NO = '<ICP_NO>';

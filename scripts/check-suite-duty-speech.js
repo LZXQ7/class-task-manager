@@ -3,8 +3,8 @@
 const { runSuite } = require('./gates/engine');
 const RULES = [
   ["check-bidirectional-swap-conflicts", async (fs, path, ROOT, console, process, E) => {
-const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); const SRC = { sch: read('cloudfunctions/schedule/index.js'), manual: read('miniprogram/pages/manual/index.js'),
-speech: read('miniprogram/pages/speech/index.js'), board: read('miniprogram/utils/schedule-board-core.js'), dutyJ: read('miniprogram/pages/duty/index.js'), dutyW: read('miniprogram/pages/duty/index.wxml')
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); const SRC = { sch: read('cloudfunctions/schedule/index.js'), manual: read('miniprogram/pkg-manage/manual/index.js'),
+speech: read('miniprogram/pkg-manage/speech/index.js'), board: read('miniprogram/pkg-manage/utils/schedule-board-core.js'), dutyJ: read('miniprogram/pages/duty/index.js'), dutyW: read('miniprogram/pages/duty/index.wxml')
 }; let failed = 0;
 function check(cond, msg) { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if (!cond) failed += 1; }
 function braceSlice(src, open) { let depth = 0; for (let i = open; i < src.length; i += 1) { if (src[i] === '{') depth += 1; else if (src[i] === '}') { depth -= 1; if (depth === 0) return src.slice(open + 1, i); }

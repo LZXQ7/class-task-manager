@@ -64,7 +64,7 @@ else {
  * ② 两个页面：挂载 + 弹层挡板
  * ============================================================ */
 console.log('\n── ② 页面挂载与弹层挡板');
-[['pages/duty', '值日页'], ['pages/manual', '手动排班页']].forEach(([p, label]) => {
+[['pages/duty', '值日页'], ['pkg-manage/manual', '手动排班页']].forEach(([p, label]) => {
   const wxml = read('miniprogram/' + p + '/index.wxml');
   const js = read('miniprogram/' + p + '/index.js');
   has(wxml, /bindtouchstart="onSwipeStart"/, label + ' 根节点挂了 onSwipeStart');
@@ -77,7 +77,7 @@ console.log('\n── ② 页面挂载与弹层挡板');
 });
 has(read('miniprogram/pages/duty/index.js'), /sheetShow \|\| this\.data\.aiShow \|\| this\.data\.groupShow/,
   '值日页挡掉全部三个弹层（详情 / 一键生成 / 合并行成员）');
-has(read('miniprogram/pages/manual/index.js'), /if \(this\.data\.pickerShow\) return;/,
+has(read('miniprogram/pkg-manage/manual/index.js'), /if \(this\.data\.pickerShow\) return;/,
   '手动排班页挡掉选人弹层');
 
 /* ============================================================
@@ -106,7 +106,7 @@ if (/长按周切换条可快速跳转/.test(read('miniprogram/pages/duty/index.
    —— 组件的 pick 事件**有**对应处理函数，不是死代码。
    所以判据改成「绑了 bind:pick 就必须在同页 js 里真的有同名处理函数」，
    残留死代码（绑了却没有处理函数）照样判死。 */
-['miniprogram/pages/duty/index.wxml', 'miniprogram/pages/manual/index.wxml'].forEach((f) => {
+['miniprogram/pages/duty/index.wxml', 'miniprogram/pkg-manage/manual/index.wxml'].forEach((f) => {
   const wxml = read(f);
   const js = read(f.replace(/\.wxml$/, '.js'));
   const m = /bind:pick="([A-Za-z0-9_]+)"/.exec(wxml);
@@ -242,7 +242,7 @@ const lastCls = p => p.data.swipeCls || '';
 
   /* --- 4.6 两页：容器挂载 + fixed 元素在容器外 --- */
   [['pages/duty', '值日页', '<duty-sheet', '值日详情弹层'],
-   ['pages/manual', '手动排班页', 'class="ms-bar"', '底部固定条']].forEach(([p, label, fixedMark, fixedName]) => {
+   ['pkg-manage/manual', '手动排班页', 'class="ms-bar"', '底部固定条']].forEach(([p, label, fixedMark, fixedName]) => {
     const wxml = read('miniprogram/' + p + '/index.wxml');
     const js = read('miniprogram/' + p + '/index.js');
     has(wxml, /<view class="wk-swipe \{\{swipeCls\}\}">/, label + ' 数据区套了 wk-swipe 动画容器');
@@ -278,7 +278,7 @@ const lastCls = p => p.data.swipeCls || '';
     return f ? new Function('swipe', 'return function ' + name + '(' + f.args + ')' + f.body)(swipe) : null;
   };
 
-  for (const item of [['pages/duty', '值日页'], ['pages/manual', '手动排班页']]) {
+  for (const item of [['pages/duty', '值日页'], ['pkg-manage/manual', '手动排班页']]) {
     const p = item[0]; const label = item[1];
     const src = read('miniprogram/' + p + '/index.js');
     const onWeekChange = compile(src, 'onWeekChange');

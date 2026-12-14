@@ -21,15 +21,15 @@ const P = {
   // 2026-12-09：课堂情况文本拼装单一真源（行为回放从此处抽，判据不删）
   course: 'miniprogram/utils/course-info-text.js',
   homeWxml: 'miniprogram/pages/home/index.wxml',
-  rosterJs: 'miniprogram/pages/roster/index.js',
-  rosterWxml: 'miniprogram/pages/roster/index.wxml',
-  pageJs: 'miniprogram/pages/attendance/index.js',
-  pageWxml: 'miniprogram/pages/attendance/index.wxml',
-  pageWxss: 'miniprogram/pages/attendance/index.wxss',
-  pageJson: 'miniprogram/pages/attendance/index.json',
-  histJs: 'miniprogram/pages/attendance-history/index.js',
-  histWxml: 'miniprogram/pages/attendance-history/index.wxml',
-  histWxss: 'miniprogram/pages/attendance-history/index.wxss',
+  rosterJs: 'miniprogram/pkg-manage/roster/index.js',
+  rosterWxml: 'miniprogram/pkg-manage/roster/index.wxml',
+  pageJs: 'miniprogram/pkg-manage/attendance/index.js',
+  pageWxml: 'miniprogram/pkg-manage/attendance/index.wxml',
+  pageWxss: 'miniprogram/pkg-manage/attendance/index.wxss',
+  pageJson: 'miniprogram/pkg-manage/attendance/index.json',
+  histJs: 'miniprogram/pkg-manage/attendance-history/index.js',
+  histWxml: 'miniprogram/pkg-manage/attendance-history/index.wxml',
+  histWxss: 'miniprogram/pkg-manage/attendance-history/index.wxss',
   modAtt: 'cloudfunctions/admin-web/lib/mod-attendance.js',
   adminIdx: 'cloudfunctions/admin-web/index.js',
   adminMod: 'cloudfunctions/admin-web/lib/mod-attendance.js',
@@ -77,8 +77,8 @@ function fails(S) {
   ck(/status\s+VARCHAR\(10\)/.test(S.sql) && /NORMAL\/LATE\/ABSENT/.test(S.sql), '状态白名单写在表定义里');
 
   /* ---- 新页面 ---- */
-  const app = JSON.parse(S.appJson);
-  ck((app.pages || []).includes('pages/attendance/index'), 'app.json 注册 pages/attendance/index');
+  const appPages = require('./lib/mp-paths').allAppPages(S.appJson);
+  ck(appPages.includes('pkg-manage/attendance/index'), 'app.json 注册 pkg-manage/attendance/index');
   ['pageJs', 'pageWxml', 'pageJson'].forEach((k) => ck(!!S[k], P[k] + ' 存在'));
   // 2026-12-04：离开守卫（guardShow）与点名弹层共用滚动锁与 sheet-open，但开关独立
   ck(/<page-meta page-style="\{\{\(sheetShow \|\| guardShow\) \? 'overflow:hidden' : ''\}\}"><\/page-meta>/.test(S.pageWxml), '新页唯一 page-meta 覆盖点名弹层与离开守卫');
@@ -87,7 +87,7 @@ function fails(S) {
   ck(/noText: pad2\(m\.seq\)/.test(S.pageJs), '卡片显示学号后两位（补零）');
   ck(/public: this\.data\.canManage \? 'manage' : 'read'/.test(S.pageJs),
     '名单档位与成员页同源：班委走 read，超管/辅导员走 manage（否则名单恒空）');
-  ck(/width: calc\(25% - 16rpx\)/.test(read('miniprogram/pages/attendance/index.wxss')), '自适应矩形小卡布局');
+  ck(/width: calc\(25% - 16rpx\)/.test(read('miniprogram/pkg-manage/attendance/index.wxss')), '自适应矩形小卡布局');
   ck(/LATE_PRESETS = \[1, 2, 3, 5, 10, 15\]/.test(S.pageJs), '迟到常用分钟档位 + 自定义输入');
   ck(/scoped\.map\(\(m\) =>/.test(S.pageJs), '保存覆盖课次适用组全部成员，不被筛选漏掉');
 
@@ -116,8 +116,8 @@ function fails(S) {
   ck(/padding: 16rpx 32rpx 24rpx/.test(S.pageWxss) &&
     /env\(safe-area-inset-bottom\)/.test(S.pageWxss),
     '点名面板状态区左右留白 + 底部按钮安全区留白');
-  ck(/onHistoryOpen/.test(S.pageJs) && /\/pages\/attendance-history\/index/.test(S.pageJs) &&
-    (JSON.parse(S.appJson).pages || []).includes('pages/attendance-history/index'),
+  ck(/onHistoryOpen/.test(S.pageJs) && /\/pkg-manage\/attendance-history\/index/.test(S.pageJs) &&
+    appPages.includes('pkg-manage/attendance-history/index'),
     '考勤页有历史入口且新页已注册');
   ck(/attendanceHistory:\s*\{[\s\S]*?guard\.requireLeaveView\(ctx\)/.test(S.adjust) &&
     /attendanceHistoryDetail:\s*\{[\s\S]*?guard\.requireLeaveView\(ctx\)/.test(S.adjust),
@@ -210,7 +210,7 @@ function fails(S) {
   /* ---- 2026-12-04 方案一：防误丢 + 首页 1 跳直达（纯前端） ---- */
   ck(/onCourseInfoGoAtt/.test(S.home) && /catchtap="onCourseInfoGoAtt"/.test(S.homeWxml) &&
     /wx:if="\{\{canCourseInfo && canLeave\}\}" class="ci-go"/.test(S.homeWxml) &&
-    /wx\.navigateTo\(\{[\s\S]{0,300}\/pages\/attendance\/index/.test(S.home),
+    /wx\.navigateTo\(\{[\s\S]{0,300}\/pkg-manage\/attendance\/index/.test(S.home),
     '首页课堂情况「去考勤」1 跳直达且权限门控（canCourseInfo && canLeave）');
   ck(/courseInfoDate: util\.todayStr\(\)/.test(S.home) &&
     /courseInfoSessionId: Number\(s\.sessionId\) \|\| Number\(s\.id\) \|\| 0/.test(S.home) &&
@@ -229,7 +229,7 @@ function fails(S) {
     /if \(this\._guardThen\(\(\) => wx\.navigateBack\(\)\)\) return;/.test(S.pageJs),
     '切课/切日期/切组/返回四条路径全部先过守卫');
   ck(/guardShow/.test(S.pageWxml) && /<dialog/.test(S.pageWxml) &&
-    /"dialog": "\.\.\/\.\.\/components\/dialog\/index"/.test(read('miniprogram/pages/attendance/index.json')),
+    /"dialog": "\.\.\/\.\.\/components\/dialog\/index"/.test(read('miniprogram/pkg-manage/attendance/index.json')),
     '离开确认走站内 dialog（组件已注册）');
   ck(!/wx\.showModal/.test(S.pageJs), '点名页不用原生 wx.showModal 白板弹窗');
   ck(/wx\.enableAlertBeforeUnload/.test(S.pageJs) && /wx\.disableAlertBeforeUnload/.test(S.pageJs),
@@ -291,7 +291,7 @@ function fails(S) {
     ck(!/onImportOpen/.test(actions[1]), '按钮行不再含「导入名单」入口');
     ck(/canLeave \|\| canRosterEdit/.test(actions[1]), '考勤入口权限 = canLeave || canRosterEdit');
   }
-  ck(/onAttendanceOpen\(\)[\s\S]{0,400}wx\.navigateTo\(\{[\s\S]{0,200}\/pages\/attendance\/index/.test(S.rosterJs), '入口跳转考勤页');
+  ck(/onAttendanceOpen\(\)[\s\S]{0,400}wx\.navigateTo\(\{[\s\S]{0,200}\/pkg-manage\/attendance\/index/.test(S.rosterJs), '入口跳转考勤页');
 
   /* ---- 首页联动（静态） ---- */
   ck(/api\.attendanceList\([\s\S]{0,300}sessionId/.test(S.home), '课堂情况补拉该课次考勤');
@@ -399,7 +399,7 @@ variant('应点人数不再居中', (V) => {
   );
 });
 variant('历史入口跳回考勤页', (V) => {
-  V.pageJs = V.pageJs.replace("'/pages/attendance-history/index?classId='", "'/pages/attendance/index?classId='");
+  V.pageJs = V.pageJs.replace("'/pkg-manage/attendance-history/index?classId='", "'/pkg-manage/attendance/index?classId='");
 });
 variant('默认又预选 5 分钟', (V) => { V.pageJs = V.pageJs.replace('actLateMinutes: 0,', 'actLateMinutes: 5,'); });
 variant('normLate 又写死最小 1', (V) => {

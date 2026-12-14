@@ -5,7 +5,7 @@
  * 为什么必须补这一道 —— 项目已经因此栽过两次，而两次门禁都是全绿的：
  *   ① 2026-09-26 v0.7.17：`app.wxss` 用通用兄弟选择器 `~` 做错峰 → 真机
  *      `unexpected token ~` → **整个 wxss 编译失败、全站样式丢失**；
- *   ② 2026-09-26 v0.7.18：`pages/classes/index.wxss` 被脚本改成
+ *   ② 2026-09-26 v0.7.18：`pkg-manage/classes/index.wxss` 被脚本改成
  *      `background: rgba(255,255,255,.55);1F2;`（残留的 hex 尾巴）→ IDE 报
  *      「编译 .wxss 文件错误」，而 `check-wxss`（文本正则）完全看不见。
  * 结论写进 MEMORY 的那句话在这里被强制执行：**门禁只跑文本正则，跑不了 WXSS 编译器**。

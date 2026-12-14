@@ -17,10 +17,10 @@ function check(cond, msg) { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
 const F = {
   sch: 'cloudfunctions/schedule/index.js',
   api: 'miniprogram/utils/api.js',
-  manual: 'miniprogram/pages/manual/index.js',
-  speech: 'miniprogram/pages/speech/index.js',
-  manualWxml: 'miniprogram/pages/manual/index.wxml',
-  speechWxml: 'miniprogram/pages/speech/index.wxml',
+  manual: 'miniprogram/pkg-manage/manual/index.js',
+  speech: 'miniprogram/pkg-manage/speech/index.js',
+  manualWxml: 'miniprogram/pkg-manage/manual/index.wxml',
+  speechWxml: 'miniprogram/pkg-manage/speech/index.wxml',
   duty: 'miniprogram/pages/duty/index.js',
   dutyWxml: 'miniprogram/pages/duty/index.wxml',
   demo: 'cloudfunctions/common/review-demo.js'

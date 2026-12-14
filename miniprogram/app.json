@@ -5,21 +5,55 @@
     "pages/duty/index",
     "pages/mine/index",
     "pages/classinfo/index",
-    "pages/tool-lottery/index",
-    "pages/tool-shuffle/index",
-    "pages/fee/index",
-    "pages/bind/index",
-    "pages/manual/index",
-    "pages/speech/index",
-    "pages/doc/index",
-    "pages/notice/index",
-    "pages/webview/index",
-    "pages/roster/index",
-    "pages/attendance/index",
-    "pages/attendance-history/index",
-    "pages/classes/index",
-    "pages/leave/index"
+    "pages/bind/index"
   ],
+  "subpackages": [
+    {
+      "root": "pkg-manage",
+      "name": "pkgManage",
+      "pages": [
+        "roster/index",
+        "attendance/index",
+        "attendance-history/index",
+        "classes/index",
+        "manual/index",
+        "speech/index"
+      ]
+    },
+    {
+      "root": "pkg-affairs",
+      "name": "pkgAffairs",
+      "pages": [
+        "notice/index",
+        "leave/index",
+        "fee/index",
+        "doc/index",
+        "webview/index"
+      ]
+    },
+    {
+      "root": "pkg-tools",
+      "name": "pkgTools",
+      "pages": [
+        "tool-lottery/index",
+        "tool-shuffle/index"
+      ]
+    }
+  ],
+  "preloadRule": {
+    "pages/home/index": {
+      "network": "all",
+      "packages": ["pkg-affairs", "pkg-manage"]
+    },
+    "pages/classinfo/index": {
+      "network": "all",
+      "packages": ["pkg-affairs", "pkg-manage", "pkg-tools"]
+    },
+    "pages/mine/index": {
+      "network": "all",
+      "packages": ["pkg-manage", "pkg-affairs"]
+    }
+  },
   "window": {
     "navigationStyle": "custom",
     "navigationBarBackgroundColor": "@navigationBarBackgroundColor",

@@ -14,11 +14,11 @@ const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 const P = {
-  js: 'miniprogram/pages/attendance-history/index.js',
-  wxml: 'miniprogram/pages/attendance-history/index.wxml',
-  wxss: 'miniprogram/pages/attendance-history/index.wxss',
+  js: 'miniprogram/pkg-manage/attendance-history/index.js',
+  wxml: 'miniprogram/pkg-manage/attendance-history/index.wxml',
+  wxss: 'miniprogram/pkg-manage/attendance-history/index.wxss',
   search: 'miniprogram/utils/member-search.js',
-  copy: 'miniprogram/utils/attendance-history-copy.js'
+  copy: 'miniprogram/pkg-manage/utils/attendance-history-copy.js'
 };
 const load = () => { const o = {}; Object.keys(P).forEach((k) => { o[k] = read(P[k]); }); return o; };
 
@@ -52,7 +52,7 @@ function fails(S) {
 
   /* ---- 单一真源与展示层派生（静态） ---- */
   ck(/require\('..\/..\/utils\/member-search'\)/.test(S.js), '页面复用 member-search 单一真源');
-  ck(/require\('..\/..\/utils\/attendance-history-copy'\)/.test(S.js), '页面复用文案单一真源');
+  ck(/require\('\.\.\/utils\/attendance-history-copy'\)/.test(S.js), '页面复用文案单一真源');
   ck(/searchKey: ''/.test(S.js) && /onlyAnomaly: false/.test(S.js) && /viewMemberList: \[\]/.test(S.js),
     '筛选态只存页内 data');
   ck(/searchKey: '', onlyAnomaly: false, viewMemberList: \[\]/.test(S.js), '切视角 / 分组 / 区间同步重置筛选与展开态');

@@ -2,7 +2,7 @@
 /**
  * 2026-12-07 方案二：排班缺口快筛与防重提示（manual / speech 双页同构）
  * ============================================================
- * 两页共用 miniprogram/utils/schedule-gaps.js 一份纯函数（M1 单一真源），
+ * 两页共用 miniprogram/pkg-manage/utils/schedule-gaps.js 一份纯函数（M1 单一真源），
  * 本门禁做三件事：
  *   ① 静态：两页都必须接线缺口快筛 / 软提示 / 统一动作表；
  *   ② 行为：真跑共享纯函数，验证缺口计数、软提示、未排前置；
@@ -21,8 +21,8 @@ const ok = (m) => console.log('PASS  ' + m);
 const fail = (m) => { bad++; console.log('FAIL  ' + m); };
 const p = (cond, m) => { if (cond) ok(m); else fail(m); };
 
-const UTIL_PATH = 'miniprogram/utils/schedule-gaps.js';
-const BOARD_PATH = 'miniprogram/utils/schedule-board-core.js';
+const UTIL_PATH = 'miniprogram/pkg-manage/utils/schedule-gaps.js';
+const BOARD_PATH = 'miniprogram/pkg-manage/utils/schedule-board-core.js';
 const utilSrc = read(UTIL_PATH);
 const boardSrc = stripJs(read(BOARD_PATH));
 const G = require(path.join(ROOT, UTIL_PATH));
@@ -34,9 +34,9 @@ const PAGES = [
 const S = {};
 PAGES.forEach(({ key }) => {
   S[key] = {
-    js: stripJs(read('miniprogram/pages/' + key + '/index.js')),
-    wxml: stripXml(read('miniprogram/pages/' + key + '/index.wxml')),
-    wxss: read('miniprogram/pages/' + key + '/index.wxss')
+    js: stripJs(read('miniprogram/pkg-manage/' + key + '/index.js')),
+    wxml: stripXml(read('miniprogram/pkg-manage/' + key + '/index.wxml')),
+    wxss: read('miniprogram/pkg-manage/' + key + '/index.wxss')
   };
 });
 
@@ -47,14 +47,14 @@ console.log('===== check-schedule-gaps：缺口快筛 / 软提示 / 双页同构
   p(typeof G[fn] === 'function', '① 共享 util 导出 ' + fn);
 });
 p(/function openPicker\(/.test(boardSrc) && /function filterPicker\(/.test(boardSrc), '① 共享 schedule-board-core 导出 openPicker / filterPicker');
-p(/require\('\.\.\/\.\.\/utils\/schedule-board-core'\)/.test(S.manual.js), '① manual 接入 schedule-board-core 单一真源');
-p(/require\('\.\.\/\.\.\/utils\/schedule-board-core'\)/.test(S.speech.js), '① speech 接入 schedule-board-core 单一真源');
+p(/require\('\.\.\/utils\/schedule-board-core'\)/.test(S.manual.js), '① manual 接入 schedule-board-core 单一真源');
+p(/require\('\.\.\/utils\/schedule-board-core'\)/.test(S.speech.js), '① speech 接入 schedule-board-core 单一真源');
 
 /* ② 两页静态接线（严格同构） */
 PAGES.forEach(({ key, kind }) => {
   const s = S[key];
   const tag = '② ' + key;
-  p(/require\('..\/..\/utils\/schedule-gaps'\)/.test(s.js), tag + ' 引用共享 util');
+  p(/require\('\.\.\/utils\/schedule-gaps'\)/.test(s.js), tag + ' 引用共享 util');
   ['daysRaw', 'unfilledCount', 'onlyUnfilled', 'actSheetShow', 'actItems', 'actDate', 'actSid'].forEach((f) => {
     p(new RegExp(f + ':').test(s.js), tag + ' data 含 ' + f);
   });

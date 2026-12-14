@@ -19,9 +19,9 @@ const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/g
 const stripWxml = (s) => s.replace(/<!--[\s\S]*?-->/g, '');
 
 const S = {
-  js: stripJs(read('miniprogram/pages/leave/index.js')),
-  wxml: stripWxml(read('miniprogram/pages/leave/index.wxml')),
-  wxss: read('miniprogram/pages/leave/index.wxss'),
+  js: stripJs(read('miniprogram/pkg-affairs/leave/index.js')),
+  wxml: stripWxml(read('miniprogram/pkg-affairs/leave/index.wxml')),
+  wxss: read('miniprogram/pkg-affairs/leave/index.wxss'),
   adjust: stripJs(read('cloudfunctions/adjust/index.js'))
 };
 

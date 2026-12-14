@@ -17,7 +17,7 @@ console.log('\n── ② 每一族多选标签：挂了 class + 给了变宽目
 function padRpx(src, selector) { const re = new RegExp('\\.' + selector.replace('.', '\\.') + '\\s*\\{([^}]*)\\}'); const m = re.exec(src); if (!m) return NaN; const p = /padding:\s*([^;]+);?/.exec(m[1]);
 if (!p) return NaN; const nums = (p[1].match(/(\d+(?:\.\d+)?)rpx/g) || []).map((x) => parseFloat(x)); return nums.length ? nums[nums.length - 1] : NaN; }
 function occurrences(wxml, cls) { const re = new RegExp('class="' + cls + '(?=[\\s"])([^"]*)"', 'g'); const out = []; let m; while ((m = re.exec(wxml))) out.push(m[1]); return out; }
-CHIPS.forEach((c) => { const wxml = read('pages/' + c.page + '/index.wxml'); const wxss = read('pages/' + c.page + '/index.wxss') + '\n' + read('app.wxss'); const occ = occurrences(wxml, c.cls);
+CHIPS.forEach((c) => { const mp = require('./lib/mp-paths'); const wxml = read(mp.pageRel(c.page, 'index.wxml')); const wxss = read(mp.pageRel(c.page, 'index.wxss')) + '\n' + read('app.wxss'); const occ = occurrences(wxml, c.cls);
 chk(occ.length > 0, c.page + ' · .' + c.cls + '（' + c.what + '）在 wxml 里有使用（' + occ.length + ' 处）'); const missing = occ.filter((rest) => !/\bchip-motion\b/.test(rest)); chk(missing.length === 0,
 c.page + ' · .' + c.cls + ' 每一处都挂了 chip-motion（漏挂 ' + missing.length + ' 处）'); const own = new RegExp('\\.' + c.cls + '\\s*\\{([^}]*)\\}').exec(wxss); const ownBody = own ? own[1] : '';
 const onBody = (new RegExp('\\.' + c.cls + '\\.on\\s*\\{([^}]*)\\}').exec(wxss) || [])[1] || ''; chk(!/transition\s*:/.test(ownBody), c.page + ' · .' + c.cls + ' 自己没有再写 transition（写了会覆盖 .chip-motion，动画静默消失）');
@@ -48,7 +48,7 @@ need('gateInFlight', /if \(this\._actInFlight\)/.test(methods.act)); need('gateS
 need('gatePreserve', /this\.data\.leavePendingCount/.test(methods.act) && /this\.data\.swapPendingCount/.test(methods.act)); need('gateNoZeroOnFail', /actionsFailed: failed/.test(methods.act));
 need('gateHook', methods.load.indexOf('this._loadCommitteeActions();') >= 0); const ci = methods.load.indexOf('this._writeHomeCache({');
 const cacheCall = ci >= 0 ? methods.load.slice(ci, methods.load.indexOf('});', ci) + 3) : ''; need('gateNoCache', cacheCall.indexOf('leavePendingCount') < 0 && cacheCall.indexOf('swapPendingCount') < 0);
-need('gateLeaveNav', /\/pages\/leave\/index\?tab=approve/.test(methods.leaveNav) && /fail: \(\) => wx\.showToast/.test(methods.leaveNav));
+need('gateLeaveNav', /\/pkg-affairs\/leave\/index\?tab=approve/.test(methods.leaveNav) && /fail: \(\) => wx\.showToast/.test(methods.leaveNav));
 need('gateSwapNav', /globalData\.openApps = true/.test(methods.swapNav) && /wx\.switchTab/.test(methods.swapNav) && /globalData\.openApps = false/.test(methods.swapNav) && /wx\.showToast/.test(methods.swapNav));
 need('gateWxmlCard', /wx:if="\{\{showActionCard\}\}"/.test(S.wxml)); need('gateWxmlRows', /bindtap="onActionLeave"/.test(S.wxml) && /bindtap="onActionSwap"/.test(S.wxml));
 need('gateWxmlRefresh', /bindtap="onActionRefresh"/.test(S.wxml) && /失败·重试/.test(S.wxml)); need('gateWxss', /\.act-card\s*\{/.test(S.wxss) && /\.act-row\s*\{/.test(S.wxss) && /\.act-num\s*\{/.test(S.wxss));
@@ -82,8 +82,8 @@ if (depth === 0) return css.slice(open + 1, i); }
 return ''; }
 return ''; }
 function tagWith(wxml, cls) { const re = new RegExp('<[a-z-]+[^>]*class="[^"]*\\b' + cls.replace(/[-]/g, '\\-') + '\\b[^"]*"[^>]*>', 'g'); const out = []; let m; while ((m = re.exec(wxml))) out.push(m[0]); return out; }
-const PAGE = { noticeWxss: stripCss(readMini('pages/notice/index.wxss')), noticeWxml: stripWxml(readMini('pages/notice/index.wxml')), classesWxss: stripCss(readMini('pages/classes/index.wxss')),
-classesWxml: stripWxml(readMini('pages/classes/index.wxml')), appWxss: stripCss(readMini('app.wxss')), }; console.log('--- C1 左滑裁切容器与卡片圆角一致（通知 / 班级） ---'); { const cases = [
+const PAGE = { noticeWxss: stripCss(readMini('pkg-affairs/notice/index.wxss')), noticeWxml: stripWxml(readMini('pkg-affairs/notice/index.wxml')), classesWxss: stripCss(readMini('pkg-manage/classes/index.wxss')),
+classesWxml: stripWxml(readMini('pkg-manage/classes/index.wxml')), appWxss: stripCss(readMini('app.wxss')), }; console.log('--- C1 左滑裁切容器与卡片圆角一致（通知 / 班级） ---'); { const cases = [
 { name: '通知页', w: PAGE.noticeWxss, wxml: PAGE.noticeWxml, clip: 'nt-item', card: 'nt-card', cardGlobal: { css: PAGE.appWxss, cls: 'card' }, shadow: '--glass-shadow' },
 { name: '班级页', w: PAGE.classesWxss, wxml: PAGE.classesWxml, clip: 'cl-swipe', card: 'cl-card', cardGlobal: null, shadow: '--shadow-1' }, ]; for (const c of cases) { const clip = blockOf(c.w, c.clip);
 const card = blockOf(c.w, c.card); if (!clip || !card) {
@@ -149,7 +149,7 @@ function eq(actual, expect, msg) { if (actual === expect) ok(msg + '   → ' + J
 function assertTrue(cond, msg, detail) { if (cond) ok(msg); else bad(msg + (detail ? '   → ' + detail : '')); }
 const VOID = new Set(['image', 'input', 'icon', 'import', 'include', 'open-data', 'web-view']); const isSelfClose = (raw, tag) => /\/>$/.test(raw) || VOID.has(tag); const attrsOf = (s) => s || '';
 const classesOf = (attrs) => { const m = /(?:^|\s)class="([^"]*)"/.exec(attrs); return m ? m[1].split(/\s+/).filter(Boolean) : []; };
-function collectScrollViews() { const out = []; ['pages', 'components', 'custom-tab-bar'].forEach((base) => { const b = path.join(R, base); if (!fs.existsSync(b)) return; fs.readdirSync(b).forEach((n) => {
+function collectScrollViews() { const out = []; ['pages', 'components', 'custom-tab-bar', 'pkg-manage', 'pkg-affairs', 'pkg-tools'].forEach((base) => { const b = path.join(R, base); if (!fs.existsSync(b)) return; fs.readdirSync(b).forEach((n) => {
 const dir = path.join(b, n); if (!fs.statSync(dir).isDirectory()) return; const file = path.join(dir, 'index.wxml'); if (!fs.existsSync(file)) return; const rel = path.relative(R, file).replace(/\\/g, '/');
 const src = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, ''); const re = /<\/?([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g; const stack = []; let m; while ((m = re.exec(src))) { const raw = m[0];
 const tag = m[1]; const attrs = attrsOf(m[2]); if (raw.startsWith('</')) { if (stack.length && stack[stack.length - 1].tag === tag) stack.pop(); continue; }
@@ -183,7 +183,7 @@ const bsWxml = readM('components/bottom-sheet/index.wxml'); assertTrue(/class="s
 '通用弹层：宿主传入的 height 会以内联 height 落到 .sheet-panel（有它，.sheet-body 才滚得动）'); assertTrue(/height="\{\{sheetH\}\}"/.test(dsWxml), '值日详情：把高度传给 <bottom-sheet>（.sheet-panel 拿到显式 height，body 才滚得动）');
 assertTrue(/wh\s*\*\s*0\.78/.test(readM('components/duty-sheet/index.js')), '值日详情：sheetH 仍按 78vh 口径换算（与并入前同高）'); assertTrue(!/\.ds-body\s*\{/.test(stripCss(readM('components/duty-sheet/index.wxss'))),
 '值日详情：不再自带滚动容器样式（滚动交给 bottom-sheet 的 .sheet-body）'); note('bottom-sheet 只在传 height 的弹层里有确定高度：未传 height 的（我的申请 / 关于）内容超长时同样滚不动，暂未暴露'); console.log('\n── ② 「值日 N 次」= 值日 + 定宽数字 + 次'); const COUNT_SITES = [
-['pages/duty/index.wxml', 0, 0, 'pages/duty/index.wxss'], ['pages/roster/index.wxml', 2, 0, 'pages/roster/index.wxss'], ['components/duty-sheet/index.wxml', 1, 0, 'components/duty-sheet/index.wxss']
+['pages/duty/index.wxml', 0, 0, 'pages/duty/index.wxss'], ['pkg-manage/roster/index.wxml', 2, 0, 'pkg-manage/roster/index.wxss'], ['components/duty-sheet/index.wxml', 1, 0, 'components/duty-sheet/index.wxss']
 ]; COUNT_SITES.forEach(([wxml, nDuty, nWeek, wxss]) => { const t = readM(wxml); const parts = (t.match(/class="cnt-num"/g) || []).length; eq(parts, nDuty + nWeek, wxml + ' 的定宽数字槽数量');
 const dutyHits = (t.match(/值日<\/text><text class="cnt-num">\{\{[^}]+\}\}<\/text><text>次<\/text>/g) || []).length;
 const weekHits = (t.match(/本周<\/text><text class="cnt-num">\{\{[^}]+\}\}<\/text><text>次<\/text>/g) || []).length; eq(dutyHits, nDuty, wxml + ' 的「值日 + 数字 + 次」三段结构'); eq(weekHits, nWeek, wxml + ' 的「本周 + 数字 + 次」三段结构');
@@ -192,7 +192,7 @@ eq(onText, nDuty + nWeek, wxml + ' 定宽数字槽都写在 <text> 上'); const 
 const b = rule[1]; assertTrue(/display\s*:\s*inline-block/.test(b), wxss + ' .cnt-num 是 inline-block'); assertTrue(/text-align\s*:\s*center/.test(b), wxss + ' .cnt-num 数字居中');
 const w = /min-width\s*:\s*(\d+)rpx/.exec(b); assertTrue(!!w && Number(w[1]) >= 40, wxss + ' .cnt-num 定宽 ≥40rpx（够放两位数字）', w ? w[1] + 'rpx' : '没有 min-width'); }
 }
-}); console.log('\n── ③ 成员绑定状态与成员详情权限'); const rosWxml = readM('pages/roster/index.wxml'); const rosJs = readM('pages/roster/index.js'); const rosWxss = readM('pages/roster/index.wxss');
+}); console.log('\n── ③ 成员绑定状态与成员详情权限'); const rosWxml = readM('pkg-manage/roster/index.wxml'); const rosJs = readM('pkg-manage/roster/index.js'); const rosWxss = readM('pkg-manage/roster/index.wxss');
 assertTrue(/class="mb-nameline"/.test(rosWxml), '成员行有 mb-nameline（姓名 + 绑定状态同一行）'); assertTrue(/class="mb-bind \{\{item\.bound \? 'on' : ''\}\}"/.test(rosWxml), '绑定状态用 mb-bind 渲染');
 assertTrue(/已绑定/.test(rosWxml) && /未绑定/.test(rosWxml), '已绑定 / 未绑定两种状态都在模板里'); assertTrue(!/mb-tag[^>]*\{\{item\.bound/.test(rosWxml), '绑定状态没有塞进右侧 mb-tag 标签区（避免挤窄「学号 · 值日 N 次」）');
 assertTrue(/\.mb-bind\s*\{/.test(rosWxss), '.mb-bind 样式已定义'); assertTrue(/boundCount/.test(rosJs), 'roster/index.js 统计了已绑定人数'); assertTrue(/if \(!kw\)\s*\{?\s*patch\.boundCount/.test(rosJs), '只在未搜索时统计已绑定人数（搜索结果不能当全班）');
@@ -215,7 +215,7 @@ const F = { themeJs: 'miniprogram/utils/theme.js', appWxss: 'miniprogram/app.wxs
 function mountedPages() { const out = [];
 function walk(dir) { fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).forEach(e => { const rel = dir + '/' + e.name; if (e.isDirectory()) walk(rel);
 else if (e.name.endsWith('.js') && /theme\.mount\(this\)/.test(read(rel))) out.push(rel); }); }
-walk('miniprogram/pages'); const tab = 'miniprogram/custom-tab-bar/index.js'; if (/theme\.mount\(this\)/.test(read(tab))) out.push(tab); return out; }
+['miniprogram/pages', 'miniprogram/pkg-manage', 'miniprogram/pkg-affairs', 'miniprogram/pkg-tools'].forEach((d) => { if (fs.existsSync(path.join(ROOT, d))) walk(d); }); const tab = 'miniprogram/custom-tab-bar/index.js'; if (/theme\.mount\(this\)/.test(read(tab))) out.push(tab); return out; }
 const PAGES = mountedPages(); const PAGE_SRC = {}; PAGES.forEach(p => { PAGE_SRC[p] = read(p); });
 function statics(s, pages) { const tj = strip(s.themeJs), aw = strip(s.appWxss); const nw = strip(s.navWxss), bj = strip(s.bsJs);
 const missing = Object.keys(pages).filter(p => !/tClass:\s*theme\.rootClass\(\)/.test(pages[p])); return { allPagesSynced: Object.keys(pages).length >= 15 && missing.length === 0, missing,
@@ -352,7 +352,7 @@ process.exit(failed ? 1 : 0);
   ["check-fee-view-anim", async (fs, path, ROOT, console, process, E) => {
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1'); let failed = 0;
 function check(cond, msg) { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if (!cond) failed += 1; }
-const F = { wxml: 'miniprogram/pages/fee/index.wxml', js: 'miniprogram/pages/fee/index.js', wxss: 'miniprogram/pages/fee/index.wxss'
+const F = { wxml: 'miniprogram/pkg-affairs/fee/index.wxml', js: 'miniprogram/pkg-affairs/fee/index.js', wxss: 'miniprogram/pkg-affairs/fee/index.wxss'
 }; const S = {}; Object.keys(F).forEach((k) => { S[k] = fs.existsSync(path.join(ROOT, F[k])) ? read(F[k]) : ''; });
 function methodSrc(js, name) { const i = js.indexOf(name + '('); if (i < 0) return ''; const open = js.indexOf('{', i); if (open < 0) return ''; let d = 0; for (let k = open; k < js.length; k += 1) {
 if (js[k] === '{') d += 1; else if (js[k] === '}') { d -= 1; if (!d) return js.slice(i, k + 1); }
@@ -499,7 +499,7 @@ console.log('unused icons:', keys.filter((k) => !used.has(k)).join(', ') || 'non
   }],
   ["check-leave-no-morph", async (fs, path, ROOT, console, process, E) => {
 const R = (f) => path.join(ROOT, f); const SRC = { hw: 'miniprogram/pages/home/index.wxml', hj: 'miniprogram/pages/home/index.js', hc: 'miniprogram/pages/home/index.wxss',
-bj: 'miniprogram/components/bottom-sheet/index.js', bw: 'miniprogram/components/bottom-sheet/index.wxml', bc: 'miniprogram/components/bottom-sheet/index.wxss', mj: 'miniprogram/utils/morph.js'
+bj: 'miniprogram/components/bottom-sheet/index.js', bw: 'miniprogram/components/bottom-sheet/index.wxml', bc: 'miniprogram/components/bottom-sheet/index.wxss', mj: 'miniprogram/pkg-manage/utils/morph.js'
 }; const OLD_GATES = [ 'scripts/check-leave-morph.js', 'scripts/check-leave-face.js', 'scripts/check-morph-align.js'
 ]; let bad = 0; const ok = (m) => console.log('PASS  ' + m); const fail = (m) => { bad++; console.log('FAIL  ' + m); };
 function strip(s) { return s
@@ -523,7 +523,7 @@ stItemOk: /id="leave-home-card" class="card mt16 leave-home st-item st-5"/.test(
 }; }
 const files = {}; Object.keys(SRC).forEach((k) => { files[k] = fs.readFileSync(R(SRC[k]), 'utf8'); }); const P = probes(files, oldGatesExist()); console.log('── ① 静态契约（共享元素转场必须彻底回退）'); const LABEL = {
 noOriginProp: '首页不传 origin-rect，组件不声明 originRect', noFaceSlot: '卡面层 .sheet-face / slot=face / lh-face-card 全清', noHiddenSource: '源卡不再隐藏（lh-src-box / leaveHomeCardHidden 全清）', noTemplate: 'lhFace template 已内联回源卡',
-noMorphCss: 'WXSS 无 .sheet-root.morph / morph-show 规则', noMorphWxml: 'WXML 无 morphCls / morphStyle / morphFaceStyle 绑定', noMorphData: '组件 JS 无 morph 数据字段与 _morph* 方法', noMorphGeom: 'utils/morph.js 无容器 FLIP 几何函数',
+noMorphCss: 'WXSS 无 .sheet-root.morph / morph-show 规则', noMorphWxml: 'WXML 无 morphCls / morphStyle / morphFaceStyle 绑定', noMorphData: '组件 JS 无 morph 数据字段与 _morph* 方法', noMorphGeom: 'pkg-manage/utils/morph.js 无容器 FLIP 几何函数',
 dialogKept: 'dialog 所需的 setSource/getSource/clearSource/captureFromEvent 仍在', sheetDrawer: '请假弹层是默认贴底抽屉（非 float），绑定未变', simpleOpen: '_openLeaveSheet 一步 setData，不量矩形', simpleClose: 'onLeaveHomeClose 一步 setData，不量矩形',
 pageMetaOk: 'page-meta 滚动锁仍含 leaveHomeShow', tiltCardOk: 'tilt-card 的 wx:if 判据未丢', stItemOk: '源卡 st-item st-5 档位未丢', noOldGates: '三个旧转场门禁已删除且未复活'
 }; Object.keys(P).forEach((k) => { P[k] ? ok(LABEL[k]) : fail(LABEL[k]); }); console.log('\n── ② 变异自证（内存改坏，不改磁盘）');
@@ -895,17 +895,17 @@ console.log('OK · 滚动穿透防护校验通过（已锁页面 ' + locked + ' 
   }],
   ["check-sheet-arrow-slot-arc", async (fs, path, ROOT, console, process, E) => {
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); let bad = 0; const ok = (m) => console.log('PASS  ' + m); const fail = (m) => { bad += 1; console.log('FAIL  ' + m); };
-const chk = (c, m) => (c ? ok(m) : fail(m)); const NAV_WXML = 'miniprogram/components/nav-bar/index.wxml'; const NAV_JS = 'miniprogram/components/nav-bar/index.js'; const ROSTER_JS = 'miniprogram/pages/roster/index.js';
-const ROSTER_WXML = 'miniprogram/pages/roster/index.wxml'; const ROSTER_WXSS = 'miniprogram/pages/roster/index.wxss'; const LEAVE_JS = 'miniprogram/pages/leave/index.js';
-const LEAVE_WXML = 'miniprogram/pages/leave/index.wxml'; const navWxml = read(NAV_WXML); const navJs = read(NAV_JS); const js = read(ROSTER_JS); const wxml = read(ROSTER_WXML); const wxss = read(ROSTER_WXSS);
+const chk = (c, m) => (c ? ok(m) : fail(m)); const NAV_WXML = 'miniprogram/components/nav-bar/index.wxml'; const NAV_JS = 'miniprogram/components/nav-bar/index.js'; const ROSTER_JS = 'miniprogram/pkg-manage/roster/index.js';
+const ROSTER_WXML = 'miniprogram/pkg-manage/roster/index.wxml'; const ROSTER_WXSS = 'miniprogram/pkg-manage/roster/index.wxss'; const LEAVE_JS = 'miniprogram/pkg-affairs/leave/index.js';
+const LEAVE_WXML = 'miniprogram/pkg-affairs/leave/index.wxml'; const navWxml = read(NAV_WXML); const navJs = read(NAV_JS); const js = read(ROSTER_JS); const wxml = read(ROSTER_WXML); const wxss = read(ROSTER_WXSS);
 const leaveJs = read(LEAVE_JS); const leaveWxml = read(LEAVE_WXML); console.log('── ① 弹层左上角箭头：物理上遮不住，只能不渲染'); chk(/sheetOpen:\s*\{\s*type:\s*Boolean,\s*value:\s*false\s*\}/.test(navJs),
 'nav-bar 有 sheetOpen 属性且**默认 false**（默认关 ⇒ 没弹层的页不受影响）'); chk(/wx:if="\{\{showBack && !sheetOpen\}\}"/.test(navWxml),
   '⚠️⚠️ 返回键判据是 `showBack && !sheetOpen`（弹层开着就不渲染 —— 遮罩/玻璃都遮不住它）');
 chk(!/wx:if="\{\{showBack\}\}"/.test(navWxml),
   '⚠️⚠️ 不存在裸的 `wx:if="{{showBack}}"`（那会把 sheetOpen 白改，箭头照样透出来）');
-const pagesDir = path.join(ROOT, 'miniprogram/pages'); const pageFiles = fs.readdirSync(pagesDir)
-.filter((d) => fs.existsSync(path.join(pagesDir, d, 'index.wxml')))
-.map((d) => 'miniprogram/pages/' + d + '/index.wxml'); const backPages = []; const missingSheet = []; const noSheetNeeded = []; pageFiles.forEach((f) => { const t = read(f); const m = /<nav-bar\b[\s\S]*?>/.exec(t);
+const mp = require('./lib/mp-paths'); const pageFiles = mp.allAppPages(read('miniprogram/app.json'))
+.map((p) => 'miniprogram/' + p + '.wxml')
+.filter((f) => fs.existsSync(path.join(ROOT, f))); const backPages = []; const missingSheet = []; const noSheetNeeded = []; pageFiles.forEach((f) => { const t = read(f); const m = /<nav-bar\b[\s\S]*?>/.exec(t);
 if (!m) return; if (!/show-back/.test(m[0])) return; if (!/<bottom-sheet\b/.test(t) && !/<duty-sheet\b/.test(t)) { noSheetNeeded.push(f.split('/')[2]); return; }
 backPages.push(f); if (!/sheet-open/.test(m[0])) missingSheet.push(f); }); chk(backPages.length >= 5, '扫到「带 show-back 且有底部弹层」的页面 ' + backPages.length + ' 个（'
 + backPages.map((f) => f.split('/')[2]).join('/') + '）'); chk(missingSheet.length === 0, '⚠️⚠️ 每个「带 show-back 且有底部弹层」的页面都接了 sheet-open —— 漏接：'
@@ -1123,8 +1123,9 @@ const rmBlock = (/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\n\}/.ex
 else bad('reduced-motion 没有引用 paReduce 做降级'); const rmZero = rmBlock && /\.st-item\.st-2[\s\S]{0,400}?animation-delay:\s*0s/.test(rmBlock); if (rmZero) ok('reduced-motion 显式清零档位延迟（档位权重 0-3-0 更高，不会被简写重置）');
 else bad('reduced-motion 没有清零档位延迟 —— 档位规则权重更高，会绕过 .pa-first .st-item 的简写重置'); const rmYs = kfYs(css, 'paReduce'); if (!rmYs.length) ok('reduced-motion 关键帧零位移（只做淡入）');
 else bad('reduced-motion 关键帧仍有位移：' + rmYs.join('/') + 'px'); console.log('\n── ④ 范围（只 Tab 页）');
-const pageDirs = fs.readdirSync(path.join(MINI, 'pages')).filter(d => fs.existsSync(path.join(MINI, 'pages', d, 'index.wxml'))); const leaked = []; pageDirs.forEach(d => { if (TABS.indexOf(d) >= 0) return;
-const t = stripComments(read('miniprogram/pages/' + d + '/index.wxml')); if (/\bst-item\b/.test(t)) leaked.push(d); }); if (!leaked.length) ok('二级页都没有加 st-item（navigateTo 自带系统转场，二级页走自己的进场动画）');
+const allPagesTab = require('./lib/mp-paths').allAppPages(read('miniprogram/app.json')); const leaked = []; allPagesTab.forEach(p => { const d = p.split('/')[1]; if (TABS.indexOf(d) >= 0) return;
+const f = 'miniprogram/' + p + '.wxml'; if (!fs.existsSync(path.join(ROOT, f))) return;
+const t = stripComments(read(f)); if (/\bst-item\b/.test(t)) leaked.push(d); }); if (!leaked.length) ok('二级页都没有加 st-item（navigateTo 自带系统转场，二级页走自己的进场动画）');
 else bad('这些非 Tab 页加了 st-item：' + leaked.join(' / ')); console.log('\n── ⑤ 双向自证'); const badSample = '<view class="fab st-item">+</view>'; const badHit = /\bst-item\b/.test(badSample) && /\bfab\b/.test(badSample);
 if (badHit) ok('自证：fixed 元素带 st-item 的样本会被判为撞车'); else bad('自证失败：坏样本没被识别'); const goodSample = '<view class="card mt16 st-item">今日课次</view>';
 const goodOk = /\bst-item\b/.test(goodSample) && !Array.from(fixed).some(f => new RegExp('\\b' + f + '\\b').test(goodSample)); if (goodOk) ok('自证：普通内容块带 st-item 的样本判为正常（不误报）'); else bad('自证失败：好样本被误判');
@@ -1319,7 +1320,7 @@ if (goodBranch.length) problems.push('check-wxml 自证失败：合法 wx:if/wx:
     `<!-- 注意 wx:elif 缺值会被真机拒绝，要用 wx:else -->\n<view wx:else>x</view>`, goodBranchComment);
 if (goodBranchComment.length) problems.push('check-wxml 自证失败：注释里的 wx:elif 被误报 → ' + goodBranchComment[0]); }
 const appJsonPath = path.join(R, 'app.json'); if (fs.existsSync(appJsonPath)) { const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
-const tabPaths = new Set(((appJson.tabBar && appJson.tabBar.list) || []).map(x => x.pagePath)); (appJson.pages || []).forEach((p) => { if (tabPaths.has(p)) return; const pj = path.join(R, p + '.json');
+const tabPaths = new Set(((appJson.tabBar && appJson.tabBar.list) || []).map(x => x.pagePath)); require('./lib/mp-paths').allAppPages(appJson).forEach((p) => { if (tabPaths.has(p)) return; const pj = path.join(R, p + '.json');
 if (fs.existsSync(pj)) { try { if (JSON.parse(fs.readFileSync(pj, 'utf8')).navigationStyle === 'default') return; } catch (e) {   }
 }
 const wxml = path.join(R, p + '.wxml'); if (!fs.existsSync(wxml)) return; const t = fs.readFileSync(wxml, 'utf8'); if (!/show-back\s*=\s*"\{\{\s*true\s*\}\}"/.test(t)) {

@@ -1,0 +1,6 @@
+{
+  "component": true,
+  "usingComponents": {
+    "segmented": "../../../components/segmented/index"
+  }
+}

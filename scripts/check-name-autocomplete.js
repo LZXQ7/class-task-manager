@@ -20,9 +20,9 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
-const DIR = path.join(ROOT, 'miniprogram', 'components', 'name-autocomplete');
-const MANUAL_WXML = path.join(ROOT, 'miniprogram', 'pages', 'manual', 'index.wxml');
-const MANUAL_JSON = path.join(ROOT, 'miniprogram', 'pages', 'manual', 'index.json');
+const DIR = path.join(ROOT, 'miniprogram', 'pkg-manage', 'components', 'name-autocomplete');
+const MANUAL_WXML = path.join(ROOT, 'miniprogram', 'pkg-manage', 'manual', 'index.wxml');
+const MANUAL_JSON = path.join(ROOT, 'miniprogram', 'pkg-manage', 'manual', 'index.json');
 const read = p => fs.readFileSync(p, 'utf8');
 
 const stripHtml = t => t.replace(/<!--[\s\S]*?-->/g, '');

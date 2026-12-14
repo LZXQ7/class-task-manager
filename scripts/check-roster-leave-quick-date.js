@@ -4,7 +4,7 @@
  * ============================================================
  * 守四件事：
  *   ① date-quick 纯函数真跑：本地时区跨月三胶囊、顺延对齐、无原生调用与 storage；
- *   ② pages/roster 开弹层现算 quickDates（不落 storage），渲染今/明/后三胶囊；
+ *   ② pkg-manage/roster 开弹层现算 quickDates（不落 storage），渲染今/明/后三胶囊；
  *   ③ 真方法体回放 onQuickLeaveDate（起止同日）与 onLeaveDate（开始晚于结束顺延，
  *      手选结束不回改开始）；
  *   ④ 提交端 `leaveEnd < leaveStart` 守卫仍在（最后防线）。
@@ -58,9 +58,9 @@ function replayMethod(body, dq, data, e) {
 }
 
 const S = {
-  util: read('miniprogram/utils/date-quick.js'),
-  rosterJs: read('miniprogram/pages/roster/index.js'),
-  rosterWxml: read('miniprogram/pages/roster/index.wxml')
+  util: read('miniprogram/pkg-manage/utils/date-quick.js'),
+  rosterJs: read('miniprogram/pkg-manage/roster/index.js'),
+  rosterWxml: read('miniprogram/pkg-manage/roster/index.wxml')
 };
 
 function judge(X) {
@@ -81,7 +81,7 @@ function judge(X) {
   expect(dq.alignRange('', '2026-12-08') === '2026-12-08', 'alignEmptyStart', p);
 
   // ② 名册代登页接线（开弹层现算、不碰 leave）
-  expect(/require\('\.\.\/\.\.\/utils\/date-quick'\)/.test(X.rosterJs), 'rosterUtilWired', p);
+  expect(/require\('\.\.\/utils\/date-quick'\)/.test(X.rosterJs), 'rosterUtilWired', p);
   expect(/quickDates: \[\]/.test(X.rosterJs) && /quickDates: dq\.quickPills\(now\)/.test(X.rosterJs), 'rosterPillsState', p);
   expect(/bindtap="onQuickLeaveDate"/.test(X.rosterWxml) && /wx:for="\{\{quickDates\}\}"/.test(X.rosterWxml), 'rosterWxmlWired', p);
   expect(/if \(leaveEnd < leaveStart\)/.test(rosterJs), 'rosterSubmitGuard', p);

@@ -21,7 +21,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const PAGE_JS = path.join(ROOT, 'miniprogram', 'pages', 'notice', 'index.js');
+const PAGE_JS = path.join(ROOT, 'miniprogram', 'pkg-affairs', 'notice', 'index.js');
 const SRC = fs.readFileSync(PAGE_JS, 'utf8');
 
 /** 从 Page({...}) 里按方法名抽生产函数体，原样 new Function（不重写逻辑）。 */

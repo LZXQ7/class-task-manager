@@ -32,9 +32,9 @@ const F = {
   homeJs: 'miniprogram/pages/home/index.js',
   homeWxml: 'miniprogram/pages/home/index.wxml',
   homeWxss: 'miniprogram/pages/home/index.wxss',
-  noticeJs: 'miniprogram/pages/notice/index.js',
-  noticeWxml: 'miniprogram/pages/notice/index.wxml',
-  noticeWxss: 'miniprogram/pages/notice/index.wxss'
+  noticeJs: 'miniprogram/pkg-affairs/notice/index.js',
+  noticeWxml: 'miniprogram/pkg-affairs/notice/index.wxml',
+  noticeWxss: 'miniprogram/pkg-affairs/notice/index.wxss'
 };
 const SRC = {};
 Object.keys(F).forEach((k) => { SRC[k] = read(F[k]); });

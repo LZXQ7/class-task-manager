@@ -36,9 +36,9 @@ const dur2 = (src, re) => {
   return m ? [Number('0.' + m[1]) * 1000, Number('0.' + m[2]) * 1000] : [NaN, NaN];
 };
 
-const ntJs = read('pages/notice/index.js');
-const ntWxml = read('pages/notice/index.wxml');
-const ntWxss = read('pages/notice/index.wxss');
+const ntJs = read('pkg-affairs/notice/index.js');
+const ntWxml = read('pkg-affairs/notice/index.wxml');
+const ntWxss = read('pkg-affairs/notice/index.wxss');
 const media = readCf('media/index.js');
 const apiJs = read('utils/api.js');
 

@@ -52,21 +52,21 @@ function loadUtil(src) {
 }
 
 const S = {
-  util: read('miniprogram/utils/random-tools.js'),
+  util: read('miniprogram/pkg-tools/utils/random-tools.js'),
   appJson: read('miniprogram/app.json'),
   ciJs: read('miniprogram/pages/classinfo/index.js'),
   ciWxml: read('miniprogram/pages/classinfo/index.wxml'),
-  srcJs: read('miniprogram/components/tool-source/index.js'),
-  srcWxml: read('miniprogram/components/tool-source/index.wxml'),
-  lotJs: read('miniprogram/pages/tool-lottery/index.js'),
-  lotWxml: read('miniprogram/pages/tool-lottery/index.wxml'),
-  shJs: read('miniprogram/pages/tool-shuffle/index.js'),
-  shWxml: read('miniprogram/pages/tool-shuffle/index.wxml'),
-  lotJson: read('miniprogram/pages/tool-lottery/index.json'),
-  shJson: read('miniprogram/pages/tool-shuffle/index.json'),
-  lotWxss: read('miniprogram/pages/tool-lottery/index.wxss'),
-  srcWxss: read('miniprogram/components/tool-source/index.wxss'),
-  shWxss: read('miniprogram/pages/tool-shuffle/index.wxss')
+  srcJs: read('miniprogram/pkg-tools/components/tool-source/index.js'),
+  srcWxml: read('miniprogram/pkg-tools/components/tool-source/index.wxml'),
+  lotJs: read('miniprogram/pkg-tools/tool-lottery/index.js'),
+  lotWxml: read('miniprogram/pkg-tools/tool-lottery/index.wxml'),
+  shJs: read('miniprogram/pkg-tools/tool-shuffle/index.js'),
+  shWxml: read('miniprogram/pkg-tools/tool-shuffle/index.wxml'),
+  lotJson: read('miniprogram/pkg-tools/tool-lottery/index.json'),
+  shJson: read('miniprogram/pkg-tools/tool-shuffle/index.json'),
+  lotWxss: read('miniprogram/pkg-tools/tool-lottery/index.wxss'),
+  srcWxss: read('miniprogram/pkg-tools/components/tool-source/index.wxss'),
+  shWxss: read('miniprogram/pkg-tools/tool-shuffle/index.wxss')
 };
 
 function methodBlock(src, name) {
@@ -121,9 +121,9 @@ function judge(X) {
   const utilCode = stripJs(util);
 
   // ① 页面注册与共享组件接线
-  const pages = JSON.parse(X.appJson).pages || [];
-  expect(pages.indexOf('pages/tool-lottery/index') >= 0, 'appPagesLottery', p);
-  expect(pages.indexOf('pages/tool-shuffle/index') >= 0, 'appPagesShuffle', p);
+  const pages = require('./lib/mp-paths').allAppPages(X.appJson);
+  expect(pages.indexOf('pkg-tools/tool-lottery/index') >= 0, 'appPagesLottery', p);
+  expect(pages.indexOf('pkg-tools/tool-shuffle/index') >= 0, 'appPagesShuffle', p);
   expect(/tool-source/.test(X.lotJson) && /tool-source/.test(X.shJson), 'componentRegistered', p);
   expect(/getItems\(\)/.test(X.lotJs) && /getItems\(\)/.test(X.shJs), 'pagesPullItems', p);
 
@@ -131,7 +131,7 @@ function judge(X) {
   expect(/小工具/.test(ciWxml), 'ciToolTitle', p);
   expect(/data-key="lottery"/.test(ciWxml), 'ciLotteryBtn', p);
   expect(/data-key="shuffle"/.test(ciWxml), 'ciShuffleBtn', p);
-  expect(/onToolTap/.test(ciJs) && /pages\/tool-lottery/.test(ciJs) && /pages\/tool-shuffle/.test(ciJs), 'ciNavWiring', p);
+  expect(/onToolTap/.test(ciJs) && /pkg-tools\/tool-lottery/.test(ciJs) && /pkg-tools\/tool-shuffle/.test(ciJs), 'ciNavWiring', p);
   expect(/\?classId='/.test(methodBlock(ciJs, 'onToolTap')), 'ciClassIdPassed', p);
   // 2026-12-07 本人拍板恢复倒数日卡，与「小工具」双入口并存；原「信息页无倒数日 UI」
   // 判据反转，防止有人再把倒数日卡悄悄下线（旧口径保留作历史，不回改记录）。

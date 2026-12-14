@@ -29,7 +29,7 @@ const FILES = {
   app: 'cloudfunctions/admin-web/public/app.js',
   css: 'cloudfunctions/admin-web/public/admin.css',
   util: 'miniprogram/utils/util.js',
-  feePage: 'miniprogram/pages/fee/index.js',
+  feePage: 'miniprogram/pkg-affairs/fee/index.js',
   minePage: 'miniprogram/pages/mine/index.js',
   sql: 'scripts/migrate-fee-perms.sql'
 };

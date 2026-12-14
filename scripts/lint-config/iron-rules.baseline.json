@@ -1,6 +1,6 @@
 {
   "R02": {
-    "miniprogram/components/name-autocomplete/index.js": 1,
+    "miniprogram/pkg-manage/components/name-autocomplete/index.js": 1,
     "miniprogram/components/radial-menu/index.js": 1
   },
   "R03": {
@@ -72,15 +72,15 @@
     "cloudfunctions/stat/common/timetable-import.js": 2,
     "cloudfunctions/stat/common/week.js": 3,
     "miniprogram/app.js": 10,
-    "miniprogram/components/aura-card/index.js": 1,
+    "miniprogram/pkg-manage/components/aura-card/index.js": 1,
     "miniprogram/components/spring-scroll/index.js": 1,
     "miniprogram/data/timetable.js": 2,
-    "miniprogram/pages/attendance/index.js": 2,
+    "miniprogram/pkg-manage/attendance/index.js": 2,
     "miniprogram/pages/home/index.js": 3,
     "miniprogram/pages/mine/index.js": 1,
-    "miniprogram/pages/notice/index.js": 1,
+    "miniprogram/pkg-affairs/notice/index.js": 1,
     "miniprogram/pages/timetable/index.js": 1,
-    "miniprogram/utils/morph.js": 1,
+    "miniprogram/pkg-manage/utils/morph.js": 1,
     "miniprogram/utils/notice.js": 1,
     "miniprogram/utils/remote-config.js": 1,
     "miniprogram/utils/req-cache.js": 6,

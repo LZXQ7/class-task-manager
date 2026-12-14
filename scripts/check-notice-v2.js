@@ -106,12 +106,12 @@ console.log('--- R2 回执权限化（发布人 / 超管可见，其余仅内容
     ok('toItems 透传 canSeeAck / ackSeqPreview / ackMore（前端据此渲染）');
   } else bad('toItems 没有透传回执可见字段');
 
-  const pageJs = stripComments(readMini('pages/notice/index.js'), 'js');
+  const pageJs = stripComments(readMini('pkg-affairs/notice/index.js'), 'js');
   if (/onDelete\s*\(/.test(pageJs) && /api\.msgDelete/.test(pageJs) && /notice\.removeFromCache/.test(pageJs)) {
     ok('通知页 onDelete → api.msgDelete → removeFromCache（删完列表与缓存同步移除）');
   } else bad('通知页缺 onDelete / msgDelete / 缓存移除');
 
-  const pageWxml = stripComments(readMini('pages/notice/index.wxml'), 'wxml');
+  const pageWxml = stripComments(readMini('pkg-affairs/notice/index.wxml'), 'wxml');
   if (/nt-del-zone/.test(pageWxml) && /bindtap="onDelete"/.test(pageWxml)) {
     ok('通知卡左滑露出删除区，点击删除（nt-del-zone → onDelete）');
   } else bad('通知卡缺左滑删除区 / onDelete 点击');
@@ -134,23 +134,23 @@ console.log('--- R2 回执权限化（发布人 / 超管可见，其余仅内容
   } else bad('确认人序号预览/折叠未体现');
 
   // 2026-09-25 第五批：删除区与卡片要有间距、圆角矩形（不再贴边满高）
-  const ntWxss = readMini('pages/notice/index.wxss');
+  const ntWxss = readMini('pkg-affairs/notice/index.wxss');
   const zoneMatch = /\.nt-del-zone\s*\{[^}]*\}/.exec(ntWxss);
   if (zoneMatch && /border-radius/.test(zoneMatch[0]) && /top:\s*8px/.test(zoneMatch[0])
       && /right:\s*8px/.test(zoneMatch[0]) && /bottom:\s*8px/.test(zoneMatch[0])) {
     ok('删除区是带间距的圆角矩形（top/right/bottom 8px + border-radius，不再贴边）');
   } else bad('删除区未与卡片留间距 / 未用圆角矩形');
   // 在线文档点击直接跳 web-view，复制只是 webview 页里的失败兜底
-  const ntPageJs = readMini('pages/notice/index.js');
-  if (/pages\/webview\/index\?url=/.test(ntPageJs) && /navigateTo/.test(ntPageJs)) {
+  const ntPageJs = readMini('pkg-affairs/notice/index.js');
+  if (/pkg-affairs\/webview\/index\?url=/.test(ntPageJs) && /navigateTo/.test(ntPageJs)) {
     ok('在线文档点击直接跳 web-view 打开（不再只复制链接）');
   } else bad('在线文档仍是复制落地，未跳 web-view');
-  const appJson = JSON.parse(readMini('app.json'));
-  if ((appJson.pages || []).indexOf('pages/webview/index') >= 0) {
-    ok('web-view 页已注册进 app.json（pages/webview/index）');
-  } else bad('pages/webview/index 未注册进 app.json');
-  const wvWxml = readMini('pages/webview/index.wxml');
-  const wvJs = readMini('pages/webview/index.js');
+  const allPages = require('./lib/mp-paths').allAppPages(readMini('app.json'));
+  if (allPages.indexOf('pkg-affairs/webview/index') >= 0) {
+    ok('web-view 页已注册进 app.json（pkg-affairs/webview/index）');
+  } else bad('pkg-affairs/webview/index 未注册进 app.json');
+  const wvWxml = readMini('pkg-affairs/webview/index.wxml');
+  const wvJs = readMini('pkg-affairs/webview/index.js');
   if (/<web-view/.test(wvWxml) && /onCopy/.test(wvJs)) {
     ok('web-view 页挂 <web-view>，加载失败时提供复制链接兜底');
   } else bad('webview 页缺 <web-view> 或复制兜底');
@@ -197,7 +197,7 @@ console.log('--- R6 标题选填 + 在线文档标题自动检测 ---');
 console.log('');
 console.log('--- R3 通知页打开提速 ---');
 {
-  const pageJs = stripComments(readMini('pages/notice/index.js'), 'js');
+  const pageJs = stripComments(readMini('pkg-affairs/notice/index.js'), 'js');
   // onLoad 必须读缓存优先；用 read(0) 不再因 60s 过期退回骨架。
   // ⚠️ 2026-09-26：onLoad 里前置逻辑（身份 / canClear / 未读游标）变多了，
   //    窗口从 260 放宽到 700 字，否则会变成假失败。
@@ -286,7 +286,7 @@ console.log('--- R5 学号末两位 + 发布通知成员图形网格 ---');
   // util.seqOf 与名册 seq 展示（下面两条）仍是真实能力，继续钉住。
   /* ⚠️ 2026-09-26：成员与分组已迁到 pages/roster，读取目标随之下移；
      详情里的学号改成三元表达式（辅导员显示「教职工…」），判据同步。 */
-  const rosWxml = stripComments(readMini('pages/roster/index.wxml'), 'wxml');
+  const rosWxml = stripComments(readMini('pkg-manage/roster/index.wxml'), 'wxml');
   if (/\{\{item\.seq\}\}\s*号/.test(rosWxml) && /'学号 ' \+ mDetail\.seq \+ ' 号'/.test(rosWxml)) {
     ok('成员列表与详情用 seq（学号仅末两位）展示');
   } else bad('成员列表/详情仍在展示完整学号');

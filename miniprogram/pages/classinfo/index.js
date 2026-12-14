@@ -493,8 +493,8 @@ Page({
    */
   onToolTap(e) {
     const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '';
-    const url = key === 'lottery' ? '/pages/tool-lottery/index'
-      : (key === 'shuffle' ? '/pages/tool-shuffle/index' : '');
+    const url = key === 'lottery' ? '/pkg-tools/tool-lottery/index'
+      : (key === 'shuffle' ? '/pkg-tools/tool-shuffle/index' : '');
     if (!url) return;
     wx.navigateTo({ url: url + '?classId=' + (Number(this.data.viewClassId) || 0), fail: () => {} });
   },
@@ -526,14 +526,14 @@ Page({
     // 通知支持按班查看：本班也要带 classId，短班名只用于导航标题
     if (key === 'notice') {
       const hit = (this.data.classList || []).find(c => c.id === this.data.viewClassId);
-      let url = '/pages/notice/index?classId=' + this.data.viewClassId;
+      let url = '/pkg-affairs/notice/index?classId=' + this.data.viewClassId;
       if (hit && hit.short) url += '&name=' + encodeURIComponent(hit.short);
       wx.navigateTo({ url, fail: () => {} });
       return;
     }
     const map = {
-      roster:   '/pages/roster/index',
-      fee:      '/pages/fee/index'
+      roster:   '/pkg-manage/roster/index',
+      fee:      '/pkg-affairs/fee/index'
     };
     let url = map[key];
     if (!url) return;
@@ -549,7 +549,7 @@ Page({
    */
   goClasses() {
     if (getApp().track) getApp().track.action('class_open');
-    wx.navigateTo({ url: '/pages/classes/index' });
+    wx.navigateTo({ url: '/pkg-manage/classes/index' });
   },
 
   /**
@@ -569,12 +569,12 @@ Page({
 
   /** 「我的请假」卡 → 进入请假页（本人申请 + 进度；默认 apply tab） */
   onGoMyLeave() {
-    wx.navigateTo({ url: '/pages/leave/index', fail: () => {} });
+    wx.navigateTo({ url: '/pkg-affairs/leave/index', fail: () => {} });
   },
 
   /** 「请假审批」卡 → 进入请假页并定位审批 tab */
   onGoApprove() {
-    wx.navigateTo({ url: '/pages/leave/index?tab=approve', fail: () => {} });
+    wx.navigateTo({ url: '/pkg-affairs/leave/index?tab=approve', fail: () => {} });
   },
 
   noop() {}

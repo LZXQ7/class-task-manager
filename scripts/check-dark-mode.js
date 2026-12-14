@@ -114,9 +114,9 @@ function rootClassOf(wxml) {
   return null;
 }
 
-/** app.json 里的 pages[]（页面注册表的唯一来源） */
+/** app.json 里的全部注册页面（主包 pages[] + 分包 subpackages[]，页面注册表的唯一来源） */
 function registeredPages() {
-  return JSON.parse(read('miniprogram/app.json')).pages || [];
+  return require('./lib/mp-paths').allAppPages(read('miniprogram/app.json'));
 }
 
 /* ============================================================

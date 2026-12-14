@@ -51,7 +51,7 @@ const NAV_APIS = /navigateTo|redirectTo|switchTab|reLaunch|navigateBack|showModa
 function isPresentation(file, added) {
   if (/^miniprogram\/.*\.(wxml|wxss)$/.test(file)) return true;
   if (/^cloudfunctions\/admin-web\/public\//.test(file)) return true;
-  if (/^miniprogram\/(pages|components)\/.*\.js$/.test(file)) return NAV_APIS.test(added || '');
+  if (/^miniprogram\/(pages|components|pkg-[a-z-]+)\/.*\.js$/.test(file)) return NAV_APIS.test(added || '');
   return false;
 }
 
@@ -110,7 +110,7 @@ function collect() {
   const files = changedFiles();
   const added = {};
   files.forEach(f => {
-    if (/^miniprogram\/(pages|components)\/.*\.js$/.test(f)) added[f] = addedLinesOf(f);
+    if (/^miniprogram\/(pages|components|pkg-[a-z-]+)\/.*\.js$/.test(f)) added[f] = addedLinesOf(f);
   });
   return { decisions: read(DECISIONS), changedFiles: files, added };
 }

@@ -69,7 +69,7 @@ const CASES = [
 ];
 
 /* ---- 1) 自助申请页 ---- */
-const leave = loadPeek(path.join(ROOT, 'miniprogram/pages/leave/index.js'), '{ periodRangeText, reasonDisplay, REASON_OPTS }');
+const leave = loadPeek(path.join(ROOT, 'miniprogram/pkg-affairs/leave/index.js'), '{ periodRangeText, reasonDisplay, REASON_OPTS }');
 CASES.forEach(([input, expect]) => eq(leave.periodRangeText(input), expect, 'leave ' + JSON.stringify(input)));
 
 /* 事由四分类 + 「其他」手填拼接 */
@@ -80,7 +80,7 @@ eq(leave.reasonDisplay('OTHER', ''), '其他', 'leave 其他无说明');
 eq(leave.reasonDisplay('PUBLIC', ''), '公假', 'leave 公假');
 
 /* ---- 2) 代登记页 ---- */
-const roster = loadPeek(path.join(ROOT, 'miniprogram/pages/roster/index.js'), '{ periodRangeText, leavePeriodText }');
+const roster = loadPeek(path.join(ROOT, 'miniprogram/pkg-manage/roster/index.js'), '{ periodRangeText, leavePeriodText }');
 CASES.forEach(([input, expect]) => eq(roster.periodRangeText(input), expect, 'roster ' + JSON.stringify(input)));
 // 旧记录（迁移前手工钟点）必须回显钟点，不能谎报全天
 eq(roster.leavePeriodText({ periods: '', startTime: '08:30', endTime: '11:30' }), '08:30–11:30', 'roster 旧钟点回显');

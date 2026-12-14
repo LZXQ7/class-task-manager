@@ -91,9 +91,9 @@ console.log('[PASS] 课表跨班隔离体检通过');
   }],
   ["check-committee", async (fs, path, ROOT, console, process, E) => {
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8'); let failed = 0; const ok = m => console.log('  ✓ ' + m); const bad = m => { failed++; console.log('  ✗ ' + m); };
-const has = (s, re, msg) => (re.test(s) ? ok(msg) : bad(msg)); const rosWxml = read('miniprogram/pages/roster/index.wxml'); const rosJs = read('miniprogram/pages/roster/index.js');
-const rosWxss = read('miniprogram/pages/roster/index.wxss'); const apiSrc = read('miniprogram/utils/api.js'); const memSrc = read('cloudfunctions/member/index.js');
-const schSrc = read('cloudfunctions/schedule/index.js'); const manWxml = read('miniprogram/pages/manual/index.wxml'); const manJs = read('miniprogram/pages/manual/index.js');
+const has = (s, re, msg) => (re.test(s) ? ok(msg) : bad(msg)); const rosWxml = read('miniprogram/pkg-manage/roster/index.wxml'); const rosJs = read('miniprogram/pkg-manage/roster/index.js');
+const rosWxss = read('miniprogram/pkg-manage/roster/index.wxss'); const apiSrc = read('miniprogram/utils/api.js'); const memSrc = read('cloudfunctions/member/index.js');
+const schSrc = read('cloudfunctions/schedule/index.js'); const manWxml = read('miniprogram/pkg-manage/manual/index.wxml'); const manJs = read('miniprogram/pkg-manage/manual/index.js');
 console.log('── ① 查看人员页「全班 / 仅班委 / A组 / B组」筛选'); has(rosJs, /_isCommittee\s*\(/, 'roster 有 _isCommittee 判据');
 has(rosJs, /_isCommittee\(x\)[\s\S]{0,120}?role === 'ADMIN' \|\| x\.role === 'MONITOR'[\s\S]{0,80}?groupTag !== 'X'/, '班委判据 = ADMIN/MONITOR 且非辅导员（测试账号由服务端过滤，见 check-test-account-hidden）');
 has(rosJs, /_filterRows\s*\(/, 'roster 有 _filterRows 过滤器'); has(rosJs, /viewMembers:\s*this\._filterRows\(rows, this\.data\.groupFilter\)/, '_loadMembers 同时算出 viewMembers');
@@ -158,7 +158,7 @@ function between(src, from, to) {
   return j < 0 ? src.slice(i) : src.slice(i, j);
 }
 const memberSrc = stripComments(read('cloudfunctions/member/index.js'));
-const rosterJs = stripComments(read('miniprogram/pages/roster/index.js'));
+const rosterJs = stripComments(read('miniprogram/pkg-manage/roster/index.js'));
 const classinfoJs = stripComments(read('miniprogram/pages/classinfo/index.js'));
 const readBlk = between(memberSrc, "payload.public === 'read'", "payload.public === 'manage'");
 ok(readBlk.length > 0, '① member.list 存在 public=\'read\' 只读分支');
@@ -217,8 +217,8 @@ console.log('通过=' + pass + ' 失败=' + fail);
 if (fail) process.exit(1);
   }],
   ["check-notice-center", async (fs, path, ROOT, console, process, E) => {
-const NOTICE_UTIL = path.join(ROOT, 'miniprogram', 'utils', 'notice.js'); const PAGE_JS = path.join(ROOT, 'miniprogram', 'pages', 'notice', 'index.js');
-const PAGE_WXML = path.join(ROOT, 'miniprogram', 'pages', 'notice', 'index.wxml'); let pass = 0, fail = 0; const failed = [];
+const NOTICE_UTIL = path.join(ROOT, 'miniprogram', 'utils', 'notice.js'); const PAGE_JS = path.join(ROOT, 'miniprogram', 'pkg-affairs', 'notice', 'index.js');
+const PAGE_WXML = path.join(ROOT, 'miniprogram', 'pkg-affairs', 'notice', 'index.wxml'); let pass = 0, fail = 0; const failed = [];
 function check(name, cond, extra) { if (cond) { pass += 1; console.log('  [OK] ' + name); }
 else { fail += 1; failed.push(name); console.log('  [NG] ' + name + (extra === undefined ? '' : '  => ' + extra)); }
 }
@@ -270,9 +270,9 @@ if (fail > 0) { console.log('失败项: ' + failed.join(' / ')); process.exit(1)
 console.log('全绿'); process.exit(0);
   }],
   ["check-notice-class", async (fs, path, ROOT, console, process, E) => {
-const FILES = { media: 'cloudfunctions/media/index.js', ntJs: 'miniprogram/pages/notice/index.js', ntWxml: 'miniprogram/pages/notice/index.wxml', ciJs: 'miniprogram/pages/classinfo/index.js',
+const FILES = { media: 'cloudfunctions/media/index.js', ntJs: 'miniprogram/pkg-affairs/notice/index.js', ntWxml: 'miniprogram/pkg-affairs/notice/index.wxml', ciJs: 'miniprogram/pages/classinfo/index.js',
 ciWxml: 'miniprogram/pages/classinfo/index.wxml', utilJs: 'miniprogram/utils/notice.js'
-}; const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); const PUB_PAGE = 'miniprogram/pages/notice/publish/index.js';
+}; const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); const PUB_PAGE = 'miniprogram/pkg-affairs/notice/publish/index.js';
 function stripJs(s) { return String(s)
 .replace(/\/\*[\s\S]*?\*\//g, '')
 .replace(/(^|[^:'"\\])\/\/[^\n]*/g, '$1'); }
@@ -295,7 +295,7 @@ ok(/notice\.write\(list, vc\)/.test(ntJs), '按班写缓存（不污染全局槽
 ok(/item\.canAck !== false/.test(ntWxml), '确认按钮认 canAck，字段缺失时回退老条件'); ok(/function slotOf\(classId, create\)/.test(utilJs), '缓存按班级分槽'); ok(/s\.byClass\[key\] = \{ list: null, at: 0 \}/.test(utilJs), '槽结构 { list, at }');
 ok(/function write\(rawList, classId\) \{[\s\S]{0,90}?slotOf\(classId, true\)/.test(utilJs), 'write 接受 classId 并写对应槽'); ok(/function read\(maxAgeMs, classId\) \{[\s\S]{0,90}?slotOf\(classId, false\)/.test(utilJs),
 'read 接受 classId 并读对应槽'); ok(/function eachSlot/.test(utilJs), 'patchAcked / removeFromCache 遍历所有槽'); ok(/s\.byClass = \{\};/.test(utilJs), 'invalidate 清所有槽（发完通知别班列表也要失效）'); ok(S.pubExists === false,
-'发布页 pages/notice/publish 保持移除（UGC 审核决策；误恢复会翻红）'); return fails; }
+'发布页 pkg-affairs/notice/publish 保持移除（UGC 审核决策；误恢复会翻红）'); return fails; }
 const S = {}; Object.keys(FILES).forEach((k) => { S[k] = read(FILES[k]); }); S.pubExists = fs.existsSync(path.join(ROOT, PUB_PAGE)); console.log('通知按班级归属展示 —— 门禁\n'); const fails = audit(S); if (fails.length) {
 fails.forEach((m) => console.log('  ✗ ' + m)); } else { console.log('  ✓ 结构断言全部成立（后端班级视角 / 前端传参 / 缓存分槽 / 发布预选）'); }
 const MUTANTS = [ { name: 'msgList 不调 resolveViewClassId（谁来都能按班看）', file: 'media', from: 'const viewClassId = await resolveViewClassId(pool, ctx, payload);\n      const [rows] = await pool.query(',
@@ -322,8 +322,8 @@ const crypto = require('crypto'); const read = p => fs.readFileSync(path.join(RO
 const ok = m => console.log('  ✓ ' + m); const bad = m => { failed++; console.log('  ✗ ' + m); }; const has = (s, re, msg) => (re.test(s) ? ok(msg) : bad(msg)); const count = (s, re) => (s.match(re) || []).length;
 const eq = (a, b, msg) => (a === b ? ok(msg) : bad(msg + '（实得 ' + a + '，期望 ' + b + '）')); const AUTH = read('cloudfunctions/auth/index.js'); const SCH = read('cloudfunctions/schedule/index.js');
 const ADJ = read('cloudfunctions/adjust/index.js'); const MEM = read('cloudfunctions/member/index.js'); const GUARD = read('cloudfunctions/common/guard.js'); const APP = read('miniprogram/app.js');
-const DUTY_W = read('miniprogram/pages/duty/index.wxml'); const MINE_W = read('miniprogram/pages/mine/index.wxml'); const ROS_W = read('miniprogram/pages/roster/index.wxml');
-const ROS_J = read('miniprogram/pages/roster/index.js'); console.log('── ① 三域能力位（auth.login 下发，前端不再自算）');
+const DUTY_W = read('miniprogram/pages/duty/index.wxml'); const MINE_W = read('miniprogram/pages/mine/index.wxml'); const ROS_W = read('miniprogram/pkg-manage/roster/index.wxml');
+const ROS_J = read('miniprogram/pkg-manage/roster/index.js'); console.log('── ① 三域能力位（auth.login 下发，前端不再自算）');
 function judgeCap(src) { const out = []; if (!/canSchedule:\s*perms\.issued\.canSchedule/.test(src)) out.push('cap-schedule'); if (!/canRosterEdit:\s*perms\.issued\.canRosterEdit/.test(src)) out.push('cap-roster');
 if (!/canGrantPosition:\s*perms\.issued\.canGrantPosition/.test(src)) out.push('cap-grant'); return out; }
 const capFails = judgeCap(AUTH); const capOk = c => !capFails.includes(c); if (capOk('cap-schedule')) ok('canSchedule = 超管 | 生活委员（排班域）'); else bad('canSchedule 判定式缺失或不符（应为 超管 | isDutyAdmin）');
@@ -372,7 +372,7 @@ if (failed) { console.log('❌ 失败 ' + failed + ' 项'); process.exit(1); }
 console.log('OK · 需求 D 权限下放校验通过');
   }],
   ["check-pin-inline-detail", async (fs, path, ROOT, console, process, E) => {
-const F = { homeJs: 'miniprogram/pages/home/index.js', homeWxml: 'miniprogram/pages/home/index.wxml', homeJson: 'miniprogram/pages/home/index.json', rosterWxml: 'miniprogram/pages/roster/index.wxml',
+const F = { homeJs: 'miniprogram/pages/home/index.js', homeWxml: 'miniprogram/pages/home/index.wxml', homeJson: 'miniprogram/pages/home/index.json', rosterWxml: 'miniprogram/pkg-manage/roster/index.wxml',
 mdJs: 'miniprogram/components/member-detail/index.js', mdWxml: 'miniprogram/components/member-detail/index.wxml', mdWxss: 'miniprogram/components/member-detail/index.wxss',
 mdJson: 'miniprogram/components/member-detail/index.json', bsWxss: 'miniprogram/components/bottom-sheet/index.wxss'
 }; const SRC = {}; Object.keys(F).forEach(k => { SRC[k] = fs.readFileSync(path.join(ROOT, F[k]), 'utf8'); }); let failed = 0;
@@ -402,7 +402,7 @@ check(S.noGrabNoClose, '卡面无 grabber 小横线、无关闭叉号，仍是 f
 check(S.emits && S.loadsData, '组件自己拉成员/备注/固定态，并向外发 close / changed'); check(S.compJson, '组件 json 声明 component:true 与两个依赖组件路径'); console.log('\n── ④ 辅导员账号不展示停用按钮（只改首页弹卡）');
 check(S.noDisableInCard, '首页弹卡无停用/恢复按钮与 onToggleStatus 死代码'); check(S.rosterStillHas, '「成员与分组」管理页仍保留停用能力（既有权限口径不变）'); console.log('\n── ⑤ 保存备注区域留白收紧');
 check(S.tightFooter && S.tightContent, '悬浮卡去掉多余 safe-area 让位，内容区与底栏上下留白收紧'); const MUT = [ { name: '又跳回成员与分组页', file: 'homeJs', probe: 'noNavigate', from: "    this.setData({\n      pinDetailShow: true,",
-to: "    wx.navigateTo({ url: '/pages/roster/index?openMemberId=' + memberId });\n    this.setData({\n      pinDetailShow: true," }, { name: 'page-meta 漏掉新弹层（背景跟着滚）', file: 'homeWxml', probe: 'scrollLock',
+to: "    wx.navigateTo({ url: '/pkg-manage/roster/index?openMemberId=' + memberId });\n    this.setData({\n      pinDetailShow: true," }, { name: 'page-meta 漏掉新弹层（背景跟着滚）', file: 'homeWxml', probe: 'scrollLock',
 from: ' || pinDetailShow)', to: ')' }, { name: '卡片又把 grabber 横线放回来', file: 'mdWxml', probe: 'noGrabNoClose', from: 'show-grab="{{false}}"', to: 'show-grab="{{true}}"' },
 { name: '卡片又把关掉叉号放回来', file: 'mdWxml', probe: 'noGrabNoClose', from: 'show-close="{{false}}"', to: 'show-close="{{true}}"' }, { name: '点遮罩不能关', file: 'mdWxml', probe: 'maskClose',
 from: 'bind:close="onClose"', to: 'bind:close="noop"' }, { name: '写操作后不刷新关注列表', file: 'homeWxml', probe: 'componentWired', from: 'bind:changed="onPinDetailChanged"', to: '' },
@@ -480,7 +480,7 @@ console.log('[PASS] 审核体验入口门禁全部通过');
   }],
   ["check-roster-hidden-staff", async (fs, path, ROOT, console, process, E) => {
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); let failed = 0; const ok = (m) => console.log('PASS  ' + m); const bad = (m) => { failed += 1; console.log('FAIL  ' + m); };
-const assertTrue = (cond, msg) => { if (cond) ok(msg); else bad(msg); }; const rosterJs = read('miniprogram/pages/roster/index.js'); const memberJs = read('cloudfunctions/member/index.js');
+const assertTrue = (cond, msg) => { if (cond) ok(msg); else bad(msg); }; const rosterJs = read('miniprogram/pkg-manage/roster/index.js'); const memberJs = read('cloudfunctions/member/index.js');
 const dutyJs = read('miniprogram/pages/duty/index.js'); const homeJs = read('miniprogram/pages/home/index.js');
 function rosterLoadBlock(src) { const i = src.indexOf('_loadMembers() {'); if (i < 0) return ''; const rest = src.slice(i + 1); const m = /\n  [A-Za-z_$][\w$]*\(/.exec(rest); return m ? rest.slice(0, m.index) : rest; }
 function manageBlock(src) { const i = src.indexOf("payload.public === 'manage'"); if (i < 0) return ''; const j = src.indexOf('guard.requireBind(ctx);', i); return j < 0 ? src.slice(i) : src.slice(i, j); }
@@ -556,7 +556,7 @@ if (failed) {
   }],
   ["check-staff-list-visible", async (fs, path, ROOT, console, process, E) => {
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n'); const stripJs = t => t.replace(/\/\*[\s\S]*?\*\//g, ''); const MEMBER = 'cloudfunctions/member/index.js';
-const CLASSES = 'miniprogram/pages/classes/index.js'; const GATE = 'scripts/check-test-account-hidden.js';
+const CLASSES = 'miniprogram/pkg-manage/classes/index.js'; const GATE = 'scripts/check-test-account-hidden.js';
 function staffSeg(src) { const s = stripJs(src).replace(/\r\n/g, '\n'); const at = s.indexOf('staffList: {'); if (at < 0) return ''; const end = s.indexOf('\n  },', at); return s.slice(at, end > 0 ? end : s.length); }
 function audit(memberSrc, classesSrc, gateSrc) { const fails = []; const M = stripJs(memberSrc).replace(/\r\n/g, '\n'); const C = stripJs(classesSrc).replace(/\r\n/g, '\n'); const G = gateSrc.replace(/\r\n/g, '\n');
 const seg = staffSeg(M); const need = (cond, name) => { if (!cond) fails.push(name); return cond; }; need(seg.length > 0, 'staffList handler 存在'); need(/group_tag = 'X'/.test(seg), "staffList 必须限定 group_tag = 'X'");

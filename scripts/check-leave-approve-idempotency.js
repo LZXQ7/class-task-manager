@@ -7,7 +7,7 @@
  *      超时自动重试会重复审批）；用真实源码 + 桩 cache 回放。
  *   ② cloudfunctions/adjust/index.js —— leaveApprove 状态翻转必须是带 PENDING 条件的
  *      UPDATE 原子闸门；抽取真实 handler 体，用假 pool 重放两个并发请求。
- *   ③ miniprogram/pages/leave/index.js —— 成功后即时移除卡片、待批列表强制拉新。
+ *   ③ miniprogram/pkg-affairs/leave/index.js —— 成功后即时移除卡片、待批列表强制拉新。
  * 变异自证：去掉任一关键结构，对应判据必须翻红。
  */
 const fs = require('fs');
@@ -16,7 +16,7 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const REQ = fs.readFileSync(path.join(ROOT, 'miniprogram/utils/request.js'), 'utf8');
-const LEAVE = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/leave/index.js'), 'utf8');
+const LEAVE = fs.readFileSync(path.join(ROOT, 'miniprogram/pkg-affairs/leave/index.js'), 'utf8');
 const ADJUST = fs.readFileSync(path.join(ROOT, 'cloudfunctions/adjust/index.js'), 'utf8');
 
 let fail = 0;

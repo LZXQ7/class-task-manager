@@ -13,9 +13,9 @@ const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 const P = {
-  js: 'miniprogram/pages/attendance/index.js',
-  wxml: 'miniprogram/pages/attendance/index.wxml',
-  wxss: 'miniprogram/pages/attendance/index.wxss',
+  js: 'miniprogram/pkg-manage/attendance/index.js',
+  wxml: 'miniprogram/pkg-manage/attendance/index.wxml',
+  wxss: 'miniprogram/pkg-manage/attendance/index.wxss',
   home: 'miniprogram/pages/home/index.js',
   course: 'miniprogram/utils/course-info-text.js'
 };

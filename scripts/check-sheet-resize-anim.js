@@ -80,7 +80,7 @@ const chk = (c, m) => (c ? ok(m) : fail(m));
 const JS = 'miniprogram/components/bottom-sheet/index.js';
 const WXML = 'miniprogram/components/bottom-sheet/index.wxml';
 const WXSS = 'miniprogram/components/bottom-sheet/index.wxss';
-const ROSTER = 'miniprogram/pages/roster/index.wxml';
+const ROSTER = 'miniprogram/pkg-manage/roster/index.wxml';
 
 const js = read(JS);
 const wxml = read(WXML);
@@ -150,12 +150,14 @@ chk(animSheets.every((s) => /id="leave(Sheet|ViewSheet)"/.test(s)),
 /* 2026-12-02：home「本班请假」弹层因类型筛选切换时高度跳变，合法新增第 3 个接入点。
  * 判据从「其他页面零处」收紧为「只有 home 一处合规接入、其它页面一律零处」：
  * 既不削弱默认关的纪律，又把新增点钉死（必须带 id + resizeAnim，缺一即红）。 */
-const otherDirs = fs.readdirSync(path.join(ROOT, 'miniprogram/pages'))
-  .filter((d) => d !== 'roster');
-const animPages = otherDirs.filter((d) => {
-  const f = path.join(ROOT, 'miniprogram/pages', d, 'index.wxml');
-  return fs.existsSync(f) && /resizeAnim/.test(fs.readFileSync(f, 'utf8'));
-});
+const mpAll = require('./lib/mp-paths').allAppPages(fs.readFileSync(path.join(ROOT, 'miniprogram/app.json'), 'utf8'));
+const animPages = mpAll
+  .filter((p) => p !== 'pkg-manage/roster/index')
+  .filter((p) => {
+    const f = path.join(ROOT, 'miniprogram', p + '.wxml');
+    return fs.existsSync(f) && /resizeAnim/.test(fs.readFileSync(f, 'utf8'));
+  })
+  .map((p) => p.split('/')[1]);
 chk(animPages.length === 1 && animPages[0] === 'home',
   '⚠️ roster 之外只有 home 开了 resizeAnim（实际：' + (animPages.join(',') || '无') + '）');
 const homeWxml = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/home/index.wxml'), 'utf8');

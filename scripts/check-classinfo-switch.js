@@ -201,9 +201,9 @@ async function runAll(src, quiet) {
     calls.nav.length = 0;
     ['roster', 'fee', 'notice'].forEach((k) =>
       page.onOpen({ currentTarget: { dataset: { key: k } } }));
-    ok(calls.nav[0] === '/pages/roster/index?classId=1', '成员页带 classId=1 → ' + calls.nav[0]);
-    ok(calls.nav[1] === '/pages/fee/index?classId=1', '班费页带 classId=1 → ' + calls.nav[1]);
-    ok(calls.nav[2] === '/pages/notice/index?classId=1', '通知页带 classId=1 → ' + calls.nav[2]);
+    ok(calls.nav[0] === '/pkg-manage/roster/index?classId=1', '成员页带 classId=1 → ' + calls.nav[0]);
+    ok(calls.nav[1] === '/pkg-affairs/fee/index?classId=1', '班费页带 classId=1 → ' + calls.nav[1]);
+    ok(calls.nav[2] === '/pkg-affairs/notice/index?classId=1', '通知页带 classId=1 → ' + calls.nav[2]);
     /* 作业子卡随功能下线彻底移除；通知已于 2026-11-28 恢复，且按班深链 */
     ok(calls.nav.length === 3, '恢复通知入口后仅 roster/notice/fee 三个子卡跳转（共 ' + calls.nav.length + ' 条）');
   }
@@ -214,7 +214,7 @@ async function runAll(src, quiet) {
     page.load(); await settle();
     calls.nav.length = 0;
     page.onOpen({ currentTarget: { dataset: { key: 'roster' } } });
-    ok(calls.nav[0] === '/pages/roster/index', '本班进成员页 URL 干净 → ' + calls.nav[0]);
+    ok(calls.nav[0] === '/pkg-manage/roster/index', '本班进成员页 URL 干净 → ' + calls.nav[0]);
     ok(calls.toast.length === 0, '没有误弹提示');
   }
 
@@ -231,7 +231,7 @@ async function runAll(src, quiet) {
     ok(page.data.isOtherClass === false, 'isOtherClass = false');
     calls.nav.length = 0;
     page.onOpen({ currentTarget: { dataset: { key: 'roster' } } });
-    ok(calls.nav[0] === '/pages/roster/index', '普通成员进成员页 URL 无参数');
+    ok(calls.nav[0] === '/pkg-manage/roster/index', '普通成员进成员页 URL 无参数');
   }
 
   head('⑦ 普通成员但 profile 缺 className（走列表兜底）');
@@ -270,12 +270,12 @@ async function runAll(src, quiet) {
     ok(page.data.isOtherClass === true, '主班为 0 时切到 1 班算「看别班」（旧实现被 !!own 判成 false）');
     calls.nav.length = 0;
     page.onOpen({ currentTarget: { dataset: { key: 'roster' } } });
-    ok(calls.nav[0] === '/pages/roster/index?classId=1',
+    ok(calls.nav[0] === '/pkg-manage/roster/index?classId=1',
       '成员页 URL 必须带 classId=1，否则进去查的是 class_id=0 → 0 人 → ' + calls.nav[0]);
     page.onOpen({ currentTarget: { dataset: { key: 'fee' } } });
-    ok(calls.nav[1] === '/pages/fee/index?classId=1', '班费页同样带 classId=1 → ' + calls.nav[1]);
+    ok(calls.nav[1] === '/pkg-affairs/fee/index?classId=1', '班费页同样带 classId=1 → ' + calls.nav[1]);
     page.onOpen({ currentTarget: { dataset: { key: 'notice' } } });
-    ok(calls.nav[2] === '/pages/notice/index?classId=1', '通知页同样带 classId=1 → ' + calls.nav[2]);
+    ok(calls.nav[2] === '/pkg-affairs/notice/index?classId=1', '通知页同样带 classId=1 → ' + calls.nav[2]);
   }
 
   head('⑨ 边界：class.list 返回空');
@@ -376,7 +376,7 @@ async function runAll(src, quiet) {
     },
     {
       name: '通知子卡退回不跳转（2026-11-28 恢复的通知入口被静默移除）',
-      from: "    if (key === 'notice') {\n      const hit = (this.data.classList || []).find(c => c.id === this.data.viewClassId);\n      let url = '/pages/notice/index?classId=' + this.data.viewClassId;\n      if (hit && hit.short) url += '&name=' + encodeURIComponent(hit.short);\n      wx.navigateTo({ url, fail: () => {} });\n      return;\n    }",
+      from: "    if (key === 'notice') {\n      const hit = (this.data.classList || []).find(c => c.id === this.data.viewClassId);\n      let url = '/pkg-affairs/notice/index?classId=' + this.data.viewClassId;\n      if (hit && hit.short) url += '&name=' + encodeURIComponent(hit.short);\n      wx.navigateTo({ url, fail: () => {} });\n      return;\n    }",
       to: "    if (key === 'notice') { return; }"
     }
   ];

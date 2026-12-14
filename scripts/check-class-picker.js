@@ -39,7 +39,7 @@ const LAYOUT_SRC = fs.readFileSync(LAYOUT_FILE, 'utf8');
 
 /** 四个使用页：handler / 刷新调用 / value 真源同步语句（用于静态核对） */
 const PAGES = [
-  { key: 'fee', dir: 'pages/fee', handler: 'onFeeClassPick',
+  { key: 'fee', dir: 'pkg-affairs/fee', handler: 'onFeeClassPick',
     refresh: 'this._loadFee(true);', sync: 'feeViewClassId: id', bodySync: 'feeViewClassId: id' },
   { key: 'timetable', dir: 'pages/timetable', handler: 'onTimetableClass',
     refresh: 'this._afterClassPicked();', sync: 'viewClassId: id', bodySync: 'viewClassId: id' },

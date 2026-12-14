@@ -16,7 +16,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const ADJUST = read('cloudfunctions/adjust/index.js');
 const ATT_CORE = read('cloudfunctions/common/attendance-core.js');
 const API = read('miniprogram/utils/api.js');
-const HIST_JS = read('miniprogram/pages/attendance-history/index.js');
+const HIST_JS = read('miniprogram/pkg-manage/attendance-history/index.js');
 const MOD = read('cloudfunctions/admin-web/lib/mod-attendance.js');
 const IDX = read('cloudfunctions/admin-web/index.js');
 const APP = read('cloudfunctions/admin-web/public/app.js');

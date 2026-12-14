@@ -23,9 +23,9 @@ const vm = require('vm');
 const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const ADJUST = read('cloudfunctions/adjust/index.js');
-const LEAVE = read('miniprogram/pages/leave/index.js');
-const WXML = read('miniprogram/pages/leave/index.wxml');
-const JSONF = read('miniprogram/pages/leave/index.json');
+const LEAVE = read('miniprogram/pkg-affairs/leave/index.js');
+const WXML = read('miniprogram/pkg-affairs/leave/index.wxml');
+const JSONF = read('miniprogram/pkg-affairs/leave/index.json');
 const API = read('miniprogram/utils/api.js');
 
 let fail = 0;

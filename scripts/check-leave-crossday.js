@@ -20,7 +20,7 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const ADJUST = fs.readFileSync(path.join(ROOT, 'cloudfunctions/adjust/index.js'), 'utf8');
-const ROSTER = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/roster/index.js'), 'utf8');
+const ROSTER = fs.readFileSync(path.join(ROOT, 'miniprogram/pkg-manage/roster/index.js'), 'utf8');
 
 let failed = 0;
 function check(cond, msg) {

@@ -59,17 +59,11 @@ const DEVICES = [
 
 /* ---------------- 抓页面：标题 + 右插槽内容 ---------------- */
 function listPages() {
-  const out = [];
-  const pagesDir = path.join(MINI, 'pages');
-  for (const d of fs.readdirSync(pagesDir)) {
-    const dir = path.join(pagesDir, d);
-    if (!fs.statSync(dir).isDirectory()) continue;
-    for (const f of fs.readdirSync(dir)) {
-      if (!f.endsWith('.wxml')) continue;
-      out.push(path.join(dir, f));
-    }
-  }
-  return out;
+  const mp = require('./lib/mp-paths');
+  const appJson = fs.readFileSync(path.join(MINI, 'app.json'), 'utf8');
+  return mp.allAppPages(appJson)
+    .map((p) => path.join(MINI, p + '.wxml'))
+    .filter((f) => fs.existsSync(f));
 }
 
 /** 从 <nav-bar ...> 里取 title / show-back；再取 slot="right" 内部纯文本 */

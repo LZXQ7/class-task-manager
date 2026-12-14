@@ -39,12 +39,12 @@ const read = (p) => {
 const FILES = {
   util: 'miniprogram/utils/util.js',
   request: 'miniprogram/utils/request.js',
-  leave: 'miniprogram/pages/leave/index.js',
+  leave: 'miniprogram/pkg-affairs/leave/index.js',
   home: 'miniprogram/pages/home/index.js',
-  fee: 'miniprogram/pages/fee/index.js',
+  fee: 'miniprogram/pkg-affairs/fee/index.js',
   mine: 'miniprogram/pages/mine/index.js',
-  roster: 'miniprogram/pages/roster/index.js',
-  classes: 'miniprogram/pages/classes/index.js'
+  roster: 'miniprogram/pkg-manage/roster/index.js',
+  classes: 'miniprogram/pkg-manage/classes/index.js'
 };
 
 /** handler 定义起点的前 N 个字符内是否出现 readonlyBlocked（守卫在入口处） */

@@ -170,7 +170,7 @@ Page({
   /** 查看《用户协议》/《隐私政策》：内容唯一来源 data/legal.js，渲染 pages/doc/index */
   onDoc(e) {
     const type = String((e.currentTarget.dataset && e.currentTarget.dataset.type) || 'agreement');
-    wx.navigateTo({ url: '/pages/doc/index?type=' + (type === 'privacy' ? 'privacy' : 'agreement') });
+    wx.navigateTo({ url: '/pkg-affairs/doc/index?type=' + (type === 'privacy' ? 'privacy' : 'agreement') });
   },
 
   onNext() {

@@ -24,9 +24,9 @@ const SRC = {
   schedule: read(path.join(ROOT, 'cloudfunctions/schedule/index.js')),
   notice: read(path.join(ROOT, 'cloudfunctions/common/system-notice.js')),
   api: read(path.join(ROOT, 'miniprogram/utils/api.js')),
-  noticeJs: read(path.join(ROOT, 'miniprogram/pages/notice/index.js')),
+  noticeJs: read(path.join(ROOT, 'miniprogram/pkg-affairs/notice/index.js')),
   noticeUtil: read(path.join(ROOT, 'miniprogram/utils/notice.js')),
-  noticeWxml: read(path.join(ROOT, 'miniprogram/pages/notice/index.wxml')),
+  noticeWxml: read(path.join(ROOT, 'miniprogram/pkg-affairs/notice/index.wxml')),
   ttJs: read(path.join(ROOT, 'miniprogram/pages/timetable/index.js')),
   ttWxml: read(path.join(ROOT, 'miniprogram/pages/timetable/index.wxml'))
 };

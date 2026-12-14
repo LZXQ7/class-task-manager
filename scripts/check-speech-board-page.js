@@ -10,7 +10,7 @@
  *   ① 更多页文案 + 新入口（canSpeech 显隐 + goSpeech 跳 pages/speech）；
  *   ② 演讲排班页存在且注册：speechBoard 读 + speechAdd/Remove/Reassign/Publish 写；
  *   ③ 课前演讲页点人名先弹站内动作菜单（取消 / 换人），走 speechRemove / 换人弹层；
- *   ④ app.json 注册 pages/speech/index。
+ *   ④ app.json 注册 pkg-manage/speech/index。
  *
  * 用法：node scripts/check-speech-board-page.js
  */
@@ -33,8 +33,8 @@ const F = {
   mineJ: 'miniprogram/pages/mine/index.js',
   dutyW: 'miniprogram/pages/duty/index.wxml',
   dutyJ: 'miniprogram/pages/duty/index.js',
-  speechW: 'miniprogram/pages/speech/index.wxml',
-  speechJ: 'miniprogram/pages/speech/index.js',
+  speechW: 'miniprogram/pkg-manage/speech/index.wxml',
+  speechJ: 'miniprogram/pkg-manage/speech/index.js',
   appJson: 'miniprogram/app.json'
 };
 const SRC = {};
@@ -52,7 +52,7 @@ function evalAll(s) {
   const mineSpeechEntry = /bindtap="onMoreSpeech"[\s\S]{0,200}?<text class="mn-row-text">演讲排班<\/text>/.test(mw)
     && /wx:if="\{\{canSpeech\}\}"[^>]*bindtap="onMoreSpeech"/.test(mw);
   const mineGoSpeech = /goSpeech\(\)\s*\{/.test(s.mineJ)
-    && /url: '\/pages\/speech\/index'/.test(s.mineJ)
+    && /url: '\/pkg-manage\/speech\/index'/.test(s.mineJ)
     && /app\.canSpeech && app\.canSpeech\(\)/.test(s.mineJ);
   const mineCanSpeechData = /canSpeech:\s*false/.test(s.mineJ)
     && /canSpeech:\s*!!\(app(?:\s*&&\s*app)?\.canSpeech && app\.canSpeech\(\)\)/.test(s.mineJ);
@@ -76,7 +76,7 @@ function evalAll(s) {
   const spAddRemove = /onAdd\(/.test(s.speechJ) && /_removeSpeech\(/.test(s.speechJ);
   const spWxmlOps = /bindtap="onAdd"/.test(sw) && /bindtap="onMemberTap"/.test(sw)
     && /bindtap="onPublish"/.test(sw) && /bindtap="onUnpublish"/.test(sw);
-  const registered = /"pages\/speech\/index"/.test(aj);
+  const registered = require('./lib/mp-paths').allAppPages(aj).indexOf('pkg-manage/speech/index') >= 0;
 
   return {
     mineValueDuty, mineTagManual, mineSpeechEntry, mineGoSpeech, mineCanSpeechData,
@@ -91,7 +91,7 @@ console.log('── ① 更多页文案与演讲排班入口');
 check(S.mineValueDuty, '「手动排班」文案已改为「值日排班」');
 check(S.mineTagManual, '黄色小标签「排班」已改为「手动」');
 check(S.mineSpeechEntry, '新增「演讲排班」入口，按 canSpeech 显隐');
-check(S.mineGoSpeech, 'goSpeech() 跳 /pages/speech/index，判 app.canSpeech()');
+check(S.mineGoSpeech, 'goSpeech() 跳 /pkg-manage/speech/index，判 app.canSpeech()');
 check(S.mineCanSpeechData, 'mine.js 有 canSpeech data 位且多处补算');
 
 console.log('\n── ② 课前演讲点人名：动作菜单（取消 / 换人）');
@@ -106,7 +106,7 @@ check(S.spReadBoard, '演讲排班页用 api.speechBoard 读全部场次（含�
 check(S.spWrites, '写操作接 speechAdd / speechRemove / speechReassign / speechPublish');
 check(S.spAddRemove, '有 onAdd / _removeSpeech 增删处理');
 check(S.spWxmlOps, '页面有添加 / 成员 / 发布 / 撤回按钮');
-check(S.registered, 'app.json 注册 pages/speech/index');
+check(S.registered, 'app.json 注册 pkg-manage/speech/index');
 
 console.log('\n── ④ 变异自证（改坏 → 判据必须翻红）');
 const MUT = [
@@ -126,7 +126,7 @@ const MUT = [
     from: 'api.speechAdd({ week: this.data.week, sessionId: session.sessionId, memberId })',
     to: 'Promise.resolve()' },
   { name: 'app.json 删掉演讲排班页注册', probe: 'registered', file: 'appJson',
-    from: '"pages/speech/index",\n    ', to: '' }
+    from: ',\n        "speech/index"', to: '' }
 ];
 
 MUT.forEach((mu) => {

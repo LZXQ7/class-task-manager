@@ -26,7 +26,7 @@ const FILES = {
   duty: 'miniprogram/pages/duty/index.js',
   app: 'cloudfunctions/admin-web/public/app.js',
   mod: 'cloudfunctions/admin-web/lib/mod-usage.js',
-  speech: 'miniprogram/pages/speech/index.js'
+  speech: 'miniprogram/pkg-manage/speech/index.js'
 };
 const S = {};
 for (const k of Object.keys(FILES)) S[k] = read(FILES[k]);

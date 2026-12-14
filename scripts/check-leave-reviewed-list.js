@@ -51,8 +51,8 @@ console.log('===== check-leave-reviewed-list：审批已处理回看 =====');
 
 const adjust = read('cloudfunctions/adjust/index.js');
 const api = read('miniprogram/utils/api.js');
-const js = strip(read('miniprogram/pages/leave/index.js'));
-const wxml = read('miniprogram/pages/leave/index.wxml').replace(/<!--[\s\S]*?-->/g, '');
+const js = strip(read('miniprogram/pkg-affairs/leave/index.js'));
+const wxml = read('miniprogram/pkg-affairs/leave/index.wxml').replace(/<!--[\s\S]*?-->/g, '');
 const b = routeBlock(adjust, 'leaveReviewedList');
 
 /* ① 后端 action */

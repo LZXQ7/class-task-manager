@@ -17,7 +17,7 @@ const path = require('path');
 const week = require('../cloudfunctions/common/week');
 const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
-const JS = read('miniprogram/pages/attendance/index.js');
+const JS = read('miniprogram/pkg-manage/attendance/index.js');
 
 /* ---- ① 行为回放：生产真源 fixture（class_id=3，2026-12-03 第12周周四） ---- */
 const TERM_START = '2026-09-14';

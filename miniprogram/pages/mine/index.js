@@ -1002,7 +1002,7 @@ Page({
   onPrivacy() { this._openDoc('privacy'); },
   _openDoc(type) {
     this.setData({ aboutShow: false });
-    wx.navigateTo({ url: '/pages/doc/index?type=' + type });
+    wx.navigateTo({ url: '/pkg-affairs/doc/index?type=' + type });
   },
 
   /* ---------------- 其它 ---------------- */
@@ -1149,7 +1149,7 @@ Page({
     const app = getApp();
     if (app && app.canSchedule && app.canSchedule()) {
       wx.navigateTo({
-        url: '/pages/manual/index',
+        url: '/pkg-manage/manual/index',
         fail: () => wx.switchTab({ url: '/pages/duty/index' })
       });
       return;
@@ -1166,7 +1166,7 @@ Page({
     const app = getApp();
     if (app && app.canSpeech && app.canSpeech()) {
       wx.navigateTo({
-        url: '/pages/speech/index',
+        url: '/pkg-manage/speech/index',
         fail: () => wx.switchTab({ url: '/pages/duty/index' })
       });
       return;

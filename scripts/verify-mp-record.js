@@ -34,8 +34,8 @@ const ROUTES = [
   { name: '首页', slug: 'home', tab: true, url: '/pages/home/index' },
   { name: '值日', slug: 'duty', tab: true, url: '/pages/duty/index' },
   { name: '课表', slug: 'timetable', tab: true, url: '/pages/timetable/index' },
-  { name: '请假', slug: 'leave', tab: false, url: '/pages/leave/index' },
-  { name: '班费', slug: 'fee', tab: false, url: '/pages/fee/index' }
+  { name: '请假', slug: 'leave', tab: false, url: '/pkg-affairs/leave/index' },
+  { name: '班费', slug: 'fee', tab: false, url: '/pkg-affairs/fee/index' }
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

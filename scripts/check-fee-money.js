@@ -14,9 +14,9 @@ const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 const P = {
-  money: 'miniprogram/utils/fee-money.js',
-  js: 'miniprogram/pages/fee/index.js',
-  wxml: 'miniprogram/pages/fee/index.wxml'
+  money: 'miniprogram/pkg-affairs/utils/fee-money.js',
+  js: 'miniprogram/pkg-affairs/fee/index.js',
+  wxml: 'miniprogram/pkg-affairs/fee/index.wxml'
 };
 const load = () => { const o = {}; Object.keys(P).forEach(k => { o[k] = read(P[k]); }); return o; };
 const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
@@ -36,7 +36,7 @@ function fails(S) {
   need(S.money.indexOf('function toCents(') >= 0 && S.money.indexOf('function previewBalance(') >= 0 && S.money.indexOf('function topNotes(') >= 0,
     'fee-money 单一真源函数不齐全');
   need(!/\b(wx\.|require\(|api\.)/.test(S.money), 'fee-money 引入运行时依赖/写接口（应为纯函数）');
-  need(js.indexOf("require('../../utils/fee-money')") >= 0, 'fee 页未 require fee-money');
+  need(js.indexOf("require('../utils/fee-money')") >= 0, 'fee 页未 require fee-money');
   need(js.indexOf('feeMoney.previewBalance(') >= 0 && js.indexOf('feeMoney.topNotes(') >= 0, '页面未用真源算预览/胶囊');
   need(js.indexOf('_refreshPreview()') >= 0 && js.indexOf('onFeeSearchClear()') >= 0 && js.indexOf('onFeeNoteTap(e)') >= 0,
     '预览刷新/搜索清空/胶囊点击 handler 缺失');

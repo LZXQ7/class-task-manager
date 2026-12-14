@@ -42,8 +42,8 @@ const AUTH = stripJs(read('cloudfunctions/auth/index.js'));
 const API = stripJs(read('miniprogram/utils/api.js'));
 const BIND_JS = stripJs(read('miniprogram/pages/bind/index.js'));
 const BIND_WXML = stripHtml(read('miniprogram/pages/bind/index.wxml'));
-const CLS_JS = stripJs(read('miniprogram/pages/classes/index.js'));
-const CLS_WXML = stripHtml(read('miniprogram/pages/classes/index.wxml'));
+const CLS_JS = stripJs(read('miniprogram/pkg-manage/classes/index.js'));
+const CLS_WXML = stripHtml(read('miniprogram/pkg-manage/classes/index.wxml'));
 
 /** 取 s 中 [a, b) 之间的片段；找不到 b 就取到结尾；a 找不到返回 '' */
 function between(s, a, b) {

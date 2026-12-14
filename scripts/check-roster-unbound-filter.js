@@ -73,9 +73,9 @@ function judge(src) {
 }
 
 const base = {
-  js: stripJs(read('miniprogram/pages/roster/index.js')),
-  wxml: stripWxml(read('miniprogram/pages/roster/index.wxml')),
-  wxss: read('miniprogram/pages/roster/index.wxss')
+  js: stripJs(read('miniprogram/pkg-manage/roster/index.js')),
+  wxml: stripWxml(read('miniprogram/pkg-manage/roster/index.wxml')),
+  wxss: read('miniprogram/pkg-manage/roster/index.wxss')
 };
 const errors = judge(base);
 if (errors.length) { bad('基线校验未通过：'); errors.forEach((e) => console.log('    - ' + e)); }

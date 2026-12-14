@@ -32,8 +32,8 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
-const WXML = read('miniprogram/pages/roster/index.wxml');
-const JS = read('miniprogram/pages/roster/index.js');
+const WXML = read('miniprogram/pkg-manage/roster/index.wxml');
+const JS = read('miniprogram/pkg-manage/roster/index.js');
 const MEMBER = read('cloudfunctions/member/index.js');
 
 let failed = 0;

@@ -32,7 +32,7 @@ function check(cond, msg) {
 const F = {
   sch: 'cloudfunctions/schedule/index.js',
   api: 'miniprogram/utils/api.js',
-  speechPage: 'miniprogram/pages/speech/index.js'
+  speechPage: 'miniprogram/pkg-manage/speech/index.js'
 };
 const SRC = {};
 Object.keys(F).forEach((k) => { SRC[k] = fs.existsSync(path.join(ROOT, F[k])) ? read(F[k]) : ''; });

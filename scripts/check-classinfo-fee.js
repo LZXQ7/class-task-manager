@@ -9,7 +9,7 @@
  *        classinfo 调 util.classNameOf(...) 抛 TypeError，被 .catch(()=>{}) 吞掉。
  *
  * 事故② 班费页恒显「数据没加载出来」
- *   根因：pages/fee/index.js _loadFee 的 setData 把局部量 canManage 写成 feeCanManage，
+ *   根因：pkg-affairs/fee/index.js _loadFee 的 setData 把局部量 canManage 写成 feeCanManage，
  *        ReferenceError 被 .catch(()=>{}) 吞掉 ⇒ 云函数明明 errCode 0，页面却进失败态。
  *
  * 因此本门禁**不只要数据对，还要能翻红**：
@@ -26,9 +26,9 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', 'miniprogram');
-const FEE_FILE = path.join(ROOT, 'pages', 'fee', 'index.js');
-const FEE_WXML = path.join(ROOT, 'pages', 'fee', 'index.wxml');
-const FEE_WXSS = path.join(ROOT, 'pages', 'fee', 'index.wxss');
+const FEE_FILE = path.join(ROOT, 'pkg-affairs', 'fee', 'index.js');
+const FEE_WXML = path.join(ROOT, 'pkg-affairs', 'fee', 'index.wxml');
+const FEE_WXSS = path.join(ROOT, 'pkg-affairs', 'fee', 'index.wxss');
 const CI_FILE = path.join(ROOT, 'pages', 'classinfo', 'index.js');
 const CI_WXML = path.join(ROOT, 'pages', 'classinfo', 'index.wxml');
 const UTIL_FILE = path.join(ROOT, 'utils', 'util.js');
@@ -237,7 +237,7 @@ function auditFeeLayout(js, wxml, wxss) {
   ok('班级信息·普通成员同样能拿到班级名', ciMember.data.className === '示例专业A1班');
 
   const fee = await settle((() => {
-    const p = loadPage('pages/fee/index.js', SUPER);
+    const p = loadPage('pkg-affairs/fee/index.js', SUPER);
     p.onLoad({}); p.onShow(); return p;
   })());
   ok('班费页·不再进失败态（failed=false）', fee.data.failed === false);
@@ -261,7 +261,7 @@ function auditFeeLayout(js, wxml, wxss) {
   //    这里必须等最终失败落定再断言，否则测到的是「重试还没结束」而不是页面失败态。
   failFee = true;
   const mutFee = await (async () => {
-    const p = loadPage('pages/fee/index.js', SUPER);
+    const p = loadPage('pkg-affairs/fee/index.js', SUPER);
     p.onLoad({}); p.onShow();
     await new Promise(r => setTimeout(r, 500));
     return p;

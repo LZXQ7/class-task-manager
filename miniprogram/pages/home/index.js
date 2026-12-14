@@ -1115,7 +1115,7 @@ Page({
     if (!sid) { util.toast('该课次暂不支持点名'); return; }
     this.setData({ courseInfoShow: false, courseInfoLoading: false });
     wx.navigateTo({
-      url: '/pages/attendance/index?classId=' + Number(this.data.courseInfoClassId || 0) +
+      url: '/pkg-manage/attendance/index?classId=' + Number(this.data.courseInfoClassId || 0) +
         '&name=' + encodeURIComponent(this.data.classFullName || '') +
         '&date=' + this.data.courseInfoDate +
         '&sessionId=' + sid +
@@ -1237,7 +1237,7 @@ Page({
    * ⚠️ 本班卡恒为 classId=0（roster 带 0 = 后端按生效身份回退本班）。
    */
   onLeaveHomeGotoRoster() {
-    wx.navigateTo({ url: '/pages/roster/index?openLeave=1' });
+    wx.navigateTo({ url: '/pkg-manage/roster/index?openLeave=1' });
   },
 
   /** 点关注的学生 → 见上方 onPinTap（2026-11-14 随卡片迁回首页） */
@@ -1965,16 +1965,16 @@ Page({
   goMine() { wx.switchTab({ url: '/pages/mine/index' }); },
 
   /** 成员与分组（管理员入口）：独立页，从「我的」迁出 */
-  goRoster() { if (getApp().track) getApp().track.action('roster_open'); wx.navigateTo({ url: '/pages/roster/index' }); },
+  goRoster() { if (getApp().track) getApp().track.action('roster_open'); wx.navigateTo({ url: '/pkg-manage/roster/index' }); },
 
   /** 查看班级（超管 / 辅导员，多班级 §43 需求⑤） */
-  goClasses() { if (getApp().track) getApp().track.action('class_open'); wx.navigateTo({ url: '/pages/classes/index' }); },
+  goClasses() { if (getApp().track) getApp().track.action('class_open'); wx.navigateTo({ url: '/pkg-manage/classes/index' }); },
 
   /** 查看通知（§41 需求⑦）：首页快捷入口，全员可见，避免绕到「我的」 */
   goNotice() {
     if (getApp().track) getApp().track.action('notice_open');
     wx.navigateTo({
-      url: '/pages/notice/index',
+      url: '/pkg-affairs/notice/index',
       fail: () => wx.switchTab({ url: '/pages/mine/index' })
     });
   },
@@ -1986,7 +1986,7 @@ Page({
     const app = getApp();
     if (app && app.track) app.track.action('act_leave_open');
     wx.navigateTo({
-      url: '/pages/leave/index?tab=approve',
+      url: '/pkg-affairs/leave/index?tab=approve',
       fail: () => wx.showToast({ title: '打开请假审批失败，请重试', icon: 'none' })
     });
   },

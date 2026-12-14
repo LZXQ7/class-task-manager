@@ -29,7 +29,7 @@ const SRC = {
   mod: R('cloudfunctions/admin-web/lib/mod-member.js'),
   app: R('cloudfunctions/admin-web/public/app.js'),
   mpapp: R('miniprogram/app.js'),
-  mpleave: R('miniprogram/pages/leave/index.js')
+  mpleave: R('miniprogram/pkg-affairs/leave/index.js')
 };
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {

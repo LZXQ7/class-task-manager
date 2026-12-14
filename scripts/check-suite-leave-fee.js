@@ -40,7 +40,7 @@ else fail('⑦ JS 共享真源缺 7 天内临近标记'); if (/nearestWithinDays
 else fail('⑦ 仍有原生 wx.showModal'); if (!/wx\.setStorageSync\('countdown_events_v1'/.test(pageCode)) ok('⑦ 前端不再把本地 storage 当倒数日数据源'); else fail('⑦ classinfo 仍在写 countdown_events_v1');
 const adminPublic = read('cloudfunctions/admin-web/public/app.js'); if (/倒数日/.test(adminPublic)) ok('⑧ 后台倒数日模块仍在（历史数据可查）'); else fail('⑧ admin-web 倒数日模块不见了 → 历史数据入口被误删');
 if (/小工具/.test(wxmlCode) && /data-key="lottery"/.test(wxmlCode) && /data-key="shuffle"/.test(wxmlCode)
-&& /onToolTap/.test(pageCode) && /pages\/tool-lottery/.test(pageCode) && /pages\/tool-shuffle/.test(pageCode)) { ok('⑧ 信息页小工具双入口已接线（抽奖 / 排序）'); } else { fail('⑧ 信息页小工具入口缺按钮或跳转未接线'); }
+&& /onToolTap/.test(pageCode) && /pkg-tools\/tool-lottery/.test(pageCode) && /pkg-tools\/tool-shuffle/.test(pageCode)) { ok('⑧ 信息页小工具双入口已接线（抽奖 / 排序）'); } else { fail('⑧ 信息页小工具入口缺按钮或跳转未接线'); }
 function mutate(src, from, to) { if (src.indexOf(from) < 0) return src; return src.replace(from, to); }
 const mutList = mutate(adjust, 'FROM countdown_event WHERE member_id = ? ORDER BY', 'FROM countdown_event WHERE 1 = 1 ORDER BY'); if (mutList === adjust) { console.log('SKIP  ⑨ 变异基线未命中（源码结构已改，请更新本门禁的变异锚点）'); } else {
 const b = routeBlock(mutList, 'countdownList'); if (b && b.indexOf('WHERE member_id = ?') < 0) ok('⑨ 变异自证：去掉 list 的 member_id → 本门禁会红'); else fail('⑨ 变异自证失败：去掉 member_id 后本门禁仍然通过（判据失效）'); }
@@ -55,7 +55,7 @@ console.log(bad === 0 ? '✅ check-countdown 全部通过' : '❌ check-countdow
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); const stripXml = (s) => s.replace(/<!--[\s\S]*?-->/g, ''); const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 let failed = 0;
 function check(cond, msg) { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if (!cond) failed += 1; }
-const F = { wxml: 'miniprogram/pages/fee/index.wxml', js: 'miniprogram/pages/fee/index.js', json: 'miniprogram/pages/fee/index.json'
+const F = { wxml: 'miniprogram/pkg-affairs/fee/index.wxml', js: 'miniprogram/pkg-affairs/fee/index.js', json: 'miniprogram/pkg-affairs/fee/index.json'
 }; const SRC = {}; Object.keys(F).forEach((k) => { SRC[k] = read(F[k]); });
 function evalAll(s) { const w = stripXml(s.wxml); const j = stripJs(s.js); const body = (() => { const i = j.indexOf('onFeeDeleteConfirm('); if (i < 0) return ''; const rest = j.slice(i);
 const next = rest.slice(1).search(/\n {2}[a-zA-Z_$][\w$]*\(/); return next < 0 ? rest : rest.slice(0, next + 1); })(); return { tapOpensDialog: /bindtap="onFeeDeleteTap"/.test(w)
@@ -81,7 +81,7 @@ function methodBody(js, name) { let i = js.indexOf('\n  ' + name + '('); if (i <
 const next = rest.slice(1).search(/\n {2}[a-zA-Z_$][\w$]*\(/); return next < 0 ? rest : rest.slice(0, next + 1); }
 const CF_DIR = path.join(ROOT, 'cloudfunctions'); const COPY_PATHS = fs.readdirSync(CF_DIR).filter((d) => { const p = path.join(CF_DIR, d, 'common', 'review-demo.js'); return d !== 'common' && fs.existsSync(p);
 }).map((d) => 'cloudfunctions/' + d + '/common/review-demo.js'); const S = { cf: read('cloudfunctions/fee/index.js'), rdCommon: read('cloudfunctions/common/review-demo.js'), api: read('miniprogram/utils/api.js'),
-pageJs: read('miniprogram/pages/fee/index.js'), pageWxml: read('miniprogram/pages/fee/index.wxml'), pageWxss: read('miniprogram/pages/fee/index.wxss')
+pageJs: read('miniprogram/pkg-affairs/fee/index.js'), pageWxml: read('miniprogram/pkg-affairs/fee/index.wxml'), pageWxss: read('miniprogram/pkg-affairs/fee/index.wxss')
 }; COPY_PATHS.forEach((p) => { S[p] = read(p); });
 function judge(X) { const out = []; const p = (cond, msg) => { if (!cond) out.push(msg); }; const cf = stripJs(X.cf); const js = stripJs(X.pageJs); const wxml = stripWxml(X.pageWxml); const css = stripWxss(X.pageWxss);
 p(/^\s{2}updateRecord:\s*\{/m.test(cf), 'fee 云函数缺 updateRecord 路由'); const i = cf.indexOf('  updateRecord: {'); const j = i >= 0 ? cf.indexOf('\n  },', i) : -1; const body = i >= 0 && j > i ? cf.slice(i, j) : '';
@@ -129,7 +129,7 @@ console.log('\n' + (bad ? '✗ ' + bad + ' 项未通过' :
   }],
   ["check-leave-apply-visibility", async (fs, path, ROOT, console, process, E) => {
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, ''); const base = { media: read('cloudfunctions/media/index.js'),
-adjust: read('cloudfunctions/adjust/index.js'), api: read('miniprogram/utils/api.js'), leaveJs: read('miniprogram/pages/leave/index.js'), leaveWxml: read('miniprogram/pages/leave/index.wxml'),
+adjust: read('cloudfunctions/adjust/index.js'), api: read('miniprogram/utils/api.js'), leaveJs: read('miniprogram/pkg-affairs/leave/index.js'), leaveWxml: read('miniprogram/pkg-affairs/leave/index.wxml'),
 homeJs: read('miniprogram/pages/home/index.js'), demo: fs.readdirSync(path.join(ROOT, 'cloudfunctions'))
 .map((d) => path.join(ROOT, 'cloudfunctions', d, 'common', 'review-demo.js'))
 .filter((f) => fs.existsSync(f))
@@ -169,8 +169,8 @@ console.log('\n' + (failed === 0
   }],
   ["check-leave-approved-display", async (fs, path, ROOT, console, process, E) => {
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8'); const stripJs = t => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''); const stripHtml = t => t.replace(/<!--[\s\S]*?-->/g, ''); const SRC = {
-adjust: read('cloudfunctions/adjust/index.js'), media: read('cloudfunctions/media/index.js'), vm: read('miniprogram/utils/notice.js'), page: read('miniprogram/pages/notice/index.js'),
-wxml: read('miniprogram/pages/notice/index.wxml')
+adjust: read('cloudfunctions/adjust/index.js'), media: read('cloudfunctions/media/index.js'), vm: read('miniprogram/utils/notice.js'), page: read('miniprogram/pkg-affairs/notice/index.js'),
+wxml: read('miniprogram/pkg-affairs/notice/index.wxml')
 };
 function buildProbes(S) { const adjust = stripJs(S.adjust); const media = stripJs(S.media); const vm = stripJs(S.vm); const page = stripJs(S.page); const wxml = stripHtml(S.wxml); const p = {}; p.adjustMarker =
 /INSERT INTO notice_msg \(class_id, publisher_id, title, content, scope, week, link_name\)/.test(adjust) &&
@@ -211,8 +211,8 @@ const next = Object.assign({}, SRC); next[mt.key] = badSrc; const r = buildProbe
   }],
   ["check-leave-delete", async (fs, path, ROOT, console, process, E) => {
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); let bad = 0; const ok = (m) => console.log('PASS  ' + m); const fail = (m) => { bad += 1; console.log('FAIL  ' + m); };
-const chk = (c, m) => (c ? ok(m) : fail(m)); const ADJUST = 'cloudfunctions/adjust/index.js'; const ROSTER_JS = 'miniprogram/pages/roster/index.js'; const ROSTER_WXML = 'miniprogram/pages/roster/index.wxml';
-const ROSTER_WXSS = 'miniprogram/pages/roster/index.wxss'; const API = 'miniprogram/utils/api.js'; const adjust = read(ADJUST); const js = read(ROSTER_JS); const wxml = read(ROSTER_WXML); const wxss = read(ROSTER_WXSS);
+const chk = (c, m) => (c ? ok(m) : fail(m)); const ADJUST = 'cloudfunctions/adjust/index.js'; const ROSTER_JS = 'miniprogram/pkg-manage/roster/index.js'; const ROSTER_WXML = 'miniprogram/pkg-manage/roster/index.wxml';
+const ROSTER_WXSS = 'miniprogram/pkg-manage/roster/index.wxss'; const API = 'miniprogram/utils/api.js'; const adjust = read(ADJUST); const js = read(ROSTER_JS); const wxml = read(ROSTER_WXML); const wxss = read(ROSTER_WXSS);
 const api = read(API); const strip = (src) => src
 .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
 .replace(/(^|[^:])\/\/[^\n]*/g, (m, p1) => p1 + ' '.repeat(m.length - p1.length)); const adjustCode = strip(adjust); const jsCode = strip(js); const wxmlCode = strip(wxml); console.log('── ① 后端 action：存在 + 五条硬约束');
@@ -315,7 +315,7 @@ const crypto = require('crypto'); const read = (p) => fs.readFileSync(path.join(
 const demoFiles = fs.readdirSync(path.join(ROOT, 'cloudfunctions'))
 .map((d) => path.join(ROOT, 'cloudfunctions', d, 'common', 'review-demo.js'))
 .filter((f) => fs.existsSync(f)); demoFiles.push(path.join(ROOT, 'cloudfunctions', 'common', 'review-demo.js')); const base = { adjust: read('cloudfunctions/adjust/index.js'), api: read('miniprogram/utils/api.js'),
-rosterJs: read('miniprogram/pages/roster/index.js'), rosterWxml: read('miniprogram/pages/roster/index.wxml'), reviewDemo: demoFiles.map((f) => ({ name: path.relative(ROOT, f), text: fs.readFileSync(f, 'utf8') }))
+rosterJs: read('miniprogram/pkg-manage/roster/index.js'), rosterWxml: read('miniprogram/pkg-manage/roster/index.wxml'), reviewDemo: demoFiles.map((f) => ({ name: path.relative(ROOT, f), text: fs.readFileSync(f, 'utf8') }))
 }; let failed = 0; const ok = (m) => console.log('  ✓ ' + m); const bad = (m) => { failed++; console.log('  ✗ ' + m); };
 function judge(s) { const out = []; const p = (cond, msg) => { if (!cond) out.push(msg); }; const a = strip(s.adjust); const m = /\n  leaveHistEdit:\s*\{([\s\S]*?)\n  \},/.exec(a);
 p(!!m, 'adjust 缺 leaveHistEdit action'); if (m) { const b = m[1]; p(/requireLeaveRegister\(ctx\)/.test(b), 'leaveHistEdit 未用 requireLeaveRegister（辅导员会越权编辑）');
@@ -378,7 +378,7 @@ console.log('[PASS] 首页请假筛选高度过渡接线体检通过（8 判据 
   }],
   ["check-leave-jiatiao-image", async (fs, path, ROOT, console, process, E) => {
 const read = (p) => { try { return fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch (e) { return ''; }
-}; const WXML = 'miniprogram/pages/leave/index.wxml'; const WXSS = 'miniprogram/pages/leave/index.wxss'; const JS = 'miniprogram/pages/leave/index.js';
+}; const WXML = 'miniprogram/pkg-affairs/leave/index.wxml'; const WXSS = 'miniprogram/pkg-affairs/leave/index.wxss'; const JS = 'miniprogram/pkg-affairs/leave/index.js';
 function judge(wxml, wxss, js) { let n = 0; const push = (c, m) => { if (!c) { n += 1; console.log('FAIL  ' + m); } else { console.log('PASS  ' + m); } };
 push(!/class="lv-img-row"/.test(wxml), 'WXML 不得再有 lv-img-row（老缩略图整行）'); push(!/class="lv-img"/.test(wxml), 'WXML 不得再有 lv-img（老缩略图）'); push(!/class="lv-img-del"/.test(wxml), 'WXML 不得再有 lv-img-del（删除链接）');
 push(!/onRemoveImage/.test(wxml), 'WXML 不得再绑定 onRemoveImage'); push(!/onRemoveImage/.test(js), 'JS 不得再有 onRemoveImage 处理函数'); push(/class="lv-upload"/.test(wxml), 'WXML 必须保留 lv-upload 上传按钮容器');
@@ -399,8 +399,8 @@ module.exports = { judge };
   ["check-leave-reason-required", async (fs, path, ROOT, console, process, E) => {
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); let bad = 0; const ok = (m) => console.log('PASS  ' + m); const fail = (m) => { bad += 1; console.log('FAIL  ' + m); };
 const chk = (c, m) => (c ? ok(m) : fail(m)); const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
-.replace(/(^|[^:])\/\/[^\n]*/g, (m, p1) => p1 + ' '.repeat(m.length - p1.length)); const leaveJs = read('miniprogram/pages/leave/index.js'); const leaveWxml = read('miniprogram/pages/leave/index.wxml');
-const rosterJs = read('miniprogram/pages/roster/index.js'); const rosterWxml = read('miniprogram/pages/roster/index.wxml'); const adjust = read('cloudfunctions/adjust/index.js'); const adjustCode = strip(adjust);
+.replace(/(^|[^:])\/\/[^\n]*/g, (m, p1) => p1 + ' '.repeat(m.length - p1.length)); const leaveJs = read('miniprogram/pkg-affairs/leave/index.js'); const leaveWxml = read('miniprogram/pkg-affairs/leave/index.wxml');
+const rosterJs = read('miniprogram/pkg-manage/roster/index.js'); const rosterWxml = read('miniprogram/pkg-manage/roster/index.wxml'); const adjust = read('cloudfunctions/adjust/index.js'); const adjustCode = strip(adjust);
 console.log('── ① 提交请假申请：选「其他」必填事由说明'); chk(/\{ key: 'PUBLIC', text: '公假' \}/.test(leaveJs) && /\{ key: 'OTHER', text: '其他' \}/.test(leaveJs), 'leave 页事由四选项（公假/病假/事假/其他）齐全');
 const submitFn = /onSubmitApply\(\)\s*\{([\s\S]*?)\n  \},/.exec(leaveJs); chk(!!submitFn, '能定位 onSubmitApply'); if (submitFn) { const b = submitFn[1]; chk(/reason === 'OTHER' && !note/.test(b) && /请填写事由说明/.test(b),
 '⚠️⚠️ leave 页提交时拦「其他」空说明（前端第一道闸）'); }
@@ -428,7 +428,7 @@ return ''; }
 function routeBlock(src, action) { const re = new RegExp('(?:^|\\n)\\s{2}' + action + ":\\s*\\{"); const m = re.exec(src); return m ? braceBlock(src, m.index + m[0].length - 1) : ''; }
 function fnBody(src, name) { const re = new RegExp('(?:async\\s+)?function\\s+' + name + '\\s*\\('); const m = re.exec(src); return m ? braceBlock(src, m.index) : ''; }
 const adjust = read('cloudfunctions/adjust/index.js'); const guardSrc = read('cloudfunctions/common/guard.js'); const auth = read('cloudfunctions/auth/index.js'); const appJs = read('miniprogram/app.js');
-const rosterJs = read('miniprogram/pages/roster/index.js'); const rosterWxml = read('miniprogram/pages/roster/index.wxml');
+const rosterJs = read('miniprogram/pkg-manage/roster/index.js'); const rosterWxml = read('miniprogram/pkg-manage/roster/index.wxml');
 function audit(adjustSrc) { const p = []; ['leaveBoard', 'leaveSummary'].forEach((a) => { const b = routeBlock(adjustSrc, a); if (!b) { p.push('缺少路由 ' + a); return; }
 if (!/guard\.requireLeaveView\s*\(/.test(b)) p.push(a + ' 没有 requireLeaveView 守卫（辅导员应可读不可写）'); if (!/guard\.resolveClassId\s*\(/.test(b)) p.push(a + ' 取班没有用 guard.resolveClassId（跨班会串班）');
 if (/guard\.classIdOf\s*\(/.test(b)) p.push(a + ' 用了 classIdOf（忽略传入 classId，超管看别班也会显示本班人数）'); }); ['addLeave', 'cancelLeave'].forEach((a) => { const b = routeBlock(adjustSrc, a); if (!b) { p.push('缺少路由 ' + a); return; }
@@ -497,7 +497,7 @@ const next = Object.assign({}, SRC); next[mt.key] = badSrc; const r = buildProbe
   }],
   ["check-leave-tag-realtime", async (fs, path, ROOT, console, process, E) => {
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); let bad = 0; const ok = (m) => console.log('PASS  ' + m); const fail = (m) => { bad += 1; console.log('FAIL  ' + m); };
-const chk = (c, m) => (c ? ok(m) : fail(m)); const ROSTER_JS = 'miniprogram/pages/roster/index.js'; const ROSTER_WXML = 'miniprogram/pages/roster/index.wxml'; const js = read(ROSTER_JS); const wxml = read(ROSTER_WXML);
+const chk = (c, m) => (c ? ok(m) : fail(m)); const ROSTER_JS = 'miniprogram/pkg-manage/roster/index.js'; const ROSTER_WXML = 'miniprogram/pkg-manage/roster/index.wxml'; const js = read(ROSTER_JS); const wxml = read(ROSTER_WXML);
 const strip = (src) => src
 .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
 .replace(/(^|[^:])\/\/[^\n]*/g, (m, p1) => p1 + ' '.repeat(m.length - p1.length)); const code = strip(js); console.log('── ① 「请假中」标签必须用实时口径');

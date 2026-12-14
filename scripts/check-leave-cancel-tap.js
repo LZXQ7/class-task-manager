@@ -43,9 +43,9 @@ function check(cond, msg) {
 }
 
 const F = {
-  wxml: 'miniprogram/pages/roster/index.wxml',
-  js: 'miniprogram/pages/roster/index.js',
-  json: 'miniprogram/pages/roster/index.json'
+  wxml: 'miniprogram/pkg-manage/roster/index.wxml',
+  js: 'miniprogram/pkg-manage/roster/index.js',
+  json: 'miniprogram/pkg-manage/roster/index.json'
 };
 const SRC = {};
 Object.keys(F).forEach((k) => { SRC[k] = read(F[k]); });

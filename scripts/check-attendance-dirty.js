@@ -13,9 +13,9 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
-const JS = read('miniprogram/pages/attendance/index.js');
-const WXML = read('miniprogram/pages/attendance/index.wxml');
-const JSONSRC = read('miniprogram/pages/attendance/index.json');
+const JS = read('miniprogram/pkg-manage/attendance/index.js');
+const WXML = read('miniprogram/pkg-manage/attendance/index.wxml');
+const JSONSRC = read('miniprogram/pkg-manage/attendance/index.json');
 const HOME = read('miniprogram/pages/home/index.js');
 const HOME_WXML = read('miniprogram/pages/home/index.wxml');
 

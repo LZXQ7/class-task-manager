@@ -25,7 +25,7 @@ const FILES = {
   mod: 'cloudfunctions/admin-web/lib/mod-member.js',
   app: 'cloudfunctions/admin-web/public/app.js',
   css: 'cloudfunctions/admin-web/public/admin.css',
-  roster: 'miniprogram/pages/roster/index.js'
+  roster: 'miniprogram/pkg-manage/roster/index.js'
 };
 const S = {};
 for (const k of Object.keys(FILES)) S[k] = read(FILES[k]);

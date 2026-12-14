@@ -284,6 +284,55 @@ function mNativeScroll(C, B, anti) {
   };
 }
 
+function mSubpackages(anti) {
+  const mpRoot = path.join(ROOT, 'miniprogram');
+  const appJson = JSON.parse(fs.readFileSync(path.join(mpRoot, 'app.json'), 'utf8'));
+  const subRoots = (appJson.subpackages || appJson.subPackages || []).map((s) => s.root).filter(Boolean);
+  const pkgBytes = { main: 0 };
+  subRoots.forEach((r) => { pkgBytes[r] = 0; });
+  let totalSrc = 0;
+  function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.(js|wxml|wxss|json|wxs)$/.test(e.name) && e.name !== 'project.private.config.json') {
+        const rel = path.relative(mpRoot, p).replace(/\\/g, '/');
+        const sz = fs.statSync(p).size;
+        const owner = subRoots.find((r) => rel === r || rel.startsWith(r + '/')) || 'main';
+        pkgBytes[owner] = (pkgBytes[owner] || 0) + sz;
+        totalSrc += sz;
+      }
+    }
+  }
+  walk(mpRoot);
+  const dropPct = totalSrc > 0 ? Number(((1 - pkgBytes.main / totalSrc) * 100).toFixed(2)) : 0;
+  const maxSub = Math.max(0, ...subRoots.map((r) => pkgBytes[r] || 0));
+  const ok = subRoots.length >= 3 && pkgBytes.main <= 1460 * 1024 && dropPct >= 33 && maxSub < 2 * 1024 * 1024;
+  anti.push({
+    metric: 'subpackages-split',
+    subpkgCount: subRoots.length,
+    mainBytes: pkgBytes.main,
+    totalSrcBytes: totalSrc,
+    dropPct,
+    pass: ok
+  });
+  return {
+    id: 'K7',
+    name: '小程序主包未压缩源码体积（4 分包拆分）',
+    before: totalSrc,
+    after: pkgBytes.main,
+    unit: 'bytes',
+    delta: '-' + dropPct.toFixed(2) + '%',
+    method: 'app.json-subpackages+fs-stat',
+    pass: ok,
+    detail: {
+      mainKB: Number((pkgBytes.main / 1024).toFixed(1)),
+      totalKB: Number((totalSrc / 1024).toFixed(1)),
+      subpackagesKB: Object.fromEntries(subRoots.map((r) => [r, Number(((pkgBytes[r] || 0) / 1024).toFixed(1))]))
+    }
+  };
+}
+
 (async () => {
   console.log('===== bench-perf：Phase1 + Stage4 前后性能对比（基线 ' + BASE + ' → ' + VERSION + '）=====');
   const C = { cache: cur('miniprogram/utils/req-cache.js'), db: cur('cloudfunctions/common/db.js'),
@@ -297,7 +346,8 @@ function mNativeScroll(C, B, anti) {
 
   const anti = [];
   const metrics = [mTTL(C.cache, B.cache), await mDb(C.db, B.db, anti), mMedia(C.media, B.media),
-    mGuard(C.guard, B.guard), mDuty(C.duty, B.duty), mBundle(), mNativeScroll(C.spring, B.spring, anti)];
+    mGuard(C.guard, B.guard), mDuty(C.duty, B.duty), mBundle(), mNativeScroll(C.spring, B.spring, anti),
+    mSubpackages(anti)];
 
   // 预热 + 采样：对可计时回放（db 断连自愈）取 P50/P95/P99
   const lat = [];

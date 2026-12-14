@@ -18,8 +18,8 @@ const P = {
   media: 'cloudfunctions/media/index.js',
   review: 'cloudfunctions/common/review-demo.js',
   api: 'miniprogram/utils/api.js',
-  js: 'miniprogram/pages/notice/index.js',
-  wxml: 'miniprogram/pages/notice/index.wxml'
+  js: 'miniprogram/pkg-affairs/notice/index.js',
+  wxml: 'miniprogram/pkg-affairs/notice/index.wxml'
 };
 const load = () => { const o = {}; Object.keys(P).forEach(k => { o[k] = read(P[k]); }); return o; };
 const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');

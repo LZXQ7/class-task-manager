@@ -24,9 +24,9 @@ function checkJson(jsonFile, sink) {
   }
   const comps = cfg.usingComponents || {};
   Object.entries(comps).forEach(([name, rel]) => {
-    // 插件、绝对路径或自定义协议暂不处理
-    if (!rel.startsWith('.')) return;
-    const resolved = path.resolve(dir, rel);
+    // 既验相对路径（.开头），也验项目根绝对路径（/开头）；插件/自定义协议跳过
+    if (!rel.startsWith('.') && !rel.startsWith('/')) return;
+    const resolved = rel.startsWith('/') ? path.join(R, rel.slice(1)) : path.resolve(dir, rel);
     const missing = ['.json', '.js', '.wxml'].map((ext) => resolved + ext).filter((p) => !fs.existsSync(p));
     if (missing.length) {
       out.push(`${jsonFile}: 组件 "${name}": "${rel}" 路径解析失败（缺 ${missing.map((p) => path.basename(p)).join('/')}）`);
@@ -55,11 +55,18 @@ function collectJsonFiles(dir, recursive) {
   return out;
 }
 
-// 项目自有组件名（用于②：wxml 用了却没在 json 注册的校验）
-const OWN_COMPONENTS = fs.existsSync(path.join(R, 'components'))
-  ? fs.readdirSync(path.join(R, 'components'), { withFileTypes: true })
-    .filter((d) => d.isDirectory()).map((d) => d.name)
-  : [];
+// 项目自有组件名（主包 + 各分包 components/，用于②：wxml 用了却没在 json 注册的校验）
+const SUBPKGS = (() => {
+  try {
+    const a = JSON.parse(fs.readFileSync(path.join(R, 'app.json'), 'utf8'));
+    return (a.subpackages || a.subPackages || []).map((s) => s.root).filter(Boolean);
+  } catch (e) { return []; }
+})();
+const OWN_COMPONENTS = [...new Set(
+  [path.join(R, 'components'), ...SUBPKGS.map((r) => path.join(R, r, 'components'))]
+    .filter((d) => fs.existsSync(d))
+    .flatMap((d) => fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name))
+)];
 
 /** ② wxml 里用了项目自有组件，却没在该页 json 注册 → 开发者工具静默不渲染/报错 */
 function checkWxmlTags(jsonFile, sink) {
@@ -79,10 +86,11 @@ function checkWxmlTags(jsonFile, sink) {
   });
 }
 
-['pages', 'components', 'custom-tab-bar'].forEach((base) => {
-  collectJsonFiles(path.join(R, base), base === 'pages').forEach((jsonFile) => {
+['pages', 'components', 'custom-tab-bar', ...SUBPKGS].forEach((base) => {
+  const isPageRoot = base === 'pages' || SUBPKGS.indexOf(base) >= 0;
+  collectJsonFiles(path.join(R, base), isPageRoot).forEach((jsonFile) => {
     checkJson(jsonFile);
-    if (base === 'pages') checkWxmlTags(jsonFile, problems);
+    if (isPageRoot && !jsonFile.replace(/\\/g, '/').includes('/components/')) checkWxmlTags(jsonFile, problems);
   });
 });
 

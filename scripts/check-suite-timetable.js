@@ -110,7 +110,7 @@ chk(/_buildCourseInfo\(s, roster, this\.data\.leaveHomeRaw \|\| \[\]\)/.test(js)
 "⚠️ 回 teacher 空串兜底（老课次没填教师名时前端能识别，而不是显示 undefined）"); chk(/class="ci-card"/.test(wxmlCode), '⚠️ 文本装进 .ci-card 卡片框（散在弹层背景上与全站 .card 不统一）'); chk(/wx:for="\{\{courseInfoLines\}\}"/.test(wxmlCode),
 '⚠️⚠️ 弹层预览按 courseInfoLines 逐行渲染（新模板：日期/大节/课程/两段名单/末行）'); chk(!/\{\{classFullName \|\| leaveHomeClassName \|\| '（班级）'\}\}/.test(wxmlCode), '⚠️ 旧的班级名预览行已移除（新模板第一行是「M月D日星期X」，不再是班级全称）');
 chk(/courseInfoLines: result\.lines/.test(jsCode) && /courseInfoLines: \[\]/.test(jsCode), '⚠️⚠️ courseInfoLines 由单一真源的 lines 接线且在 data 有初值（预览与复制同源，不会「看到的≠复制的」）');
-const rosterWxss = read('miniprogram/pages/roster/index.wxss'); chk(/\.ci\s*\{[^}]*padding:\s*8rpx 32rpx 0;/.test(wxss),
+const rosterWxss = read('miniprogram/pkg-manage/roster/index.wxss'); chk(/\.ci\s*\{[^}]*padding:\s*8rpx 32rpx 0;/.test(wxss),
   '🔴⚠️⚠️ `.ci` 左右有 32rpx 内边距（原来左右是 0 ⇒ 卡片贴到弹层边缘，'
 + '用户实拍「右侧大面积空白不好看」）；⚠️ 32rpx 是**全站标准**，别自造数值'); chk(/\.mb-detail-actions\s*\{[^}]*justify-content:\s*center;/.test(rosterWxss), '🔴⚠️⚠️ .mb-detail-actions 有 justify-content:center（.mb-abtn 固定 46% 是为**两个**按钮对称，'
 + '普通管理员只有「调至B组」一个 ⇒ 贴左；用户实拍要求居中对称）'); chk(/flex:\s*0 1 46%/.test(rosterWxss), '⚠️ .mb-abtn 仍是 46%（**不要**改成 flex:1 让它满宽 —— 调组是次要操作，满宽比「设为班委」更重）'); chk(/\.ci-foot\s*\{[^}]*padding-bottom:\s*calc\(114rpx/.test(wxss),
@@ -154,7 +154,7 @@ const bb = /const list = rows\.map\(r => \(\{[\s\S]*?image: r\.leave_image \|\| 
 push(!!bb && /reason: r\.reason \|\| ''/.test(bb[0])); push(/const actual = Math\.max\(0, expected - absentees\.length\);/.test(b)); }
 push(/_buildCourseInfo\(s, roster, this\.data\.leaveHomeRaw \|\| \[\]\)/.test(vJs)); push(/c\.name, c\.room, c\.teacher/.test(vDuty)); push(/teacher: s\.teacher \|\| ''/.test(vDuty)); push(/class="ci-card"/.test(c2));
 push(/wx:for="\{\{courseInfoLines\}\}"/.test(c2)); push(!/\{\{classFullName \|\| leaveHomeClassName \|\| '（班级）'\}\}/.test(c2)); push(/courseInfoLines: result\.lines/.test(c1) && /courseInfoLines: \[\]/.test(c1));
-push(/\.ci\s*\{[^}]*padding:\s*8rpx 32rpx 0;/.test(vWxss)); push(!/needClass/.test(c1)); const rosterW = read('miniprogram/pages/roster/index.wxss');
+push(/\.ci\s*\{[^}]*padding:\s*8rpx 32rpx 0;/.test(vWxss)); push(!/needClass/.test(c1)); const rosterW = read('miniprogram/pkg-manage/roster/index.wxss');
 push(/\.mb-detail-actions\s*\{[^}]*justify-content:\s*center;/.test(rosterW)); push(/flex:\s*0 1 46%/.test(rosterW)); push(/classFullName: r\.className \|\| this\.data\.classFullName \|\| ''/.test(c1));
 push(!/classFullName: \(r && r\.className\) \|\| ''/.test(c1));
   push(/SELECT name FROM `class` WHERE id = \?/.test(vDuty));
@@ -329,8 +329,8 @@ console.log('[PASS] 体验版演示态留存门禁全过');
   ["check-week-quickpick", async (fs, path, ROOT, console, process, E) => {
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8'); const FILES = { wsJs: 'miniprogram/components/week-switcher/index.js', wsWxml: 'miniprogram/components/week-switcher/index.wxml',
 wsWxss: 'miniprogram/components/week-switcher/index.wxss', dutyJs: 'miniprogram/pages/duty/index.js', dutyWxml: 'miniprogram/pages/duty/index.wxml', dutyWxss: 'miniprogram/pages/duty/index.wxss',
-manualJs: 'miniprogram/pages/manual/index.js', manualWxml: 'miniprogram/pages/manual/index.wxml', manualWxss: 'miniprogram/pages/manual/index.wxss', speechJs: 'miniprogram/pages/speech/index.js',
-speechWxml: 'miniprogram/pages/speech/index.wxml', speechWxss: 'miniprogram/pages/speech/index.wxss'
+manualJs: 'miniprogram/pkg-manage/manual/index.js', manualWxml: 'miniprogram/pkg-manage/manual/index.wxml', manualWxss: 'miniprogram/pkg-manage/manual/index.wxss', speechJs: 'miniprogram/pkg-manage/speech/index.js',
+speechWxml: 'miniprogram/pkg-manage/speech/index.wxml', speechWxss: 'miniprogram/pkg-manage/speech/index.wxss'
 }; const S = {}; Object.keys(FILES).forEach((k) => { S[k] = read(FILES[k]); });
 function stripJs(s) { return String(s || '').replace(/\/\*[\s\S]*?\*\//g, '')
 .replace(/(^|[^:])\/\/[^\n]*/g, '$1'); }

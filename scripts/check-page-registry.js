@@ -38,9 +38,10 @@ function check(label, cond, extra) {
 }
 
 /* ---------- app.json ---------- */
+const mp = require('./lib/mp-paths');
 const appJsonPath = path.join(ROOT, 'miniprogram/app.json');
 const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
-const registered = appJson.pages || [];
+const registered = mp.allAppPages(appJson);
 
 console.log('=== ① app.json 注册页文件完整性（缺文件 = 开发者工具 ENOENT）===');
 const missingFiles = [];
@@ -64,10 +65,10 @@ const dirs = fs.existsSync(PAGES_DIR)
  *    所以注册名取 `pages/` 后的**第一段目录名**，不再要求整段等于目录名 ——
  *    「注册页的文件都在」由上面 ① 逐文件验（任何嵌套深度都覆盖），
  *    这里只保证「注册页的顶层目录没被删」。 */
-const regNames = registered.map(p => p.replace(/^pages\//, '').split('/')[0]);
+const regMainNames = (appJson.pages || []).map(p => p.replace(/^pages\//, '').split('/')[0]);
 
-const orphanDirs = dirs.filter(d => !regNames.includes(d));
-const missingDirs = regNames.filter(r => !dirs.includes(r));
+const orphanDirs = dirs.filter(d => !regMainNames.includes(d));
+const missingDirs = regMainNames.filter(r => !dirs.includes(r));
 
 /** 目录里必须有 index.json，否则是残留空壳 */
 const shellDirs = dirs.filter(d => !fs.existsSync(path.join(PAGES_DIR, d, 'index.json')));

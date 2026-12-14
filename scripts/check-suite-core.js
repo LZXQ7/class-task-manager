@@ -184,7 +184,8 @@ const cfgOk = DUTY_ACTS.every((x) => new RegExp('(^|\\n)\\s{4}' + x.act + ':\\s*
 const registered = /"dialog"\s*:\s*"\.\.\/\.\.\/components\/dialog\/index"/.test(json); const confirmRoutes = /onDangerConfirm\(\)\s*\{[\s\S]*?this\.DANGER_ACTIONS\[act\][\s\S]*?cfg\.run\(this\)/.test(j);
 const pagesRoot = path.join(ROOT, 'miniprogram/pages'); const bare = []; const CONFIRM = /onDanger|confirmStrict|util\.confirm\(|wx\.showModal|Show\s*:\s*true|show\s*=\s*\{\{/;
 const DANGEROUS_NAME = /^(onClear|onDelete|onDeleteClass|onDeleteCourse|onDeleteElective|onUnbind|onStaffUnbind|onStaffDelete|onRemoveMember|onToggleStatus|onUnpublish|onSpUnpublish|onFeeDeleteConfirm|onHolidayDel|onWithdraw|onReject|onSwapCancel|onRecycleClear|onClearAll|onRevertTap|onLeaveCancelTap|onHistDelete|onPendingAgree|onPendingReject|onSwapAgree|onSwapReject)$/;
-fs.readdirSync(pagesRoot).forEach((d) => { const dir = path.join(pagesRoot, d); if (!fs.statSync(dir).isDirectory()) return; const jp = path.join(dir, 'index.js'); if (!fs.existsSync(jp)) return;
+const mpAll = require('./lib/mp-paths').allAppPages(fs.readFileSync(path.join(ROOT, 'miniprogram/app.json'), 'utf8'));
+mpAll.forEach((p) => { const jp = path.join(ROOT, 'miniprogram', p + '.js'); if (!fs.existsSync(jp)) return; const d = p.split('/')[1];
 const src = stripJs(fs.readFileSync(jp, 'utf8')); const re = /\n  ([a-zA-Z_$][\w$]*)\(/g; let m; while ((m = re.exec(src))) { const name = m[1]; if (!DANGEROUS_NAME.test(name)) continue;
 if (/Confirm$/.test(name)) continue; const rest = src.slice(m.index); const nx = rest.slice(1).search(/\n {2}[a-zA-Z_$][\w$]*\(/); const body = nx < 0 ? rest : rest.slice(0, nx + 1);
 if (/api\.[a-zA-Z]+\s*\(/.test(body) && !CONFIRM.test(body)) bare.push(d + '.' + name); }
@@ -348,7 +349,7 @@ const tabKeys = (JSON.parse(read('app.json')).tabBar.list || [])
 const usesApi = new RegExp('app\\.setTabBar\\(' + i + '\\)').test(src); const legacy = /getTabBar\(\)\.setData\(\{\s*active/.test(src); if (usesApi && !legacy) ok('pages/' + p + ' 用 app.setTabBar(' + i + ') 同步选中态');
 else bad('pages/' + p + ' 未统一走 app.setTabBar(' + i + ')'
 + (legacy ? '（仍有 getTabBar().setData({active}) 旧写法）' : '')); }); }
-console.log(''); console.log('--- R3 数据页「有内容就不退回骨架」 ---'); { const pages = ['home', 'duty', 'manual']; pages.forEach((p) => { const src = stripComments(read('pages/' + p + '/index.js'), 'js');
+console.log(''); console.log('--- R3 数据页「有内容就不退回骨架」 ---'); { const mp = require('./lib/mp-paths'); const pages = ['home', 'duty', 'manual']; pages.forEach((p) => { const src = stripComments(read(mp.pageRel(p, 'index.js')), 'js');
 const unconditional = /load\s*\([^)]*\)\s*\{\s*this\.setData\(\{\s*loading:\s*true/.test(src); const definesFlag = /const hasContent\s*=/.test(src); const guarded = definesFlag && (
 /loading:\s*!\s*hasContent/.test(src)
 || /if\s*\(\s*!\s*hasContent\s*\)/.test(src)
@@ -357,7 +358,7 @@ const unconditional = /load\s*\([^)]*\)\s*\{\s*this\.setData\(\{\s*loading:\s*tr
 else bad('pages/' + p + '：没有 hasContent 守卫'); }); const duty = stripComments(read('pages/duty/index.js'), 'js'); const applyBlock = /_applyWeek\(wk\)\s*\{([\s\S]*?)\n {2}\},/.exec(duty);
 if (/onWeekChange\(e\)\s*\{[\s\S]{0,500}?_applyWeek/.test(duty)
 && applyBlock && /this\._hasData\s*=\s*false/.test(applyBlock[1])) { ok('值日页换周时（onWeekChange → _applyWeek）重置 _hasData（不会用上一周名单冒充本周）'); } else bad('值日页换周未重置 _hasData（会显示上一周的内容）');
-const manual = stripComments(read('pages/manual/index.js'), 'js'); if (/require\('\.\.\/\.\.\/utils\/mem'\)/.test(manual) && /mem\.read\(key\)/.test(manual) && /mem\.write\(key,\s*r\)/.test(manual)) {
+const manual = stripComments(read('pkg-manage/manual/index.js'), 'js'); if (/require\('\.\.\/\.\.\/utils\/mem'\)/.test(manual) && /mem\.read\(key\)/.test(manual) && /mem\.write\(key,\s*r\)/.test(manual)) {
 ok('手动排班页走 utils/mem 内存缓存（二级页销毁后仍能立刻渲染上次内容）'); } else bad('手动排班页没有接内存缓存（再进必然重等一次云函数）'); if (/mem\.keys\.manual\(this\.data\.week\)/.test(manual)) { ok('手动排班缓存键走 mem.keys.manual(week)（带周次，跨周自动失效）');
 } else bad('手动排班缓存键没走 mem.keys.manual(week)（可能拿上周名单冒充本周，或与预热不同源）'); }
 console.log(''); console.log('--- R4 utils/mem.js ---'); { const memSrc = stripComments(read('utils/mem.js'), 'js');
@@ -374,7 +375,7 @@ const caught = /load\s*\([^)]*\)\s*\{\s*this\.setData\(\{\s*loading:\s*true/.tes
 const badSheet = 'attached() { const w = wx.getWindowInfo(); this.setData({ w }); }'; const sheetCaught = /wx\.getWindowInfo\(/.test(badSheet); if (sheetCaught) ok('自证：组件里自带 wx.getWindowInfo() 的样本会被抓到');
 else bad('自证失败：同步 IPC 的样本没被抓到'); }
 console.log(''); console.log('--- R6 写操作后作废缓存 ---'); { const MUT = /api\.schedule(Generate|Publish|Unpublish|Clear|AiApply|AddManual|Reassign|Remove)\(/g; const LOOKBACK = 600;
-[['duty', '_invalidateManual'], ['manual', '_invalidateDuty']].forEach(([p, fn]) => { const src = stripComments(read('pages/' + p + '/index.js'), 'js'); const hits = []; let m; MUT.lastIndex = 0;
+const mp6 = require('./lib/mp-paths'); [['duty', '_invalidateManual'], ['manual', '_invalidateDuty']].forEach(([p, fn]) => { const src = stripComments(read(mp6.pageRel(p, 'index.js')), 'js'); const hits = []; let m; MUT.lastIndex = 0;
 while ((m = MUT.exec(src))) { const before = src.slice(Math.max(0, m.index - LOOKBACK), m.index); if (!/(mem\.(clear|invalidateSchedule)\(|_invalidate(Manual|Duty)\()/.test(before)) hits.push(m[1]); }
 if (!hits.length) ok('pages/' + p + '：所有改动值日表的写操作都先作废了缓存'); else bad('pages/' + p + '：这些写操作没有作废缓存 → ' + hits.join(' / ')); if (new RegExp(fn + '\\(\\)').test(src)) ok('pages/' + p + ' 定义了 ' + fn + '()');
 else bad('pages/' + p + ' 缺 ' + fn + '()'); }); const memSrc = stripComments(read('utils/mem.js'), 'js'); if (/function invalidateSchedule[\s\S]{0,260}keys\.duty\(week\)[\s\S]{0,120}keys\.manual\(week\)/.test(memSrc)) {
@@ -383,7 +384,7 @@ if (/onSheetChanged\(\)\s*\{\s*this\._invalidateManual\(\)/.test(duty)) { ok('du
 console.log(''); console.log('--- R7 Tab 数据预热 ---'); { const app = stripComments(read('app.js'), 'js'); if (/_prefetchTabs\s*\(\)/.test(app) && /this\._prefetchTabs\(\)/.test(app)) {
 ok('登录成功后调用 _prefetchTabs()（把冷启动等待挪到用户还在首页的时候）'); } else bad('登录成功后没有预热 Tab 数据'); if (/api\.scheduleListWeek\(/.test(app) && /mem\.keys\.duty\(/.test(app)) { ok('预热的是值日页那一次 schedule.listWeek（课表本地渲染、我的无骨架，都不需要）');
 } else bad('预热目标不是值日页数据（要么没预热，要么预热了不需要预热的页）'); if (/\.catch\(\(\)\s*=>\s*\{\s*\}\)/.test(app) || /\.catch\(\(\)\s*=>\s*\{\}\).*$/m.test(app)) { ok('预热失败被吞掉（纯优化，不能影响启动）'); } else bad('预热没有吞掉失败（可能把启动搞挂）');
-const memSrc = stripComments(read('utils/mem.js'), 'js'); const keyUsers = ['app.js', 'pages/duty/index.js', 'pages/manual/index.js']; const rawKeys = keyUsers.filter((rel) => { const s = stripComments(read(rel), 'js');
+const memSrc = stripComments(read('utils/mem.js'), 'js'); const keyUsers = ['app.js', 'pages/duty/index.js', 'pkg-manage/manual/index.js']; const rawKeys = keyUsers.filter((rel) => { const s = stripComments(read(rel), 'js');
 return /'duty:'\s*\+|'manual:'\s*\+|"duty:"\s*\+|"manual:"\s*\+/.test(s); }); if (/keys\s*=\s*\{/.test(memSrc) && !rawKeys.length) { ok('缓存键只在 utils/mem 的 keys 里定义（页面 / 预热都引用同一套）');
 } else bad('有地方自己拼缓存键（' + (rawKeys.join(', ') || 'keys 未定义') + '）→ 预热会写过、页面读不到'); }
 console.log(''); if (failed) { console.log('❌ ' + failed + ' 项不通过'); process.exit(1); }
@@ -400,7 +401,7 @@ if (be.length === fe.length && be.every((x, i) => x === fe[i])) { ok('两份清�
 const EXPECT = ['班长兼团支书', '副班长', '学习委员', '生活委员', '组织宣传委员', '文体委员', '心理委员']; if (be && EXPECT.every((x, i) => be[i] === x) && be.length === EXPECT.length) { ok('与库内实际职位口径一致'); } else if (be) {
 bad('与库内实际职位口径不一致（期望 ' + EXPECT.join(' / ') + '）'); }
 }
-console.log('\n── ② 前端不得再各写一份职位字面量'); [['miniprogram/pages/roster/index.js', 'posList']].forEach(([p, name]) => { const s = read(p); if (/util\.POSITIONS/.test(s)) ok(p + ' 复用 util.POSITIONS');
+console.log('\n── ② 前端不得再各写一份职位字面量'); [['miniprogram/pkg-manage/roster/index.js', 'posList']].forEach(([p, name]) => { const s = read(p); if (/util\.POSITIONS/.test(s)) ok(p + ' 复用 util.POSITIONS');
 else bad(p + ' 没有使用 util.POSITIONS（职位清单禁止在本页硬编码）'); const literal = /\[[^\]]*'班长兼团支书'[^\]]*\]/.test(s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')); if (literal) bad(p + ' 仍存在职位字面量数组（应改为 util.POSITIONS）');
 else ok(p + ' 无硬编码职位数组（' + name + '）'); }); console.log('\n── ③ member.setPosition 存在且带保护');
 function braceBlockOf(src, anchor) { const i = src.indexOf(anchor); if (i < 0) return ''; const open = i + anchor.length - 1; if (src[open] !== '{') return ''; let depth = 0; for (let k = open; k < src.length; k++) {

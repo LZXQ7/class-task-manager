@@ -167,23 +167,23 @@ const apiSrc = readM('utils/api.js');
   assertTrue(new RegExp('\\b' + k + ':\\s*C\\(').test(apiSrc), 'api.js 暴露 ' + k);
 });
 
-const appJson = JSON.parse(readM('app.json'));
-assertTrue(appJson.pages.indexOf('pages/notice/index') >= 0,
-  'app.json 注册了 pages/notice/index');
+const allPages = require('./lib/mp-paths').allAppPages(readM('app.json'));
+assertTrue(allPages.indexOf('pkg-affairs/notice/index') >= 0,
+  'app.json 注册了 pkg-affairs/notice/index');
 
-const ntJson = JSON.parse(readM('pages/notice/index.json'));
+const ntJson = JSON.parse(readM('pkg-affairs/notice/index.json'));
 assertTrue(!!ntJson.usingComponents && !!ntJson.usingComponents['nav-bar'],
   '通知页引入了 nav-bar');
-const ntWxml = readM('pages/notice/index.wxml');
+const ntWxml = readM('pkg-affairs/notice/index.wxml');
 assertTrue(/<nav-bar[^>]*show-back="\{\{true\}\}"/.test(ntWxml),
   '通知页是非 Tab 二级页 → 必须有返回键（show-back）');
 assertTrue(/bindtap="onAck"/.test(ntWxml) && /确认收到/.test(ntWxml),
   '通知页有「确认收到」按钮');
-/* 2026-09-25 起改为 web-view 直接打开（pages/webview/index），复制只是失败兜底 */
+/* 2026-09-25 起改为 web-view 直接打开（pkg-affairs/webview/index），复制只是失败兜底 */
 assertTrue(/bindtap="onLink"/.test(ntWxml) && /点击打开/.test(ntWxml),
   '在线文档链接可点击打开（不再只是复制）');
-const ntJs = readM('pages/notice/index.js');
-assertTrue(/pages\/webview\/index\?url=/.test(ntJs),
+const ntJs = readM('pkg-affairs/notice/index.js');
+assertTrue(/pkg-affairs\/webview\/index\?url=/.test(ntJs),
   '在线文档跳 web-view 页打开（域名未配置业务域名时 webview 页提供复制兜底）');
 /* 2026-10-28：msgList 增加「按班查看」参数（classId），调用点从 `msgList({})`
    变成 `msgList(vc ? { classId: vc } : {})`。判据认两种形态 —— 不传班时仍必须是
@@ -209,16 +209,16 @@ assertTrue(/function noticeReady\(\)/.test(sub) && /function requestNotice\(\)/.
  *   仅供管理后台调用 —— 上面的后端断言不动。
  *   前端三处（通知页入口 / publish 页 / app.json 注册）必须保持移除，
  *   误恢复任何一处即翻红。 */
-const noticeWxml = readM('pages/notice/index.wxml');
+const noticeWxml = readM('pkg-affairs/notice/index.wxml');
 // ⚠️ 不能查「/发布通知/」宽口径：wxml 里还有「班委发布通知会发服务通知」的说明文案（合规提示），
 //    命中它会假红。只钉真正的入口按钮 onNoticeOpen。
 assertTrue(!/bindtap="onNoticeOpen"/.test(noticeWxml),
   '通知页无「发布通知」入口按钮（UGC 审核下架，误恢复会翻红）');
-const noticeEntryJs = readM('pages/notice/index.js');
+const noticeEntryJs = readM('pkg-affairs/notice/index.js');
 assertTrue(!/pages\/notice\/publish/.test(noticeEntryJs),
   '通知页不再跳转到发布页');
-assertTrue(JSON.parse(readM('app.json')).pages.indexOf('pages/notice/publish/index') < 0,
-  'app.json 未注册 pages/notice/publish/index（发布页保持移除）');
+assertTrue(JSON.parse(readM('app.json')).pages.indexOf('pkg-affairs/notice/publish/index') < 0,
+  'app.json 未注册 pkg-affairs/notice/publish/index（发布页保持移除）');
 const homeJs = readM('pages/home/index.js');
 const homeWxml = readM('pages/home/index.wxml');
 // 首页已彻底下线发布通知：入口 / 表单字段 / 提交调用一个都不留。
@@ -266,11 +266,11 @@ assertTrue(/function unackedCount\([\s\S]{0,300}?!x\.isPublisher[\s\S]{0,160}?Nu
    但通知页不得再调用它（否则「点开才消」被进页面瞬间清空）。 */
 assertTrue(/function markSeen\([\s\S]{0,500}?setStorageSync/.test(noticeUtil),
   'markSeen 工具仍在（旧缓存兼容）');
-const noticePageSrc = readM('pages/notice/index.js');
+const noticePageSrc = readM('pkg-affairs/notice/index.js');
 assertTrue(!/notice\.markSeen\(/.test(noticePageSrc),
   '通知页进入/刷新时不推进未读游标（未读保留到点开才消）');
 assertTrue(/onOpen\(e\)\s*\{[\s\S]{0,600}?api\.msgRead\(this\._noticeArg\(id\)/.test(noticePageSrc)
-  && /data-id="\{\{item\.id\}\}"\s+bindtap="onOpen"/.test(readM('pages/notice/index.wxml')),
+  && /data-id="\{\{item\.id\}\}"\s+bindtap="onOpen"/.test(readM('pkg-affairs/notice/index.wxml')),
   '点开通知头部走 msgRead（幂等 + classId 切班隔离）');
 // 2026-12-02：守卫扩展为单条复合判断（acked/isPublisher/resyncKind/needAck 一并 return），
 // 语义更强；filter 也补了 isPublisher/forMe 条件。正则只钉「resyncKind 参与排除」这条不变量。
@@ -296,9 +296,9 @@ assertTrue(/SEEN_KEY/.test(noticeUtil) && /\+\s*\(Number\(memberId\)\s*\|\|\s*0\
  * ============================================================ */
 console.log('\n── 正文折叠：3 行阈值 + 高度同步过渡 + 同一箭头旋转');
 {
-  const ntWxss2 = readM('pages/notice/index.wxss');
-  const ntWxml2 = readM('pages/notice/index.wxml');
-  const ntJs2 = readM('pages/notice/index.js');
+  const ntWxss2 = readM('pkg-affairs/notice/index.wxss');
+  const ntWxml2 = readM('pkg-affairs/notice/index.wxml');
+  const ntJs2 = readM('pkg-affairs/notice/index.js');
 
   const numOf = (src, re) => { const m = re.exec(src); return m ? Number(m[1]) : NaN; };
   const FOLD_LINES = numOf(noticeUtil, /const\s+FOLD_LINES\s*=\s*(\d+)/);
@@ -378,8 +378,8 @@ assertTrue(/function noOf\(r\)[\s\S]{0,140}?group_tag === 'X'/.test(memberSrc)
 assertTrue(/profile\.groupTag === 'X' \? '辅导员' : profile\.studentNoMasked/.test(mineWxml),
   '「我的」页个人卡：辅导员只显示「辅导员」，不再带学号');
 // 2026-12-02：哨兵判断扩展为「seq 优先，回退 util.seqOf」；不变量 = X 组恒得 999 哨兵。
-assertTrue(/x\.groupTag === 'X' \? 999 : \([\s\S]{0,120}?util\.seqOf\(x\.studentNo\)/.test(readM('pages/roster/index.js'))
-  || /x\.groupTag === 'X' \? 999 : util\.seqOf\(x\.studentNo\)/.test(readM('pages/roster/index.js')),
+assertTrue(/x\.groupTag === 'X' \? 999 : \([\s\S]{0,120}?util\.seqOf\(x\.studentNo\)/.test(readM('pkg-manage/roster/index.js'))
+  || /x\.groupTag === 'X' \? 999 : util\.seqOf\(x\.studentNo\)/.test(readM('pkg-manage/roster/index.js')),
   '名册里辅导员不参与「N 号」排序展示（只用于排序的哨兵值，UI 走辅导员分支）');
 
 /* 通知接收人口径（2026-09-26 需求②③④）：辅导员 / 测试账号一律不是收件人；
@@ -394,7 +394,7 @@ assertTrue(/pushNoticeMsg\(pool, pushTitle, content, scope, memberIds, scope ===
   '发布者自己不接收自己发的通知（推送处显式传 excludeId）');
 
 /* 通知页打开慢的修法：先用缓存同步渲染，再后台刷新（2026-09-25 用户反馈） */
-const noticeJs = readM('pages/notice/index.js');
+const noticeJs = readM('pkg-affairs/notice/index.js');
 // 2026-12-02：同步渲染改为 `this._all = notice.toItems(cached)`（先填内存、再由 render 统一 setData），
 // 不再在 setData 里内联 toItems。不变量 = onLoad 先 notice.read 缓存再同步渲染，不等待 media。
 assertTrue(/const cached = notice\.read\(/.test(noticeJs)

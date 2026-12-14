@@ -121,7 +121,7 @@ const LIST = [
 ];
 const MEMBERS = LIST.map((x) => ({ id: x.memberId, name: x.name, seq: x.seq, studentNo: x.studentNo }));
 
-const pageSrc = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/roster/index.js'), 'utf8');
+const pageSrc = fs.readFileSync(path.join(ROOT, 'miniprogram/pkg-manage/roster/index.js'), 'utf8');
 
 function run(over, srcOverride) {
   const p = makePage(Object.assign({

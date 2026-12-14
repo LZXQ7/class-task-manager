@@ -13,9 +13,9 @@ const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 const P = {
-  js: 'miniprogram/pages/fee/index.js',
-  wxml: 'miniprogram/pages/fee/index.wxml',
-  wxss: 'miniprogram/pages/fee/index.wxss'
+  js: 'miniprogram/pkg-affairs/fee/index.js',
+  wxml: 'miniprogram/pkg-affairs/fee/index.wxml',
+  wxss: 'miniprogram/pkg-affairs/fee/index.wxss'
 };
 const load = () => { const o = {}; Object.keys(P).forEach((k) => { o[k] = read(P[k]); }); return o; };
 

@@ -89,7 +89,7 @@ console.log('\n── 展示落点残留扫描');
 const suspects = [
   ['miniprogram/pages/duty/index.wxml', /\{\{x\.period\}\}|\{\{z\.period\}\}/, '值日页应改用 whenText'],
   ['miniprogram/pages/duty/index.js', /'第' \+ x\.period \+ '节/, '导出长图应改用 whenText'],
-  ['miniprogram/pages/manual/index.wxml', /\{\{s\.period\}\}/, '手动排班页应改用 whenText'],
+  ['miniprogram/pkg-manage/manual/index.wxml', /\{\{s\.period\}\}/, '手动排班页应改用 whenText'],
   ['miniprogram/components/duty-sheet/index.wxml', /detail\.duty\.period\}/, '值日详情应改用 whenText'],
   ['miniprogram/pages/home/index.js', /'第 ' \+ myDuty\.period \+ ' 节'/, '首页 Hero 应改用 whenText']
 ];

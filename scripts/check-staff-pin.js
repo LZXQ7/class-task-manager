@@ -29,8 +29,8 @@ function bad(msg) { failed += 1; console.log('FAIL  ' + msg); }
 function chk(cond, msg) { if (cond) ok(msg); else bad(msg); }
 
 const MEMBER_SRC = read('cloudfunctions/member/index.js');
-const ROSTER_WXML = readM('pages/roster/index.wxml');
-const ROSTER_JS = readM('pages/roster/index.js');
+const ROSTER_WXML = readM('pkg-manage/roster/index.wxml');
+const ROSTER_JS = readM('pkg-manage/roster/index.js');
 const API_JS = readM('utils/api.js');
 
 /* ============================================================
@@ -80,10 +80,10 @@ console.log('── ① 静态审计：路由 / 权限 / 上限 / 接线');
   // 可见范围（v0.7.18 需求①）：**仅辅导员**。两端同源，不会出现「能钉却看不到」
   chk(/const showPins = isCounselor/.test(HOME_JS),
     '关注卡只对辅导员渲染（showPins = isCounselor，不再跟着超管走）');
-  chk(/pinVisible: isCounselor/.test(readM('pages/roster/index.js')) &&
+  chk(/pinVisible: isCounselor/.test(readM('pkg-manage/roster/index.js')) &&
       /wx:if="\{\{pinVisible && !mDetailIsSelf\}\}"/.test(ROSTER_WXML),
     '详情「固定到主页」按钮按 pinVisible（仅辅导员）门控，与后端同口径');
-  chk(/noteVisible = isCounselor \|\|/.test(readM('pages/roster/index.js')),
+  chk(/noteVisible = isCounselor \|\|/.test(readM('pkg-manage/roster/index.js')),
     '备注（noteVisible）仍保留超管可见 —— 与「关注」是两套口径，不要连坐');
 
   // 孤儿清理
