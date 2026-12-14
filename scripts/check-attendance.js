@@ -65,10 +65,12 @@ function fails(S) {
   ck(/attendanceList: C\('adjust', 'attendanceList'\)/.test(S.api) && /attendanceSave: C\('adjust', 'attendanceSave'\)/.test(S.api),
     'api.js 注册两条考勤接口');
 
-  /* ---- 演示班写名单（17 份必须齐全，M1 同源） ---- */
+  /* ---- 演示班写名单（Stage 4C：源码树 0 副本滞留，仅留唯一真源 + sync-common 打包一致） ---- */
   const diskCopies = reviewCopies.map((p) => fs.readFileSync(p, 'utf8'));
-  ck(reviewCopies.length === 17, 'review-demo.js 共 17 份（源 + 16 副本）');
-  ck(diskCopies.every((s) => s === S.review), '16 份副本与真源逐字一致（sync-common 已同步）');
+  ck(reviewCopies.length === 1 && reviewCopies[0].replace(/\\/g, '/').endsWith('/cloudfunctions/common/review-demo.js'),
+    'review-demo.js 仅存唯一真源（源码树 0 份业务副本滞留）');
+  ck(diskCopies.every((s) => s === S.review) && /--for/.test(read('scripts/sync-common.js')),
+    '唯一真源与内存口径一致且 sync-common 支持按需物化');
   ck(/'attendanceSave'/.test(S.review), 'attendanceSave 已进演示班写名单');
 
   /* ---- SQL 迁移 ---- */

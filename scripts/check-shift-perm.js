@@ -94,15 +94,13 @@ function audit(s) {
   const problems = audit(SRC);
   ok('全链路静态接线', problems.length === 0, problems.join('；'));
 
-  // 17 份 common 副本漂移检查（云函数不能跨函数 require）
+  // Stage 4C：源码树 0 份 common 副本滞留，唯一真源直达
   const copies = fs.readdirSync(path.join(ROOT, 'cloudfunctions'))
+    .filter(d => d !== 'common')
     .map(d => path.join(ROOT, 'cloudfunctions', d, 'common', 'guard.js'))
-    .filter(f => fs.existsSync(f) && !f.endsWith(path.join('common', 'guard.js') + '.skip'));
-  const drifted = copies.filter(f => {
-    const t = fs.readFileSync(f, 'utf8');
-    return !has(t, 'hasShiftPerm') || !has(t, 'canShift') || !has(t, 'requireShiftAuth');
-  }).map(f => f.replace(path.join(ROOT) + path.sep, ''));
-  ok('common/guard.js 副本无漂移（' + copies.length + ' 份）', drifted.length === 0, drifted.join(','));
+    .filter(f => fs.existsSync(f));
+  const srcHas = has(SRC.guard, 'hasShiftPerm') && has(SRC.guard, 'canShift') && has(SRC.guard, 'requireShiftAuth');
+  ok('common/guard.js 唯一真源有效且源码树 0 副本滞留（' + copies.length + ' 份）', copies.length === 0 && srcHas, copies.join(','));
 
   // 行为层：真跑提取出来的内核函数
   const bh = extractFn(SRC.guard, 'hasShiftPerm');

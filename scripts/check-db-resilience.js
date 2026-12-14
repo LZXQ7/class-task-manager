@@ -76,9 +76,10 @@ async function main() {
   /* ---------- A. 文本层 ---------- */
   const src = fs.readFileSync(SRC, 'utf8');
   const code = stripComments(src);
-  assert(FUNCS.length >= 12, 'A1 共 ' + FUNCS.length + ' 个函数带 common/db.js 副本');
-  const mismatch = FUNCS.filter((d) => fs.readFileSync(path.join(R, 'cloudfunctions', d, 'common', 'db.js'), 'utf8') !== src);
-  assert(!mismatch.length, 'A2 各函数副本与源逐字节一致' + (mismatch.length ? '（失同步：' + mismatch.join(',') + ' → 跑 sync-common.js）' : ''));
+  assert(FUNCS.length === 0, 'A1 源码树 0 份 common/db.js 副本残留（唯一真源 cloudfunctions/common/db.js，现 ' + FUNCS.length + ' 份）');
+  const syncSrc = fs.readFileSync(path.join(R, 'scripts', 'sync-common.js'), 'utf8');
+  assert(fs.existsSync(SRC) && /--for/.test(syncSrc) && /--clean/.test(syncSrc),
+    'A2 唯一真源存在且 sync-common.js 支持 --for/--clean 按需物化');
   assert(/enableKeepAlive:\s*true/.test(code), 'A3 源码开启 enableKeepAlive（TCP 保活）');
   assert(/isTransientConnError/.test(code) && /PROTOCOL_CONNECTION_LOST/.test(code) && /ER_CON_COUNT_ERROR/.test(code),
     'A4 有「连接类错误才重试」的白名单判定');

@@ -18,6 +18,15 @@
 
 ---
 
+## 2026-12-14 · 第 4 阶段第三批 4C「后端 12 合 1 核心热单体 + 消灭 16 份 common 物理副本」
+
+- **需求原话**：飞书卡片 `card#752`（拆 4A/4B/4C 三批顺序执行）+ `card#754`（预授权 4C 同步后的最终全量检测、全量云端部署含 8 条索引、无头传开发版与双格式对比报告）+ `card#758`（批准放开第 4 阶段边界先由 Antigravity 在独立分支逐批执行）+ `card#769` + 本人 16:44 飞书回复「第三阶段」：新建 12 合 1 `cloudfunctions/core/` 核心热单体（路由 12 业务模块 + `bootstrap` 单鉴权首屏聚合，0 行业务复制，禁入 `admin-web`/`cron-weekly`/`ai-proxy`/`course`）与装配脚本 `scripts/build-core.js`，消灭源码树 16 份 `cloudfunctions/*/common/` 物理副本（净删 ≥68,000 行），前端 `request.js` 接入默认关闭的双轨灰度开关与 `41001`/`-504002` 无感回退旧函数。
+- **我理解的口径**：本轮只做第 4 阶段子批次 4C 的本地代码、门禁、证据包与双录屏独立验收闭环，**4C 双仓同步至 `main` 前严禁提前部署云函数、执行线上索引 DDL、上传开发版/体验版或 `push main`**。**跨领域对标**：① AWS Lambda / Serverless BFF 聚合模式（Monolithic Router + Bootstrap Aggregator）把 12 个同构轻业务函数收口到共享连接池与热容器的 `core`，用 1 次鉴权 + `Promise.all` 替代首屏多次冷启动与重复鉴权 SQL；② Monorepo 单一真源 + 构建期装配（`.build/core/`、`sync-common.js --for/--clean`）彻底消灭源码树 16 份 `common/` 物理副本，终结历史上反复发生的 M1 副本漂移事故；③ Feature Flag 双轨灰度 + 自动降级（`CORE_ROUTE_ENABLED` 默认 `false`，开启后遇 `41001`/`-504002` 无感回退旧函数，业务错误 `40003` 绝不回退重放），保障新旧云函数平滑切换零停机。**二三阶推演**：二阶——实测发现 `cloudfunctions/admin-web/common/` 混有 2 个非真源私有文件（`roster-parse.js`/`xlsx-lite.js`），须先 `git mv` 迁入 `admin-web/lib/` 再删 16 份副本，防止误删后台名单导入能力；本地无 `./common/` 时 `common/db.js` 需沿 `parent` 链解析调用方 `node_modules`，通过零侵入 2 行本地回退钩子兼容所有既有门禁正则与沙盒 stub，且云端物化 `./common/` 后钩子不触发、零运行期开销；三阶——`guard.getContext` 对 `core.bootstrap` 透传的 `_preCtx` 强制使用进程内不可序列化的 `Symbol.for('lzxq.guard.preCtx')` 守卫，实测纯 JSON 伪造 `_preCtx` 无法绕过鉴权；`iron-rules.baseline.json` 仅清理已移除的 48 条副本路径、严守活跃文件计数零放宽；`media/index.js` 的订阅默认页暂留 `TEMPLATE_NOTICE_PAGE` 环境变量兼容现网 `1.0.9.40`。**明确不动**：12 个旧业务云函数原位只增不删、不把 `admin-web`/`cron-weekly`/`ai-proxy`/`course`（含 `xlsx`）塞入 `core`、`CORE_ROUTE_ENABLED` 默认 `false`、不弱化任何既有门禁断言与变异、本单同步前不部署云函数/不建线上索引/不上传开发版/不提审发版/不 `push main`/不碰 `F:\LZXQ-XCX`。
+- **触发文件**：`cloudfunctions/core/index.js`、`cloudfunctions/core/package.json`、`cloudfunctions/core/config.json`、`cloudfunctions/common/guard.js`、`cloudfunctions/admin-web/lib/{roster-parse.js,xlsx-lite.js,mod-roster.js,auth.js,mod-config.js}`、16 个业务云函数入口本地回退与移除 16 份 `cloudfunctions/*/common/` 物理副本、`miniprogram/utils/{request.js,api.js,config.js}`、`miniprogram/pages/home/index.js`、`.gitignore`、`scripts/{build-core.js,check-core-monolith.js,sync-common.js,check-require-paths.js,bench-perf.js,verify-admin-web.js}`、12 个无损升级的 `common` 门禁、`scripts/lint-config/iron-rules.baseline.json`、`DECISIONS.md`（本条）、`CHANGELOG.md`、`HANDOFF.md`、`outputs/v1.0.9.51-更新说明.md`、`PROGRESS.md`。
+- **确认结果**：飞书 `card#752` / `card#754` / `card#758` / `card#769` 与本人 16:44 飞书确认推进 4C；派生自干净 `main = e9dceee`（`1.0.9.50`）的独立分支 `autoloop/feat-20261214-1700`，目标升版 `1.0.9.51`（本地与远端均无 `v1.0.9.51` tag），同步前零线上写动作。
+
+---
+
 ## 2026-12-14 · 第 4 阶段第二批 4B「前端 4 分包拆分」（1 主包 + 3 分包 + 预加载）
 
 - **需求原话**：飞书卡片 `card#752`（拆 4A/4B/4C 三批顺序执行）+ `card#758`（批准放开第 4 阶段边界先由 Antigravity 在独立分支逐批执行）+ `card#769`（暂不提前发版 1.0.9.49，继续推进 4B 前端 4 分包 → 4C 后端 12 合 1 核心热单体与消副本）：将小程序由单包拆分为「1 主包 + 3 分包」（`pkg-manage` / `pkg-affairs` / `pkg-tools`），把主包未压缩源码体积压至 `≤ 1,460 KB`（较整包降幅 `≥ 33%`），配置静默预加载，全仓 0 死链、0 跨分包非法引用、全量门禁保护不缩水、后端零改动。

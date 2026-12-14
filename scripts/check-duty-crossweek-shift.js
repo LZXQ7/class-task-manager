@@ -115,9 +115,9 @@ check(wired.gen, 'schedule.generate（一键生成）调用 incomdingDutyPlan'.r
 check(wired.ai, 'schedule.buildAiContext（AI 生成）调用 incomingDutyPlan');
 check(wired.cron, 'cron-weekly（每周自动生成）调用 incomingDutyPlan');
 const copies = fs.readdirSync(path.join(ROOT, 'cloudfunctions'))
-  .filter(d => fs.existsSync(path.join(ROOT, 'cloudfunctions', d, 'common', 'schedule-core.js')));
-const drift = copies.filter(d => read(path.join(ROOT, 'cloudfunctions', d, 'common', 'schedule-core.js')).indexOf('incomingDutyPlan') < 0);
-check(drift.length === 0, copies.length + ' 份 common 副本全部含 incomingDutyPlan（无漂移）' + (drift.length ? '：缺 ' + drift.join(',') : ''));
+  .filter(d => d !== 'common' && fs.existsSync(path.join(ROOT, 'cloudfunctions', d, 'common', 'schedule-core.js')));
+const coreHasIncoming = read(CORE).indexOf('incomingDutyPlan') >= 0;
+check(copies.length === 0 && coreHasIncoming, 'schedule-core 唯一真源含 incomingDutyPlan 且源码树 0 副本滞留（现 ' + copies.length + ' 份）');
 
 /* ============ ③ 变异自证 ============ */
 console.log('── ③ 变异自证');

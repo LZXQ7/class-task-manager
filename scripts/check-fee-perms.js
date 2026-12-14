@@ -176,10 +176,11 @@ console.log('=== check-fee-perms：真实源码审计 ===');
 const problems = audit(S);
 ok(problems.length === 0, '真实源码 0 问题', problems.join(', '));
 
-console.log('=== 关键副本与真源逐字一致 ===');
+console.log('=== 唯一真源与零副本滞留校验（Stage 4C） ===');
 for (const fn of ['fee', 'auth', 'admin-web']) {
-  const copy = read('cloudfunctions/' + fn + '/common/fee-perms.js');
-  ok(copy === S.perms, fn + '/common/fee-perms.js 与真源一致');
+  const copyPath = path.join(ROOT, 'cloudfunctions', fn, 'common', 'fee-perms.js');
+  ok(!fs.existsSync(copyPath) && /_lzxqCommonHooked/.test(read('cloudfunctions/' + fn + '/index.js')),
+    fn + ' 无滞留 common 副本且具备本地回退直达唯一真源');
 }
 
 console.log('=== 变异自证（内存，不落盘） ===');

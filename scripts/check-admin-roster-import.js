@@ -25,7 +25,7 @@ const MINI = path.join(ROOT, 'cloudfunctions/member');
 const read = (p) => fs.readFileSync(path.join(DIR, p), 'utf8');
 const readMini = (p) => fs.readFileSync(path.join(MINI, p), 'utf8');
 
-const R = require(path.join(DIR, 'common/roster-parse.js'));
+const R = require(path.join(DIR, 'lib/roster-parse.js'));
 
 let pass = 0, fail = 0;
 function check(ok, msg) {
@@ -34,7 +34,7 @@ function check(ok, msg) {
 }
 function section(t) { console.log('\n── ' + t); }
 
-const PARSER = read('common/roster-parse.js');
+const PARSER = read('lib/roster-parse.js');
 const ROSTER = read('lib/mod-roster.js');
 const IDX = read('index.js');
 
@@ -110,8 +110,8 @@ check(/不支持旧版 \.xls/.test(ROSTER), '明确拒绝 .xls 并提示另存�
 
 /* xlsx 解析器是副本：两边代码必须一致（只允许注释不同 —— 后台副本多一段「为什么复制」的说明） */
 const norm = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').trim();
-check(norm(read('common/xlsx-lite.js')) === norm(readMini('xlsx-lite.js')),
-  'common/xlsx-lite.js 与小程序 member/xlsx-lite.js 代码一致（副本未漂移）');
+check(norm(read('lib/xlsx-lite.js')) === norm(readMini('xlsx-lite.js')),
+  'lib/xlsx-lite.js 与小程序 member/xlsx-lite.js 代码一致（副本未漂移）');
 
 /* 路由权限 */
 check(/app\.post\('\/api\/classes\/:id\/roster', requirePerm\('members\.import'\)/.test(IDX),

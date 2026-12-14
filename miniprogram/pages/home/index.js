@@ -1312,7 +1312,26 @@ Page({
     if (!hasContent) this.setData({ loading: true, failed: false });
     // 🔴 选修课（personal_course）与 dutyToday 是两条独立链路，并行拉以免拖慢首屏；
     //    任一失败都不阻断另一条（catch 内已兜成空数组）。
-    const pToday = api.dutyToday({ classId: this.viewClassId() }, { toast: false, retry: 2 });
+    // Stage 4C：当核心热单体灰度开关开启时优先走 core.bootstrap 单鉴权首屏聚合，失败无感回退 dutyToday。
+    const cid = this.viewClassId();
+    const fetchToday = () => {
+      const pToday = api.dutyToday({ classId: cid }, { toast: false, retry: 2 });
+      return pToday;
+    };
+    const pToday = (request && typeof request.isCoreRouteEnabled === 'function'
+      && request.isCoreRouteEnabled() && typeof api.bootstrap === 'function')
+      ? api.bootstrap({ classId: cid }, { toast: false, retry: 1 })
+        .then((boot) => {
+          if (boot && boot.dutyToday) {
+            if (boot.msgBadge && typeof boot.msgBadge.unreadCount === 'number') {
+              this.setData({ noticeUnacked: boot.msgBadge.unreadCount });
+            }
+            return boot.dutyToday;
+          }
+          return fetchToday();
+        })
+        .catch(() => fetchToday())
+      : fetchToday();
     const pPersonal = this._loadPersonalCourses();
     return Promise.all([pToday, pPersonal])
       .then(([r]) => {

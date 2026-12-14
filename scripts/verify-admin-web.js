@@ -68,7 +68,7 @@ const PERIOD_TIME_6 = JSON.stringify([
 const authModPath = path.join(ADMIN, 'lib', 'auth.js');
 // ⚠️ 用 resolve 会真的加载一次 db.js（连带 mysql2），桩就白打了。
 //    直接用绝对路径当 cache key，不触发任何加载。
-const dbPath = path.join(ADMIN, 'common', 'db.js');
+const dbPath = path.join(__dirname, '..', 'cloudfunctions', 'common', 'db.js');
 
 /**
  * 夹具用的口令哈希：**独立实现** scrypt 格式（与 lib/auth.js 同格式）。
@@ -977,7 +977,7 @@ function ok(name, cond, extra) {
         ptArr.length > 0,
         '实际 ' + JSON.stringify(ptVal).slice(0, 80));
       // 直接问后端那个函数算出的节次数（同一个 require 实例，不经过 HTTP）
-      const calc = require(path.join(ADMIN, 'common', 'week.js')).periodCount({ periodTime: ptVal });
+      const calc = require(path.join(__dirname, '..', 'cloudfunctions', 'common', 'week.js')).periodCount({ periodTime: ptVal });
       ok('periodCount 对 示例班级A 的配置算出 ≥6 节（生产口径）', calc >= 6,
         '算出 ' + calc + ' 节（period_time 有 ' + ptArr.length + ' 项）');
       if (calc < 6) {

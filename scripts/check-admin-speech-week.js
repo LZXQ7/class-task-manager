@@ -39,7 +39,7 @@ function listSpeechSource(src) {
 function runList(src, q) {
   // 用真实 week 模块替掉 stub：这样 getConfig 的驼峰字段 vs currentWeek 的下划线字段
   // 契约错配会被真跑抓出（传错 → term_start=undefined → NaN 周次 → 判据翻红）。
-  const realWeek = require(path.join(ROOT, 'cloudfunctions/admin-web/common/week.js'));
+  const realWeek = require(path.join(ROOT, 'cloudfunctions/common/week.js'));
   // DB 里 class 表是下划线列；getConfig 会转成驼峰 termStart/totalWeeks 返回。
   const dbRow = { term_start: '2026-09-14', total_weeks: 16, name: '测试班' };
   const weekStub = {

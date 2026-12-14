@@ -89,15 +89,13 @@ function audit(s) {
   const problems = audit(SRC);
   ok('全链路静态接线', problems.length === 0, problems.join('；'));
 
-  // 17 份 common 副本漂移检查
+  // Stage 4C：源码树 0 份 common 副本滞留，真源单一可信
   const copies = fs.readdirSync(path.join(ROOT, 'cloudfunctions'))
+    .filter(d => d !== 'common')
     .map(d => path.join(ROOT, 'cloudfunctions', d, 'common', 'guard.js'))
     .filter(f => fs.existsSync(f));
-  const drifted = copies.filter(f => {
-    const t = fs.readFileSync(f, 'utf8');
-    return !has(t, 'hasApprovePerm') || !has(t, 'isViceMonitor(member) || hasApprovePerm(member)');
-  }).map(f => f.replace(path.join(ROOT) + path.sep, ''));
-  ok('common/guard.js 副本无漂移（' + copies.length + ' 份）', drifted.length === 0, drifted.join(','));
+  const srcHas = has(SRC.guard, 'hasApprovePerm') && has(SRC.guard, 'isViceMonitor(member) || hasApprovePerm(member)');
+  ok('common/guard.js 唯一真源有效且源码树 0 副本滞留（' + copies.length + ' 份）', copies.length === 0 && srcHas, copies.join(','));
 
   // 行为层：真跑 isLeaveApprover
   const bh = extractFn(SRC.guard, 'hasApprovePerm');

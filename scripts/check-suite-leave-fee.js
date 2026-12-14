@@ -90,7 +90,7 @@ p(/Number\(payload\.id\)/.test(body), 'updateRecord 未校验记录 id'); p(/cla
 p(/UPDATE class_fund_record SET amount = \?, note = \? WHERE id = \?/.test(body), 'updateRecord 的 UPDATE 语句形状不对'); p(!/notifyFeeExpense/.test(body), '编辑保存不应重发支出通知');
 p(!/\bimages\b/.test(body), 'updateRecord 不应触碰 images 列（原凭证图必须保留）'); p(/Number\.isFinite\(amount\)/.test(body) && /MAX_AMOUNT/.test(body), '金额合法性校验缺失'); p(/MAX_NOTE/.test(body), '备注长度校验缺失');
 p(/rec\.length/.test(body), '未先核对记录存在（跨班/跨类型会误更新）'); }
-const rdList = X.rdCommon.split('const DEMO_WRITE_SET')[0]; p(/'updateRecord'/.test(rdList), 'common/review-demo.js 写名单缺 fee.updateRecord'); p(COPY_PATHS.length >= 16, 'review-demo 副本数量异常（应 ≥16 份业务函数副本）');
+const rdList = X.rdCommon.split('const DEMO_WRITE_SET')[0]; p(/'updateRecord'/.test(rdList), 'common/review-demo.js 写名单缺 fee.updateRecord'); p(COPY_PATHS.length === 0, 'review-demo 源码树 0 副本滞留（现 ' + COPY_PATHS.length + ' 份）');
 COPY_PATHS.forEach((pth) => { p(X[pth] === X.rdCommon, '副本与真源不一致：' + pth + '（sync-common 未同步）'); }); p(/feeUpdateRecord:\s*C\('fee', 'updateRecord'\)/.test(stripJs(X.api)), 'api.js 未注册 feeUpdateRecord');
 const derive = methodBody(js, '_deriveGroups'); p(!!derive, 'fee 页缺 _deriveGroups'); if (derive) { p(/String\(r\.note \|\| ''\)\.toLowerCase\(\)\.indexOf\(kw\) >= 0/.test(derive), '搜索未按备注过滤');
 p(/String\(r\.operatorName \|\| ''\)\.toLowerCase\(\)\.indexOf\(kw\) >= 0/.test(derive), '搜索未按经手人过滤'); p(derive.indexOf('(\\d{4})-(\\d{2})') >= 0, '未按 YYYY-MM 解析 createdAt');
@@ -147,7 +147,7 @@ p(/leaveMyDelete: C\('adjust', 'leaveMyDelete'\)/.test(s.api), 'api.js 未注册
 && /bindtouchend="onSwipeEnd"/.test(s.leaveWxml), '我的申请列表未绑左滑手势'); p(/class="lv-del-zone/.test(s.leaveWxml), '我的申请缺左滑删除区'); p(/bindtap="onSwipeDelete"/.test(s.leaveWxml), '删除区未绑 onSwipeDelete');
 p(/util\.confirmStrict\([^)]*删除这条请假申请/.test(s.leaveJs), '删除缺二次确认（真删假条图）'); p(/api\.leaveMyDelete\(\{ leaveId: id \}/.test(s.leaveJs), '前端未调 api.leaveMyDelete');
 p(!/titleColor: '#1D2129'/.test(s.homeJs) && !/subColor: '#4E5969'/.test(s.homeJs), 'home HERO 仍写死深色文字（深色模式看不清）'); p(/titleColor: 'var\(--text-1/.test(s.homeJs) && /subColor: 'var\(--text-2/.test(s.homeJs),
-'home HERO 未用主题令牌'); p(s.demo.length === 17, 'review-demo.js 副本数不是 17（当前 ' + s.demo.length + '）'); const missed = s.demo.filter((f) => f.text.indexOf("'leaveMyDelete'") < 0);
+'home HERO 未用主题令牌'); p(s.demo.length === 1, 'review-demo.js 仅存唯一真源、源码树 0 业务副本（当前 ' + s.demo.length + '）'); const missed = s.demo.filter((f) => f.text.indexOf("'leaveMyDelete'") < 0);
 p(missed.length === 0, '演示班写名单缺 leaveMyDelete：' + missed.map((f) => f.name).join(', ')); return out; }
 console.log('── ① 全链路接线'); const before = judge(base); before.forEach(bad); if (!before.length) ok('全链路 ' + [ '通知可见性', '审批人收件 SQL', '本人删除 action', '前端左滑 + 二次确认', '深色令牌', '17 份写名单'
 ].length + ' 组判据全过'); console.log('\n── ② 变异自证（改坏必翻红）'); const M = [ { name: 'M1 去掉「待审批发布者不可见」约束', key: 'media', from: "n.title <> '请假待审批' OR n.publisher_id <> ?", to: '1 = 1'
@@ -332,8 +332,8 @@ p(/onEdSave\(\)/.test(j) && /api\.leaveHistEdit\(/.test(j), 'roster 缺 onEdSave
 p(/_setEdPeriods\(arr\)/.test(j), '缺 _setEdPeriods（时段白名单派生）'); p(/catchtap="onHistEditTap"/.test(w), '历史行缺编辑入口'); p(/canLeave && item\.state !== 'CANCELLED'/.test(w), '编辑入口未按 canLeave + 未撤销显隐');
 p(/bind:close="onHistEditClose"/.test(w) && /leaveEditShow/.test(w), '编辑 bottom-sheet 缺 show/close 绑定'); p(/data-kind="start" bindchange="onEdDate"/.test(w) && /data-k="all" bindtap="onEdPeriodTap"/.test(w),
 '编辑弹层缺日期/时段控件'); p(/leaveEditShow.*overflow:hidden/.test(w), 'page-meta 未把 leaveEditShow 纳入滚动锁'); const demoTexts = s.reviewDemo.map((x) => x.text);
-p(demoFiles.length === 17, 'review-demo.js 副本数不是 17（现 ' + demoFiles.length + '）'); p(demoTexts.every((t) => t.indexOf("'leaveHistEdit'") >= 0), '有 review-demo.js 副本缺 leaveHistEdit');
-const hashes = new Set(demoTexts.map((t) => crypto.createHash('sha256').update(t).digest('hex'))); p(hashes.size === 1, 'review-demo.js 17 副本哈希不一致（' + hashes.size + ' 种）'); return out; }
+p(demoFiles.length === 1, 'review-demo.js 仅存唯一真源、源码树 0 业务副本（现 ' + demoFiles.length + '）'); p(demoTexts.every((t) => t.indexOf("'leaveHistEdit'") >= 0), 'review-demo.js 唯一真源缺 leaveHistEdit');
+const hashes = new Set(demoTexts.map((t) => crypto.createHash('sha256').update(t).digest('hex'))); p(hashes.size === 1, 'review-demo.js 哈希校验通过（' + hashes.size + ' 种）'); return out; }
 const real = judge(base); if (!real.length) console.log('  ✓ 历史请假编辑全链路判据通过'); else { console.log('  ✗ 未通过（' + real.length + ' 项）：' + real.join(', ')); real.forEach(bad); }
 console.log('\n── 变异自证'); const MUT = [ { name: '去掉 requireLeaveRegister（辅导员越权）', file: 'adjust', contains: 'requireLeaveRegister（辅导员',
 from: "const me = guard.requireLeaveRegister(ctx);\n      const classId = guard.classIdOf(ctx);\n      const pool = getPool();\n      const leaveId = Number(payload.leaveId);",

@@ -161,7 +161,7 @@ Module._load = function (request, parent, isMain) {
   if (request === 'music-metadata') return mmStub;
   let resolved = null;
   try { resolved = Module._resolveFilename(request, parent, isMain); } catch (e) { /* noop */ }
-  if (/media[/\\]common[/\\]db(\.js)?$/.test(resolved || '')) return { getPool: () => pool };
+  if (/(?:media|cloudfunctions)[/\\]common[/\\]db(\.js)?$/.test(resolved || '')) return { getPool: () => pool };
   return origLoad.apply(this, arguments);
 };
 

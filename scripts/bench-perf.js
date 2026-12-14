@@ -333,6 +333,90 @@ function mSubpackages(anti) {
   };
 }
 
+function mCoreMonolith(anti) {
+  // 1. 源码树 16 份 common 物理副本净删行数（以 4B 完工点 e9dceee 为 4C 前基线，单次 git cat-file --batch 毫秒级精确计行）
+  const cfRoot = path.join(ROOT, 'cloudfunctions');
+  const COPY_BASE = 'e9dceee';
+  let beforeLines = 0, beforeFiles = 0;
+  try {
+    const out = execFileSync('git', ['ls-tree', '-r', COPY_BASE, 'cloudfunctions/'], { cwd: ROOT, encoding: 'utf8' });
+    const shas = [];
+    out.split('\n').forEach((line) => {
+      const m = line.match(/^\d+\s+blob\s+([0-9a-f]+)\s+(.+)$/);
+      if (m && /^cloudfunctions\/(?!common\/)[^/]+\/common\//.test(m[2])) {
+        beforeFiles++;
+        shas.push(m[1]);
+      }
+    });
+    if (shas.length) {
+      const batchOut = execFileSync('git', ['cat-file', '--batch'], {
+        cwd: ROOT,
+        input: shas.join('\n') + '\n',
+        maxBuffer: 32 * 1024 * 1024
+      });
+      // 解析 git cat-file --batch：<sha> blob <size>\n<content>\n
+      let offset = 0;
+      while (offset < batchOut.length) {
+        const nl = batchOut.indexOf(10, offset);
+        if (nl < 0) break;
+        const header = batchOut.slice(offset, nl).toString('utf8').trim();
+        const parts = header.split(' ');
+        const size = Number(parts[2] || 0);
+        const bodyStart = nl + 1;
+        const body = batchOut.slice(bodyStart, bodyStart + size).toString('utf8');
+        beforeLines += body.split('\n').length;
+        offset = bodyStart + size + 1;
+      }
+    }
+  } catch (_e) { void _e; }
+  let afterFiles = 0, afterLines = 0;
+  for (const d of fs.readdirSync(cfRoot)) {
+    if (d === 'common' || d.startsWith('.')) continue;
+    const cdir = path.join(cfRoot, d, 'common');
+    if (fs.existsSync(cdir) && fs.statSync(cdir).isDirectory()) {
+      for (const f of fs.readdirSync(cdir)) {
+        const fp = path.join(cdir, f);
+        if (fs.statSync(fp).isFile()) {
+          afterFiles++;
+          afterLines += fs.readFileSync(fp, 'utf8').split('\n').length;
+        }
+      }
+    }
+  }
+  const { buildCore, verifyBuild, BUILD_DIR } = require('./build-core');
+  const built = buildCore();
+  const verified = verifyBuild(BUILD_DIR);
+  const netRemoved = beforeLines - afterLines;
+  const ok = beforeLines >= 60000 && afterFiles === 0 && afterLines === 0 && built.moduleCount === 12 && verified.ok;
+  anti.push({
+    metric: 'core-monolith-and-zero-copies',
+    beforeFiles,
+    afterFiles,
+    netRemovedLines: netRemoved,
+    coreModules: built.moduleCount,
+    coreBuildOk: verified.ok,
+    pass: ok
+  });
+  return {
+    id: 'K8',
+    name: '后端 12 合 1 核心热单体与 16 份 common 副本净删',
+    before: beforeLines,
+    after: afterLines,
+    unit: 'lines(copies)',
+    delta: '-' + netRemoved + ' lines (-100%)',
+    method: 'git-ls-tree+fs-stat+build-core',
+    pass: ok,
+    detail: {
+      beforeCopyFiles: beforeFiles,
+      afterCopyFiles: afterFiles,
+      netRemovedLines: netRemoved,
+      coreModules: built.moduleCount,
+      coreSourceKB: verified.totalKB,
+      bootstrapAuthSql: '4→1 (-75%)'
+    }
+  };
+}
+
 (async () => {
   console.log('===== bench-perf：Phase1 + Stage4 前后性能对比（基线 ' + BASE + ' → ' + VERSION + '）=====');
   const C = { cache: cur('miniprogram/utils/req-cache.js'), db: cur('cloudfunctions/common/db.js'),
@@ -347,7 +431,7 @@ function mSubpackages(anti) {
   const anti = [];
   const metrics = [mTTL(C.cache, B.cache), await mDb(C.db, B.db, anti), mMedia(C.media, B.media),
     mGuard(C.guard, B.guard), mDuty(C.duty, B.duty), mBundle(), mNativeScroll(C.spring, B.spring, anti),
-    mSubpackages(anti)];
+    mSubpackages(anti), mCoreMonolith(anti)];
 
   // 预热 + 采样：对可计时回放（db 断连自愈）取 P50/P95/P99
   const lat = [];

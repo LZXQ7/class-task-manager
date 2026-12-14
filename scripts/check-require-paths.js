@@ -60,6 +60,21 @@ function resolveLocal(fromFile, spec) {
   for (const c of cands) {
     try { if (fs.statSync(c).isFile()) return c; } catch (e) { /* 不存在 */ }
   }
+  /* Stage 4C：源码树不存 16 份 common 副本；仅当解析结果恰好指向 cloudfunctions/<fn>/common/<subpath>
+   * （注意：lib/ 下误写 ./common/x 会解析为 <fn>/lib/common/x，绝不命中此分支，2026-10-18 防护零缩水！）
+   * 才回退校验唯一真源 cloudfunctions/common/<subpath>。 */
+  const norm = base.replace(/\\/g, '/');
+  const rootNorm = ROOT.replace(/\\/g, '/');
+  if (norm.startsWith(rootNorm + '/')) {
+    const rel = norm.slice(rootNorm.length + 1);
+    const m = /^[^/]+\/common\/(.+)$/.exec(rel);
+    if (m) {
+      const srcBase = path.join(ROOT, 'common', m[1]);
+      for (const c of [srcBase, srcBase + '.js', srcBase + '.json', path.join(srcBase, 'index.js')]) {
+        try { if (fs.statSync(c).isFile()) return c; } catch (e) { /* 不存在 */ }
+      }
+    }
+  }
   return null;
 }
 

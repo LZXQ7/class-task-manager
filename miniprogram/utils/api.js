@@ -306,5 +306,8 @@ module.exports = {
   feeAppendImages: C('fee', 'feeAppendImages'),
 
   /** 前端远程配置下发（2026-10-26）：公开读 app_config 全表 → {k:v}，超管改库即生效、免审 */
-  configGet: C('config', 'get')
+  configGet: C('config', 'get'),
+
+  /** Stage 4C：12 合 1 核心热单体首屏聚合（单鉴权并发返回 login/dutyToday/msgBadge/remoteConfig/appNotice） */
+  bootstrap: C('core', 'bootstrap')
 };

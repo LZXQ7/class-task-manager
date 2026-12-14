@@ -135,6 +135,7 @@ function loadSchedule(src, log, opts) {
     if (p === 'wx-server-sdk') return stubSdk;
     if (p === './common/db') return stubDb;
     if (p === './common/guard') return STUB_GUARD;
+    if (p.indexOf('./common/') === 0) return require(path.join(R, 'cloudfunctions', 'common', p.slice('./common/'.length)));
     return require(path.join(FN, p)); // week / resp / schedule-core：无外部依赖，真加载
   }, module_, module_.exports);
   return module_.exports;

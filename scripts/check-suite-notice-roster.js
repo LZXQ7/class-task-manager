@@ -342,8 +342,8 @@ has(GUARD, /const POSITION_DUTY_ADMIN = '生活委员';/, 'POSITION_DUTY_ADMIN �
 const copies = fs.readdirSync(path.join(ROOT, 'cloudfunctions'), { withFileTypes: true })
 .filter(d => d.isDirectory() && d.name !== 'common')
 .map(d => 'cloudfunctions/' + d.name + '/common/guard.js')
-.filter(p => fs.existsSync(path.join(ROOT, p))); const drift = copies.filter(p => md5(p) !== src5); if (!drift.length) ok('common/guard.js 的 ' + copies.length + ' 份函数副本与源逐字一致');
-else bad('common/guard.js 副本漂移：' + drift.join(', ')); console.log('\n── ③ 名册录入域（增改不含删 + 只能动本班）'); has(MEM, /function requireRosterEditCheck\(ctx\)\s*\{/, 'member 有 requireRosterEditCheck 薄封装');
+.filter(p => fs.existsSync(path.join(ROOT, p))); if (!copies.length && !!src5) ok('common/guard.js 唯一真源就位且源码树 0 副本滞留');
+else bad('common/guard.js 源码树残留副本：' + copies.join(', ')); console.log('\n── ③ 名册录入域（增改不含删 + 只能动本班）'); has(MEM, /function requireRosterEditCheck\(ctx\)\s*\{/, 'member 有 requireRosterEditCheck 薄封装');
 has(MEM, /return guard\.requireRosterEdit\(ctx\);/, '薄封装转调 guard.requireRosterEdit'); eq(count(MEM, /requireRosterEditCheck\(ctx\);/g), 4, '名册写入分支的守卫调用点');
 function judgeScope(src) { const out = []; if (!/if \(!\(guard\.isSuper\(meScope\) \|\| guard\.isCounselor\(meScope\)\)\)/.test(src)) out.push('scope-guard');
 if (!/noNoRows\.concat\(scopeSkipped\)/.test(src)) out.push('scope-report'); return out; }

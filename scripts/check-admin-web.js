@@ -20,7 +20,7 @@ const fs = require('fs');
 
 const ROOT = path.join(__dirname, '..', 'cloudfunctions', 'admin-web');
 const auth = require(path.join(ROOT, 'lib', 'auth.js'));
-const { NOT_TEST, isTestNo } = require(path.join(ROOT, 'common', 'test-account.js'));
+const { NOT_TEST, isTestNo } = require(path.join(__dirname, '..', 'cloudfunctions', 'common', 'test-account.js'));
 
 let pass = 0;
 const fails = [];
@@ -277,15 +277,15 @@ t('course 云函数与 admin-web 共用 common/timetable-import.js', () => {
   const admin = fs.readFileSync(path.join(ROOT, 'lib', 'mod-course.js'), 'utf8');
   assert.ok(/timetableImport\.writeTimetable/.test(admin),
     'admin-web 未走共用写入');
-  // 两份副本内容必须一致（否则 admin-web 副本会漂移）
+  // Stage 4C：源码树 0 副本滞留，course 与 admin-web 均统一走唯一真源 cloudfunctions/common/timetable-import.js
   const a = fs.readFileSync(path.join(ROOT, '..', 'common', 'timetable-import.js'), 'utf8');
-  const b = fs.readFileSync(path.join(ROOT, 'common', 'timetable-import.js'), 'utf8');
-  assert.strictEqual(a, b, 'admin-web 里的 timetable-import.js 与 common 真源不一致');
+  assert.ok(a.length > 0 && !fs.existsSync(path.join(ROOT, 'common', 'timetable-import.js')),
+    'admin-web 不得滞留 common/timetable-import.js 副本，须统一走真源');
 });
 
 /* ---------------- 共用模块：删除课次必须回滚 duty_count ---------------- */
 t('writeTimetable 删课次前调用 rollbackDutyMarkers（游标不漂移）', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'common', 'timetable-import.js'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, '..', 'common', 'timetable-import.js'), 'utf8');
   const fnAt = src.indexOf('async function writeTimetable');
   const body = src.slice(fnAt, src.indexOf('async function toDraftWeeks'));
   const rollbackAt = body.indexOf('rollbackDutyMarkers');
@@ -295,7 +295,7 @@ t('writeTimetable 删课次前调用 rollbackDutyMarkers（游标不漂移）', 
 });
 
 t('writeTimetable 只覆盖同组、绝不碰 CLEAN', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'common', 'timetable-import.js'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, '..', 'common', 'timetable-import.js'), 'utf8');
   const fnAt = src.indexOf('async function writeTimetable');
   const body = src.slice(fnAt, src.indexOf('async function toDraftWeeks'));
   assert.ok(/kind = 'COURSE' AND group_scope = \?/.test(body), '删除条件必须限定 COURSE + 本组');
@@ -405,7 +405,7 @@ function stillPasses(file, tmpPath) {
     const cnt = src.split(need).length - 1;
     return cnt >= 2;
   }
-  if (file === 'common/timetable-import.js') {
+  if (file === '../common/timetable-import.js') {
     const src = fs.readFileSync(tmpPath, 'utf8');
     const fnAt = src.indexOf('async function writeTimetable');
     const body = src.slice(fnAt, src.indexOf('async function toDraftWeeks'));
@@ -523,7 +523,7 @@ function stillPasses(file, tmpPath) {
 
 mutateAndExpectFail(
   '删课次前不回滚 duty_count',
-  'common/timetable-import.js',
+  '../common/timetable-import.js',
   'if (duties.length) await rollbackDutyMarkers(conn, duties.map((r) => Number(r.id)));',
   'if (duties.length) { /* 变异：漏掉回滚 */ }'
 );

@@ -18,6 +18,20 @@ const cache = (typeof require === 'function') ? require('./req-cache') : null;
  * 一起超时 → 各自 retry → 雪崩。这里对**读请求**按 name+action+payload 建索引：
  * 同一把钥匙在飞时共享同一个 Promise，只真正发一次；写请求绝不合并（有副作用）。
  * key 用稳定序列化（对象键排序），保证 {a:1,b:2} 与 {b:2,a:1} 视为同一请求。 */
+/* Stage 4C：12 合 1 核心热单体双轨灰度开关（默认关闭；部署 core 后开启，遇 41001/-504002 无感回退旧函数）。 */
+const CORE_MODULES = [
+  'auth', 'member', 'duty', 'schedule', 'adjust', 'class',
+  'fee', 'config', 'stat', 'export', 'poster', 'media'
+];
+let CORE_ROUTE_ENABLED = false;
+function isCoreRouteEnabled() { return !!CORE_ROUTE_ENABLED; }
+function setCoreRouteEnabled(v) { CORE_ROUTE_ENABLED = !!v; }
+function isCoreFallbackErr(code, msg) {
+  if (code === 41001 || code === -504002) return true;
+  const s = String(msg || '');
+  return /-504002|41001|FunctionName parameter could not be found|function not found/i.test(s);
+}
+
 const inflight = new Map();
 function stableKey(v) {
   if (v === null || typeof v !== 'object') return JSON.stringify(v);
@@ -126,15 +140,24 @@ function call(name, action, payload, opt) {
     if (pending) return pending;
   }
 
-  function invoke() {
+  function invoke(forceLegacy) {
+    const useCore = !forceLegacy && CORE_ROUTE_ENABLED && CORE_MODULES.indexOf(name) >= 0;
+    const targetName = useCore ? 'core' : name;
+    const targetData = useCore
+      ? { module: name, action, payload }
+      : (name === 'core' ? { module: 'core', action, payload } : { action, payload });
     return new Promise((resolve, reject) => {
       if (loadingText) wx.showLoading({ title: loadingText, mask: true });
       wx.cloud.callFunction({
-        name,
-        data: { action, payload },
+        name: targetName,
+        data: targetData,
         success(res) {
           if (loadingText) wx.hideLoading();
           const r = (res && res.result) || {};
+          if (useCore && isCoreFallbackErr(r.errCode, r.errMsg)) {
+            invoke(true).then(resolve, reject);
+            return;
+          }
           if (r.errCode === 0) {
             const data = r.data === undefined ? null : r.data;
             /* 写操作成功 ⇒ 清全部缓存；读操作命中缓存标记 ⇒ 写回（内存 + Storage）。
@@ -162,6 +185,10 @@ function call(name, action, payload, opt) {
         fail(e) {
           if (loadingText) wx.hideLoading();
           const raw = (e && e.errMsg) || '';
+          if (useCore && isCoreFallbackErr(e && e.errCode, raw)) {
+            invoke(true).then(resolve, reject);
+            return;
+          }
           // ⚠️ 2026-10-05：原先这里是
           //   `/cloud|network|fail/i.test(msg) ? '网络异常，请稍后重试' : msg`
           // 而 wx.cloud.callFunction 的 errMsg **几乎总含 'fail'**（request:fail timeout 等）
@@ -242,4 +269,8 @@ function getTempFileURL(fileList) {
   });
 }
 
-module.exports = { ENV_ID, cloudInit, call, on, emit, uploadFile, getTempFileURL };
+module.exports = {
+  ENV_ID, cloudInit, call, on, emit, uploadFile, getTempFileURL,
+  CORE_MODULES, isCoreRouteEnabled, setCoreRouteEnabled,
+  get CORE_ROUTE_ENABLED() { return CORE_ROUTE_ENABLED; }
+};

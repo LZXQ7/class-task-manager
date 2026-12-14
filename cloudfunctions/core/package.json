@@ -1,0 +1,11 @@
+{
+  "name": "core",
+  "version": "1.0.0",
+  "description": "班级任务管理小程序 12 合 1 核心热单体云函数（零 xlsx / 零 express）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3",
+    "mysql2": "^3.11.0",
+    "music-metadata": "^7.14.0"
+  }
+}

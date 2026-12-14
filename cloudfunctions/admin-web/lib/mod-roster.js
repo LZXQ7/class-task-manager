@@ -22,8 +22,8 @@ const { getPool } = require('../common/db');
 const { BizError } = require('../common/resp');
 const { NOT_TEST } = require('../common/test-account');
 const { logAction } = require('./audit');
-const R = require('../common/roster-parse');
-const { parseXlsx, sheetToText } = require('../common/xlsx-lite');
+const R = require('./roster-parse');
+const { parseXlsx, sheetToText } = require('./xlsx-lite');
 
 /** 原始文件上限：4MB（base64 后约 5.4MB，仍低于 express.json 的 4mb 之外的网关限制） */
 const MAX_FILE = 4 * 1024 * 1024;

@@ -213,7 +213,7 @@ async function probeP1_3(src) {
     if (request === 'wx-server-sdk') return cloudStub;
     let resolved = null;
     try { resolved = Module._resolveFilename(request, parent, isMain); } catch (e) { /* noop */ }
-    if (/media[/\\]common[/\\]db(\.js)?$/.test(resolved || '')) return { getPool: () => fakePool };
+    if (/(?:media|cloudfunctions)[/\\]common[/\\]db(\.js)?$/.test(resolved || '')) return { getPool: () => fakePool };
     return origLoad.apply(this, arguments);
   };
   let main = null;

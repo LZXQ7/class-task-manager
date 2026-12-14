@@ -170,16 +170,15 @@ ok(fallback.length === live.length && live.every((c, i) => {
 }), '前端兜底清单与真源逐项一致（异常降级不漂移）');
 ok(REG.pendingGrants().some((p) => p.key === 'duty.schedule'), '值日排班单授标记为未启用（需先加列并拍板）');
 
-/* ---------- ⑤ common 副本一致性 ---------- */
-section('⑤ common 副本一致性');
+/* ---------- ⑤ Stage 4C：唯一真源与零副本滞留 ---------- */
+section('⑤ common 唯一真源与零副本滞留');
 const srcMd5 = md5(REG_PATH);
 const copies = fs.readdirSync(path.join(ROOT, 'cloudfunctions'), { withFileTypes: true })
   .filter((d) => d.isDirectory() && d.name !== 'common' && !d.name.startsWith('.'))
   .map((d) => 'cloudfunctions/' + d.name + '/common/perms-registry.js')
   .filter((p) => fs.existsSync(path.join(ROOT, p)));
-const drift = copies.filter((p) => md5(p) !== srcMd5);
-ok(drift.length === 0, 'perms-registry.js 的 ' + copies.length + ' 份函数副本与源逐字一致'
-  + (drift.length ? '（漂移：' + drift.join(', ') + '）' : ''));
+ok(copies.length === 0 && !!srcMd5, 'perms-registry.js 仅存唯一真源、源码树 0 副本滞留（现 ' + copies.length + ' 份）'
+  + (copies.length ? '（残留：' + copies.join(', ') + '）' : ''));
 
 /* ---------- ⑥ 变异自证 ---------- */
 section('⑥ 变异自证：改坏一处必须翻红');

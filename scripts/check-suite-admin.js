@@ -96,8 +96,8 @@ m = await bridgeMod.verifyTicket(Object.assign({}, good, { v: 99 }), fakePool(me
 t('成员停用票据被拒', m === null); const realErr = console.error; console.error = function () {}; m = await bridgeMod.verifyTicket(good, null); console.error = realErr; t('无会话返回空', m === null);
 t('guard 接受 event 参数', /async function getContext\(event\)/.test(guardSrc)); t('guard 识别票据保留字段', guardSrc.indexOf('__wbAdminBridge') >= 0); t('guard 验票失败抛 40001', /后台票据无效或已过期/.test(guardSrc));
 const fns = ['adjust', 'auth', 'class', 'stat', 'course', 'member', 'poster', 'schedule', 'fee', 'export', 'media', 'duty']; fns.forEach(function (fn) { const src = read('cloudfunctions/' + fn + '/index.js');
-t(fn + ' 入口传 event 给 guard', src.indexOf('await guard.getContext(event)') >= 0); t(fn + ' common 副本无漂移', read('cloudfunctions/' + fn + '/common/admin-bridge.js') === bridgeSrc &&
-read('cloudfunctions/' + fn + '/common/guard.js') === guardSrc); }); t('admin-web 引入桥接模块', /require\('\.\/lib\/bridge'\)/.test(adminIndex)); t('SDK 惰性加载（本地无依赖也能加载 index）',
+t(fn + ' 入口传 event 给 guard', src.indexOf('await guard.getContext(event)') >= 0); t(fn + ' 源码树 0 副本滞留且真源直达', !fs.existsSync(path.join(cf, fn, 'common', 'admin-bridge.js')) &&
+!fs.existsSync(path.join(cf, fn, 'common', 'guard.js')) && /_lzxqCommonHooked/.test(src)); }); t('admin-web 引入桥接模块', /require\('\.\/lib\/bridge'\)/.test(adminIndex)); t('SDK 惰性加载（本地无依赖也能加载 index）',
 !/^const cloud = require\('wx-server-sdk'\)/m.test(adminBridgeJs) &&
 adminBridgeJs.indexOf('function cloudSdk()') >= 0); t('raw sid 不导出给浏览器', /module\.exports = \{ call \}/.test(adminBridgeJs)); t('桥接票据字段名一致', adminBridgeJs.indexOf('__wbAdminBridge: ticket') >= 0); const routes = [
 ['/api/notice', 'notice'], ['/api/notice/recycle/clear', 'notice'], ['/api/notice/:id/delete', 'notice'], ['/api/notice/:id/restore', 'notice'], ['/api/speech/generate', 'speech'], ['/api/speech/reassign', 'speech'],
@@ -170,7 +170,7 @@ check(mutBenign.bad.length === 0 && mutBenign.missing.length === 0, '改 --chart
 : '✗ 失败 ' + bad + ' 项')); process.exit(bad === 0 ? 0 : 1);
   }],
   ["check-admin-demo-meta", async (fs, path, ROOT, console, process, E) => {
-const AW = path.join(ROOT, 'cloudfunctions/admin-web'); const LIB = path.join(AW, 'lib'); const DB = path.join(AW, 'common/db'); let pass = 0; const fails = [];
+const AW = path.join(ROOT, 'cloudfunctions/admin-web'); const LIB = path.join(AW, 'lib'); const DB = path.join(ROOT, 'cloudfunctions/common/db'); let pass = 0; const fails = [];
 function check(name, cond, extra) { if (cond) { pass += 1; return; }
 fails.push(name + (extra ? ' → ' + extra : '')); }
 const CLASS_ROWS = [ { id: 1, name: '示例专业B1班', is_active: 1, is_demo: 0, total_weeks: 16, term_start: '2026-09-14', memberCnt: 57, boundCnt: 4, sessionCnt: 28, dutyCnt: 112 },

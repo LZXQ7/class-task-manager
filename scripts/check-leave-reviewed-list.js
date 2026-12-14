@@ -70,15 +70,14 @@ if (b) {
   p(/auth:\s*\{\s*needBind:\s*true\s*\}/.test(b), '① auth 声明只读 needBind');
 }
 
-/* ② 17 份 review-demo 写名单必须不含本只读 action */
-const demoFiles = ['cloudfunctions/common/review-demo.js']
-  .concat(fs.readdirSync(path.join(ROOT, 'cloudfunctions'))
-    .filter((d) => fs.existsSync(path.join(ROOT, 'cloudfunctions', d, 'common', 'review-demo.js')))
-    .map((d) => 'cloudfunctions/' + d + '/common/review-demo.js'));
-p(demoFiles.length === 17, '② 17 份 review-demo.js 副本齐全（实际 ' + demoFiles.length + '）');
-demoFiles.forEach((f) => {
-  const txt = read(f);
-  p(!/'leaveReviewedList'/.test(txt), '② ' + f + ' 未把只读 action 放进写名单');
+/* ② Stage 4C：唯一真源 review-demo 写名单不含本只读 action，且 16 个业务函数零副本滞留 */
+const fnDirs = fs.readdirSync(path.join(ROOT, 'cloudfunctions'))
+  .filter((d) => d !== 'common' && d !== 'ai-proxy' && d !== 'core' && fs.statSync(path.join(ROOT, 'cloudfunctions', d)).isDirectory())
+  .sort();
+p(!/'leaveReviewedList'/.test(read('cloudfunctions/common/review-demo.js')), '② cloudfunctions/common/review-demo.js 未把只读 action 放进写名单');
+fnDirs.forEach((d) => {
+  p(!fs.existsSync(path.join(ROOT, 'cloudfunctions', d, 'common', 'review-demo.js')),
+    '② ' + d + ' 无滞留 common/review-demo.js 副本（统一走真源）');
 });
 
 /* ③ api.js 注册 */

@@ -153,7 +153,7 @@ function loadSources() {
     appJs: read('cloudfunctions/admin-web/public/app.js'),
     sql: fs.existsSync(path.join(ROOT, 'scripts/migrate-speech-perm.sql'))
       ? read('scripts/migrate-speech-perm.sql') : '',
-    guardDrift: copies.filter((p) => md5(p) !== srcGuard)
+    guardDrift: copies // Stage 4C：源码树严禁残留任何业务函数 common/guard.js 物理副本（任何残留即视为漂移）
   };
 }
 

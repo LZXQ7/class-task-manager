@@ -25,6 +25,11 @@ outputs/admin-create-user.sql
 cloudfunctions/*/node_modules/
 .verify/
 
+# Stage 4C：云函数热单体构建产物与部署期临时物化副本（源码树只保留唯一真源 cloudfunctions/common/）
+.build/
+cloudfunctions/*/common/
+!cloudfunctions/common/
+
 # 系统垃圾
 .DS_Store
 Thumbs.db

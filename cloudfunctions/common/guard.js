@@ -15,6 +15,15 @@ const permsRegistry = require('./perms-registry');
 const { hasFeePerm } = require('./fee-perms');
 
 const ADMIN_ROLES = ['ADMIN', 'MONITOR'];
+/* Stage 4C：进程内不可序列化标记，供 core.bootstrap 单次鉴权后向子模块安全透传 ctx；
+ * 外部 JSON 请求无法携带 Symbol，杜绝伪造 _preCtx 绕过鉴权。 */
+const PRE_CTX_SYM = Symbol.for('lzxq.guard.preCtx');
+function markPreCtx(ctx) {
+  if (ctx && typeof ctx === 'object') {
+    Object.defineProperty(ctx, PRE_CTX_SYM, { value: true, enumerable: false, configurable: false });
+  }
+  return ctx;
+}
 
 /**
  * 身份上下文：
@@ -24,6 +33,9 @@ const ADMIN_ROLES = ['ADMIN', 'MONITOR'];
  * 每次多一条 impersonation 查询（该表最多几行，代价可忽略）。
  */
 async function getContext(event) {
+  if (event && event._preCtx && event._preCtx[PRE_CTX_SYM] === true) {
+    return event._preCtx;
+  }
   /* 服务端票据桥接（2026-11-28）：后台 HTTP 云函数没有微信上下文，用短时效票据
      换一份与小程序同构的 ctx，从而直接复用既有 route.handler，不再复制写库逻辑。
      ⚠️ 票据字段是保留字，只有服务端 callFunction 才会带；小程序请求即便伪造该字段，
@@ -466,4 +478,4 @@ function requirePerm(ctx, key) {
   throw new BizError(40003, '没有「' + (permsRegistry.LABELS[key] || key) + '」权限');
 }
 
-module.exports = { getContext, requireBind, requireAdmin, isAdmin, isSuper, requireSuper, classIdOf, isCounselor, staffClassIds, resolveClassId, isDemoMember, demoClassIds, ADMIN_ROLES, isDutyAdmin, isMonitor, isViceMonitor, requireTimetablePublish, requireScheduleAuth, requireRosterEdit, requirePositionGrant, isGrantedPosition, POSITION_DUTY_ADMIN, POSITION_MONITOR, POSITION_VICE_MONITOR, isCommittee, requireCommittee, hasShiftPerm, canShift, requireShiftAuth, requireLeaveRegister, requireLeaveView, hasApprovePerm, isLeaveApprover, POSITION_STUDY, isStudyAdmin, hasSpeechPerm, canSpeech, requireSpeechAuth, computePerms, hasPerm, requirePerm, CAPABILITIES: permsRegistry.CAPABILITIES, adminGrantCapabilities: permsRegistry.adminGrantCapabilities, pendingGrants: permsRegistry.pendingGrants };
+module.exports = { getContext, markPreCtx, PRE_CTX_SYM, requireBind, requireAdmin, isAdmin, isSuper, requireSuper, classIdOf, isCounselor, staffClassIds, resolveClassId, isDemoMember, demoClassIds, ADMIN_ROLES, isDutyAdmin, isMonitor, isViceMonitor, requireTimetablePublish, requireScheduleAuth, requireRosterEdit, requirePositionGrant, isGrantedPosition, POSITION_DUTY_ADMIN, POSITION_MONITOR, POSITION_VICE_MONITOR, isCommittee, requireCommittee, hasShiftPerm, canShift, requireShiftAuth, requireLeaveRegister, requireLeaveView, hasApprovePerm, isLeaveApprover, POSITION_STUDY, isStudyAdmin, hasSpeechPerm, canSpeech, requireSpeechAuth, computePerms, hasPerm, requirePerm, CAPABILITIES: permsRegistry.CAPABILITIES, adminGrantCapabilities: permsRegistry.adminGrantCapabilities, pendingGrants: permsRegistry.pendingGrants };

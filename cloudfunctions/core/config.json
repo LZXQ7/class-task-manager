@@ -1,0 +1,12 @@
+{
+  "name": "core",
+  "timeout": 60,
+  "permissions": {
+    "openapi": [
+      "security.msgSecCheck",
+      "subscribeMessage.send",
+      "wxacode.getUnlimited",
+      "security.mediaCheckAsync"
+    ]
+  }
+}

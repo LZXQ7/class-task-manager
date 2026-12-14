@@ -26,7 +26,7 @@ const MEMBER_SRC = read('lib/mod-member.js');
 const ACCOUNTS_SRC = read('lib/mod-accounts.js');
 const PERMS_SRC = read('lib/perms.js');
 const APP_SRC = read('public/app.js');
-const TEST_ACCOUNT = require(path.join(DIR, 'common/test-account.js'));
+const TEST_ACCOUNT = require(path.join(ROOT, 'cloudfunctions/common/test-account.js'));
 
 let pass = 0, fail = 0;
 function check(ok, msg) {
