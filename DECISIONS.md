@@ -18,6 +18,15 @@
 
 ---
 
+## 2026-12-15 · 全项目「助教室」误写修正为「主教室」并全量用户可见文案巡检
+
+- **需求原话**：本机 `miniprogram.bug feishu-mp-typo-fix` 派单，detail 带 `[已复述确认: card#805]`（用户飞书反馈附「后台管理页面，这里为什么是助教室而不是主教室，修复，并检查所有内容，修复所有文字错误」），按新规 1 直接开工、不重复弹 ask。
+- **我理解的口径**：纯文案修复，**不改任何业务逻辑、接口字段名、`kind=CLEAN` 字段值、数据库表结构/数据、代码标识符与无关排版样式**；不修改历史归档记录（CHANGELOG/HANDOFF/DECISIONS/outputs 已归档事实不动，仅追加本轮新版本记录与本条）。根因是 1.0.9.9 把用户可见「保洁」全局误替换为「助教室」（正解为「主教室」），且替换不齐（值日页 L729 已是「主教室」、后台表单却残留「主教室（助教室值日按此房间）」），构成同源多点不一致（M1）。**跨领域对标**：① 参考 Monorepo 单一真源（Single Source of Truth）——「值日打扫的房间」在后台班级设置与小程序值日页是同一 `class.main_room` 字段，展示名必须全站唯一，禁止同义不同词；② 参考 i18n 文案键治理——把 12 处散落文案视为同一文案键的多点渲染，改一处必须同步全部入口与反向门禁；③ 参考 Design System 的语义化命名——标签以用户可理解的「主教室」表述，避免历史上「保洁/助教室/主教室」三词漂移（M5 状态语义）。**二三阶推演**：二阶——`scripts/check-suite-core.js` 的 `check-jiaoshi-label` 把 12 处「助教室」写死为正向断言，只改源码不改门禁必假红，须同步翻转为「主教室」正向 + 「助教室/保洁」反向并补变异自证（M2）；后台下拉 `['CLEAN','主教室']` 的 value 仍是 `'CLEAN'`，筛选/排班逻辑与 DB 零变化；`course/index.js` 注释与其它门禁里的「保洁」（精确上下文）保留不动（门禁明确「不动注释」）。三阶——把门禁从「断言有助教室」翻转为「断言有主教室且无助教室/保洁」等于把正确口径钉成反向锁，未来任何一处回退都会被抓（M2/M5），新增约 5 条变异自证、断言只增不减；两处啰嗦标签自然润色（后台表单「主教室（值日按此房间，如 410）」、值日页说明「（18:10 打扫的房间，留空显示「打扫主教室」）」）不改字段与布局、不引入新概念，不触发 code-iron-rules；全量巡检覆盖 `cloudfunctions/admin-web/`（public/index.html、public/app.js、lib/*.js）、`miniprogram/` 主包与 3 分包（pages/、pkg-*/、components/、utils/、data/）、其余云函数返回提示语，按同音误写/漏字/多字/乱码(U+FFFD)/语病/同词异写六类检索，除本轮 15 处「助教室」外未发现明确用户可见错别字（「其它」为通行异体且被 `check-swap-routes` 等门禁锁死，不动）；涉及 `cloudfunctions/` 的文案位于 adjust/cron-weekly/course/schedule/admin-web，交卷列待部署清单但不擅自部署。**明确不动**：不部署云函数、不上传开发版/体验版、不提审发版、不 `push main`、不改线上数据与权限、不碰 `F:\LZXQ-XCX` 与微信开发者工具/模拟器/自动化端口。
+- **触发文件**：`cloudfunctions/admin-web/public/app.js`（L691/L1813/L4017/L4021/L4131）、`cloudfunctions/admin-web/lib/{mod-duty.js,mod-swap.js}`、`cloudfunctions/{adjust,cron-weekly,course,schedule}/index.js`、`miniprogram/pages/duty/index.wxml`（L655/L729/L773）、`miniprogram/utils/course-overview.js`（L124 注释）、`scripts/check-suite-core.js`（`check-jiaoshi-label` 反向门禁）、`DECISIONS.md`（本条）。
+- **确认结果**：detail 已带 `[已复述确认: card#805]`，按新规 1 直接开工、不重复弹 ask；派生自干净 `main = fac45cd`（`1.0.9.53`）的独立分支 `autoloop/bug-20261215-0021`，目标升版 `1.0.9.54`（本地/远端 v* tag 最高均 v1.0.9.53，无撞号），全程零线上写动作。
+
+---
+
 ## 2026-12-14 · 网页管理后台按钮视觉与主次语义统一（17 页工具栏 / 输入框 / 表格操作列）
 
 - **需求原话**：本机 `miniprogram.bug admin-web-ui-btn-unify` 派单，detail 带 `[已复述确认: card#795]`（用户飞书反馈附通知/课程表/值日记录/课前演讲 4 张截图）：网页管理后台多处按钮与整体浅色极光玻璃 UI 风格及同类按钮样式不一致，要求全面排查并修复——① 工具栏危险操作改轻量浅红描边、确认弹层保留实底；② 每页工具栏最多 1 个主蓝按钮、发布类不可标红；③ 工具栏输入框全量统一消除原生直角黑框；④ 全站表格操作列补齐 `.td-ops`、删除补 `link-danger`。

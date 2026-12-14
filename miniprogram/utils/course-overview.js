@@ -121,7 +121,7 @@ function aggregateOverview(sessions, personal, shifts, totalWeeks, currentWeek, 
       if (!it) return;
       if (!inGroup(it)) return;  // 按当前分组视图隔离，别组课不进总览
       const name = String(it.name || '').trim();
-      if (!name || /打扫|大扫除/.test(name)) return;  // 与逐周视图同口径排除助教室
+      if (!name || /打扫|大扫除/.test(name)) return;  // 与逐周视图同口径排除主教室
       const groupScope = it.groupScope || it.group || it.groupTag || '';
       const key = rowKey({ name, teacher: it.teacher, room: it.room, groupScope });
       const sid = Number(it.id || it.sessionId || it.courseId || 0) || 0;

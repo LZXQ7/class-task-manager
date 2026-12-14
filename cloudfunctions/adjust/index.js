@@ -346,7 +346,7 @@ function conflictItemText(kind, r) {
   if (kind === 'speech') {
     return date + ' 课前演讲（' + (r.slot === 'PM' ? '下午第3节前' : '上午第1节前') + '）';
   }
-  if (r.session_kind === 'CLEAN') return date + ' 值日（18点前助教室）';
+  if (r.session_kind === 'CLEAN') return date + ' 值日（18点前主教室）';
   return date + ' 值日（第' + (Number(r.period) || 0) + '节' + (r.course_name ? ' ' + r.course_name : '') + '）';
 }
 

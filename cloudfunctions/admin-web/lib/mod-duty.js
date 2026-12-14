@@ -72,7 +72,7 @@ async function listDuty(q) {
       week: r.week,
       period: r.period,
       kind: r.kind,
-      courseName: r.course_name || (r.kind === 'CLEAN' ? '助教室' : '—'),
+      courseName: r.course_name || (r.kind === 'CLEAN' ? '主教室' : '—'),
       memberId: r.member_id,
       memberName: r.member_name || '—',
       studentNo: r.student_no || '',
