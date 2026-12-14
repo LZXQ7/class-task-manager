@@ -16,6 +16,7 @@
  */
 const { getPool } = require('../common/db');
 const { BizError } = require('../common/resp');
+const week = require('../common/week');   // P1-6：与小程序共用「读时过期」判据
 const { logAction } = require('./audit');
 
 const STATUSES = ['PENDING_PEER', 'PENDING_ADMIN', 'DONE', 'REJECTED', 'CANCELLED'];
@@ -86,9 +87,10 @@ async function listSwap(q) {
       startDate: r.start_date ? String(r.start_date).slice(0, 10) : '',
       endDate: r.end_date ? String(r.end_date).slice(0, 10) : '',
       createdAt: r.created_at ? String(r.created_at).slice(0, 16) : '',
-      // 过期未处理（expire_at 已过但状态还挂着）—— 前端标红，提示管理员处理
-      expired: r.expire_at ? new Date(String(r.expire_at).replace(' ', 'T')) < now : false,
-      canAct: r.status === 'PENDING_PEER' || r.status === 'PENDING_ADMIN'
+      // P1-6：超时 PENDING_PEER 读时视为已过期，不再可操作（定时任务已取消 hourly）
+      expired: week.isSwapExpired(r, week.stampOf(now.getTime())),
+      canAct: (r.status === 'PENDING_PEER' || r.status === 'PENDING_ADMIN')
+        && !week.isSwapExpired(r, week.stampOf(now.getTime()))
     }))
   };
 }
@@ -96,6 +98,15 @@ async function listSwap(q) {
 async function loadSwap(pool, id) {
   const [rows] = await pool.query('SELECT * FROM swap_request WHERE id = ? LIMIT 1', [id]);
   return rows[0] || null;
+}
+
+/** P1-6：超时 PENDING_PEER 一律拒绝操作并懒置 CANCELLED（与小程序 adjust.confirm 同口径） */
+async function rejectIfExpired(pool, sw) {
+  if (!week.isSwapExpired(sw)) return;
+  await pool.query(
+    "UPDATE swap_request SET status = 'CANCELLED' WHERE id = ? AND status = 'PENDING_PEER'", [sw.id]
+  );
+  throw new BizError(40001, '该申请已超时，请重新发起换班');
 }
 
 /**
@@ -109,6 +120,7 @@ async function approve(p, session, req) {
   const sw = await loadSwap(pool, id);
   if (!sw) throw new BizError(40404, '申请不存在');
   if (['PENDING_PEER', 'PENDING_ADMIN'].indexOf(sw.status) < 0) throw new BizError(40001, '该申请已处理');
+  await rejectIfExpired(pool, sw);
   if (sw.type === 'LEAVE') {
     throw new BizError(40001, '这是请假代班申请，请到「请假」页审批（那里会同步值日标记）');
   }
@@ -162,6 +174,7 @@ async function reject(p, session, req) {
   const sw = await loadSwap(pool, id);
   if (!sw) throw new BizError(40404, '申请不存在');
   if (['PENDING_PEER', 'PENDING_ADMIN'].indexOf(sw.status) < 0) throw new BizError(40001, '该申请已处理');
+  await rejectIfExpired(pool, sw);
 
   await pool.query("UPDATE swap_request SET status = 'REJECTED' WHERE id = ?", [id]);
   await logAction(session, {

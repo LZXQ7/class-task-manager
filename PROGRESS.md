@@ -17,3 +17,19 @@
 - 缺口：`wcsc` 不在 PATH，本轮零业务 WXML/WXSS 改动，真编译未跑（已明列）；`bench-perf.js`/`verify-admin-record.js` 不存在，新规2 条件不触发。
 - 无受阻项。未 push main / 未部署云函数 / 未上传开发版体验版 / 未提审发版 / 未改线上数据与权限 / 未碰开发者工具与 F:\LZXQ-XCX。
 
+## Stage 2 开工（2026-12-14 · stage2-perf-verify）
+- main=7b2878a（1.0.9.44，干净）；派生 `autoloop/feat-20261214-1045`，全程零线上动作。
+- detail 带 `[已复述确认: card#691]` + card#699 拍板，按新规1直接开工、未重复弹 ask。
+- 任务0：ffmpeg 9.1 / Chrome / miniprogram-ci / miniprogram-automator / admin-web node_modules 齐备；4ba7809 父 7f806dd、非 main 祖先；bump-version --dry-run 1.0.9.44→1.0.9.45。
+- tag 避号：本地/远端 v* 最高 v1.0.9.44（v1.0.10.x 为 11-15 旧支），v1.0.9.45 无撞号。
+- 门禁基线 257 项 / 13 项历史红；跨领域对标与二三阶推演见当日 DECISIONS。
+- 按任务 1→2→3→4 推进，每步更新本文件；仅受阻才建 BLOCKED.md。
+
+## 收口（2026-12-14 · Stage 2）
+- 任务1完成：三脚手架真跑——`bench-perf` 6 项前后指标全绿+P50/P95/P99+防空转；`verify-admin-record` Express 沙箱+Chrome CDP+ffmpeg 产 720p MP4(49773 B)+4 关键帧+report.md，端口释放校验 OK；`verify-mp-record --dry-run` 通过、零启 IDE/零占 9420。
+- 任务2完成：64 零重叠文件移植 + 5 热点 git apply 手工合入（保留 1.0.9.43/44），common 真源改后 sync 16 副本；`check-perf-phase1` 12/12+6 变异全抓。
+- 任务3完成：`outputs/verify/1.0.9.45/` 证据包落盘（perf-diff.json/report.md/admin-demo.mp4/screenshots 4 帧），核心数字缓存 1500→120000ms、db 自愈 0→1、media SQL 108→3、guard 3→1、duty 并行 0→2、主包 +5.2%。
+- 任务4完成：DECISIONS 当日四要素（跨领域对标+二三阶推演）、bump 1.0.9.45、CHANGELOG/更新说明 A/B/HANDOFF 齐；node --check(68 JS) → normalize-eol(0) → 定向门禁 → R03 空 catch 修复（而非放宽门禁）→ 全量门禁 **258/0**（对比 13 项红基线零新增红）。
+- 缺口：`wcsc` 不在 PATH，本轮零 WXML/WXSS 改动、真编译未跑（明列）；mp 界面真录屏留独立验收阶段。
+- 无受阻项。未 push main / 未部署云函数 / 未上传开发版体验版 / 未提审发版 / 未改线上数据与权限 / 未执行线上索引 DDL / 未碰 F:\LZXQ-XCX 与微信开发者工具。
+

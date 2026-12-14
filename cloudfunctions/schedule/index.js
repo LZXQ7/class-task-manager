@@ -434,7 +434,7 @@ async function loadWeekAutoCounts(conn, wk, excludeSessions, classId) {
 
 /** 组装本周排班上下文（只喂必要信息，控制 token） */
 async function buildAiContext(pool, wk, classId) {
-  const cfg = await week.getConfig(pool, classId);
+  const cfg = await week.getConfig(pool, classId, { fresh: true });
   const cal = await week.loadCalendar(pool);
   const shifts = await week.loadSessionShifts(pool);
   // 岗位槽（排班方式）：AI 链路必须与一键生成/cron 读同一份 duty_slot，否则改排班方式 AI 不生效
@@ -555,7 +555,7 @@ async function buildAiContext(pool, wk, classId) {
 
 /** 组装「本周所有课次」的现状，供模型判断 */
 async function buildShiftContext(pool, wk, classId) {
-  const cfg = await week.getConfig(pool, classId);
+  const cfg = await week.getConfig(pool, classId, { fresh: true });
   const cal = await week.loadCalendar(pool);
   const shifts = await week.loadSessionShifts(pool);
   const [rows] = await pool.query(
@@ -819,7 +819,7 @@ async function buildCleaningPlan(conn, wk, opt = {}) {
   const classId = Number(opt.classId) || 1;
   // 起点边界：null = 本周没有要新排的课次 → 保洁也不排
   const startFrom = opt.startFrom || null;
-  const cfg = await week.getConfig(conn, classId);
+  const cfg = await week.getConfig(conn, classId, { fresh: true });
   const cal = await week.loadCalendar(conn);
   const shifts = await week.loadSessionShifts(conn);
   const rules = await loadRules(conn, classId);
@@ -1344,7 +1344,7 @@ function appendIncomingSpeechSessions(out, sessRows, wk, cfg, cal, shifts) {
  * 避免「设置页看到的场次」与「实际排的场次」对不上。
  */
 async function loadSpeechSessions(db, classId, wk) {
-  const cfg = await week.getConfig(db, classId);
+  const cfg = await week.getConfig(db, classId, { fresh: true });
   const cal = await week.loadCalendar(db);
   const [rows] = await db.query(
     `SELECT s.id, s.day_of_week, s.period, s.group_scope, s.weeks, s.week_rule, c.name AS courseName
@@ -1462,7 +1462,7 @@ const routes = {
       const pool = getPool();
       // v0.7.16：教职工可传 classId 查看自己绑定班级的值日（resolveClassId 做范围校验）
       const classId = await guard.resolveClassId(pool, ctx, payload);
-      const cfg = await week.getConfig(pool, classId);
+      const cfg = await week.getConfig(pool, classId, { fresh: true });
       const periods = week.periodMap(cfg);
       const me = guard.requireBind(ctx);
       const admin = guard.isAdmin(ctx.member);
@@ -1506,7 +1506,7 @@ const routes = {
       if (!wk) throw new BizError(41001, '参数错误');
       const pool = getPool();
       const classId = guard.classIdOf(ctx);
-      const cfg = await week.getConfig(pool, classId);
+      const cfg = await week.getConfig(pool, classId, { fresh: true });
       const periods = week.periodMap(cfg);
       const cal = await week.loadCalendar(pool);
       const pub = await loadPublish(pool, wk, classId);
@@ -1636,7 +1636,7 @@ const routes = {
       if (!wk) throw new BizError(41001, '参数错误');
       const pool = getPool();
       const classId = guard.classIdOf(ctx);
-      const cfg = await week.getConfig(pool, classId);
+      const cfg = await week.getConfig(pool, classId, { fresh: true });
       const rules = await loadRules(pool, classId);
       const cal = await week.loadCalendar(pool);
       const conn = await pool.getConnection();
@@ -2596,7 +2596,7 @@ const routes = {
       if (!sessionId || !wk || !memberId) throw new BizError(41001, '参数错误');
       const pool = getPool();
       const classId = guard.classIdOf(ctx);
-      const cfg = await week.getConfig(pool, classId);
+      const cfg = await week.getConfig(pool, classId, { fresh: true });
       const cal = await week.loadCalendar(pool);
       const [sessions] = await pool.query('SELECT * FROM session WHERE id = ? AND class_id = ?', [sessionId, classId]);
       const s = sessions[0];
@@ -2816,7 +2816,7 @@ const routes = {
       const wk = Number(payload.week);
       const pool = getPool();
       const classId = guard.classIdOf(ctx);
-      const cfg = await week.getConfig(pool, classId);
+      const cfg = await week.getConfig(pool, classId, { fresh: true });
       const pub = await loadPublish(pool, wk, classId);
       if (!pub || pub.status !== 'PUBLISHED' || !pub.published_at) throw new BizError(40008, '本周未发布，无需撤回');
       // 24 小时限制已按需求移除；保留「历史周不可撤」—— 已开始的过去周是事实记录，撤了会破坏历史视图
@@ -3019,7 +3019,7 @@ const routes = {
       if (!wk) throw new BizError(41001, '参数错误');
       const pool = getPool();
       const classId = guard.classIdOf(ctx);
-      const cfg = await week.getConfig(pool, classId);
+      const cfg = await week.getConfig(pool, classId, { fresh: true });
       const cal = await week.loadCalendar(pool);
       const conn = await pool.getConnection();
       try {
@@ -3474,7 +3474,7 @@ const routes = {
       if (!wk || !text) throw new BizError(41001, '缺少周次或描述');
       const pool = getPool();
       const classId = guard.classIdOf(ctx);
-      const cfg = await week.getConfig(pool, classId);
+      const cfg = await week.getConfig(pool, classId, { fresh: true });
       const cal = await week.loadCalendar(pool);
       /* ① 本周课表（带课名，供 AI 把"儿童文学"映射到 sessionId） */
       const [sessionRows] = await pool.query(

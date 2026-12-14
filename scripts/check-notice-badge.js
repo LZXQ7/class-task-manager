@@ -117,6 +117,14 @@ function makePool() {
       if (/^SELECT \* FROM member WHERE openid = \? LIMIT 1$/.test(s)) {
         return [db.member.filter(r => r.openid === A[0]).slice(0, 1)];
       }
+      // P1-4：guard.getContext 合并后的单条鉴权 SQL（member 主查 + impersonation 子查询）。
+      // 仍按调用者 openid 键，真实账号与模拟映射语义逐字不变。
+      if (/^SELECT m\.\*, \(SELECT member_id FROM impersonation WHERE openid = \? LIMIT 1\) AS impersonated_id FROM member m WHERE m\.openid = \? LIMIT 1$/.test(s)) {
+        const real = db.member.filter(r => r.openid === A[1]).slice(0, 1)[0];
+        if (!real) return [[]];
+        const imp = db.impersonation.filter(r => r.openid === A[0]).slice(0, 1);
+        return [[Object.assign({}, real, { impersonated_id: imp.length ? imp[0].member_id : null })]];
+      }
       if (/^SELECT member_id FROM impersonation WHERE openid = \? LIMIT 1$/.test(s)) {
         return [db.impersonation.filter(r => r.openid === A[0]).slice(0, 1)];
       }
@@ -124,8 +132,13 @@ function makePool() {
       if (/^SELECT n\.id, n\.title/.test(s) && /FROM notice_msg n/.test(s)) {
         return [db.notice.map(r => Object.assign({}, r))];
       }
-      // 回执名单（canSeeAck 时逐条跑）
+      // 回执名单（canSeeAck 时逐条跑，旧路径）
       if (/^SELECT mm\.name, mm\.student_no/.test(s)) return [[]];
+      // P1-3：msgList 改为单条 UNION ALL 预聚合（成员/回执/目标/跨班），
+      // 本门禁只验 forMe 全网格，计数与名单不参与判据 ⇒ 回空即可。
+      if (/^SELECT 'member' AS kind/.test(s)) return [[]];
+      // P1-3：预聚合无活跃成员时的 COMMITTEE 兜底查询，本门禁只验 forMe
+      if (/^SELECT CASE n\.scope/.test(s)) return [[]];
       // 本次新增的两条轻查询
       if (/^SELECT notice_id FROM notice_msg_target WHERE member_id = \?$/.test(s)) {
         return [db.target.filter(r => r.member_id === A[0])];

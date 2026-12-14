@@ -13,7 +13,8 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 
-const mm = require('music-metadata');
+/* P1-3：music-metadata 惰性加载 —— 顶层 require 会让每次冷启动都拖入 37MB 级依赖，
+ * 而真正需要它的只有「发布语音通知」这一条低频路径。 */
 const { getPool } = require('./common/db');
 const guard = require('./common/guard');
 const reviewDemo = require('./common/review-demo');
@@ -56,6 +57,7 @@ async function tempUrl(fileId) {
 /** 音频真实时长（music-metadata，最终裁决） */
 async function audioDurationMs(buf) {
   try {
+    const mm = require('music-metadata');   // P1-3：惰性加载，冷启动不再吃这个重依赖
     const meta = await mm.parseBuffer(buf, null, { duration: true });
     if (meta && meta.format && meta.format.duration) return Math.round(meta.format.duration * 1000);
   } catch (e) {
@@ -662,8 +664,10 @@ const routes = {
       const pool = getPool();
       // 演示域隔离（2026-10-29）：生效身份为演示成员 ⇒ 只看演示班通知；
       // 真实身份 ⇒ 一律剔除演示班通知（绝不混入虚拟数据）。复用 guard.isDemoMember / demoClassIds。
-      const isDemo = await guard.isDemoMember(pool, ctx);
+      // P1-3：先取一次演示班集合（demoClassIds 带 60s 缓存），复用给 isDemoMember，
+      // 消除同请求内重复的 `class WHERE is_demo=1` 查询。
       const demoIds = await guard.demoClassIds(pool);
+      const isDemo = await guard.isDemoMember(pool, ctx, demoIds);
       const demoIn = demoIds.length ? demoIds.map(() => '?').join(',') : null;
       const demoDomain = demoIn
         ? '(n.class_id IN (' + demoIn + ') OR (n.class_id = 0 AND EXISTS (SELECT 1 FROM notice_msg_class dc WHERE dc.notice_id = n.id AND dc.class_id IN (' + demoIn + '))))'
@@ -686,14 +690,10 @@ const routes = {
                 COALESCE(m.name, '系统通知') AS publisherName,
                 (r.member_id IS NOT NULL) AS acked,
                 (ps.notice_id IS NOT NULL) AS popupSeen,
-                (SELECT COUNT(*) FROM notice_msg_read x JOIN member xm ON xm.id = x.member_id
-                  WHERE x.notice_id = n.id AND x.member_id <> n.publisher_id AND xm.group_tag <> 'X' AND xm.student_no NOT LIKE '0000000000%') AS ackCount,
-          CASE n.scope
-            WHEN 'ALL' THEN (SELECT COUNT(*) FROM member WHERE status = 'ACTIVE' AND id <> n.publisher_id AND group_tag <> 'X' AND student_no NOT LIKE '0000000000%' AND (class_id = n.class_id OR (n.class_id = 0 AND class_id IN (SELECT nc2.class_id FROM notice_msg_class nc2 WHERE nc2.notice_id = n.id))))
-            WHEN 'COMMITTEE' THEN (SELECT COUNT(*) FROM member WHERE role = 'ADMIN' AND is_super = 0 AND group_tag <> 'X' AND student_no NOT LIKE '0000000000%' AND status = 'ACTIVE' AND openid IS NOT NULL AND id <> n.publisher_id)
-            WHEN 'POSITION' THEN (SELECT COUNT(*) FROM notice_msg_target t WHERE t.notice_id = n.id AND t.member_id <> n.publisher_id)
-            ELSE (SELECT COUNT(*) FROM notice_msg_target t WHERE t.notice_id = n.id AND t.member_id <> n.publisher_id)
-          END AS recipientCount
+                /* P1-3：原两处逐行相关子查询（100 行 × 全表扫 member / notice_msg_read）
+                   改为下方**单条 UNION ALL 预聚合**，口径逐字保留、只搬计算位置。 */
+                0 AS ackCount,
+                0 AS recipientCount
      FROM notice_msg n
      LEFT JOIN member m ON m.id = n.publisher_id
      LEFT JOIN notice_msg_read r ON r.notice_id = n.id AND r.member_id = ?
@@ -784,6 +784,85 @@ const routes = {
         'SELECT notice_id FROM notice_msg_class WHERE class_id = ?', [myClassId]);
       const myClassNotices = new Set(myClassRows.map(r => Number(r.notice_id)));
       /*
+       * P1-3：单条 UNION ALL 预聚合，替换主 SQL 里逐行相关的 2 个子查询与
+       * `for (row)` 里最多 100 次 notice_msg_read 串行查询。
+       * 分支 member = 活跃有效成员（算 ALL/COMMITTEE 分母 + 回执姓名序号）；
+       * ack = 每条通知的回执成员；target = 每条通知的指定成员；class = 跨班通知归属。
+       * 口径与旧 SQL 逐字一致（状态/过滤/排除发布者都在 JS 侧按同一条件复算）。
+       */
+      const noticeIds = rows.map(r => Number(r.id));
+      const inIds = noticeIds.map(() => '?').join(',');
+      const [aggRows] = noticeIds.length ? await pool.query(
+        `SELECT 'member' AS kind, id AS mid, class_id AS cid, role AS role,
+                is_super AS sup, openid AS op, NULL AS nid, name AS nm, student_no AS sn
+           FROM member
+          WHERE status = 'ACTIVE' AND group_tag <> 'X' AND student_no NOT LIKE '0000000000%'
+         UNION ALL
+         SELECT 'ack', x.member_id, NULL, NULL, NULL, NULL, x.notice_id, mm.name, mm.student_no
+           FROM notice_msg_read x JOIN member mm ON mm.id = x.member_id
+          WHERE x.notice_id IN (${inIds}) AND mm.group_tag <> 'X' AND mm.student_no NOT LIKE '0000000000%'
+         UNION ALL
+         SELECT 'target', t.member_id, NULL, NULL, NULL, NULL, t.notice_id, NULL, NULL
+           FROM notice_msg_target t
+          WHERE t.notice_id IN (${inIds})
+         UNION ALL
+         SELECT 'class', nc.class_id, NULL, NULL, NULL, NULL, nc.notice_id, NULL, NULL
+           FROM notice_msg_class nc
+          WHERE nc.notice_id IN (${inIds})`,
+        noticeIds.concat(noticeIds, noticeIds)
+      ) : [[]];
+      const activeMembers = [];
+      const ackByNotice = {}, targetByNotice = {}, crossClassByNotice = {};
+      (aggRows || []).forEach((r) => {
+        const k = String(r.kind);
+        if (k === 'member') activeMembers.push(r);
+        else if (k === 'ack') {
+          const id = Number(r.nid);
+          (ackByNotice[id] = ackByNotice[id] || []).push({ mid: Number(r.mid), nm: r.nm, sn: r.sn });
+        } else if (k === 'target') {
+          const id = Number(r.nid);
+          (targetByNotice[id] = targetByNotice[id] || []).push(Number(r.mid));
+        } else if (k === 'class') {
+          const id = Number(r.nid);
+          (crossClassByNotice[id] = crossClassByNotice[id] || []).push(Number(r.cid));
+        }
+      });
+      /* 兜底：预聚合没拿到活跃成员（表为空/老库）时，用与旧 CASE 完全同口径的单条查询
+       * 补算 COMMITTEE 人数，避免列表分母突然变 0（防御路径，正常命中率 0）。 */
+      let committeeFallback = 0;
+      if (!activeMembers.length && noticeIds.length) {
+        const [fb] = await pool.query(
+          `SELECT CASE n.scope
+                   WHEN 'ALL' THEN 0
+                   WHEN 'COMMITTEE' THEN (SELECT COUNT(*) FROM member WHERE role = 'ADMIN' AND is_super = 0
+                     AND group_tag <> 'X' AND student_no NOT LIKE '0000000000%' AND status = 'ACTIVE'
+                     AND openid IS NOT NULL AND id <> n.publisher_id)
+                   ELSE 0 END AS n
+             FROM notice_msg n WHERE n.id IN (${inIds})`, noticeIds
+        );
+        committeeFallback = Math.max.apply(null, (fb || []).map((x) => Number(x.n) || 0).concat([0]));
+      }
+      /** 与旧 SQL 同口径算各项计数；publisher 始终排除 */
+      function countsOf(r) {
+        const pid = Number(r.publisher_id);
+        const cids = crossClassByNotice[r.id] || [];
+        const inScope = (m) => (Number(m.cid) === Number(r.class_id))
+          || (Number(r.class_id) === 0 && cids.indexOf(Number(m.cid)) >= 0);
+        const inCommittee = (m) => String(m.role) === 'ADMIN' && Number(m.sup) === 0 && !!m.op;
+        let recipient = 0;
+        if (r.scope === 'ALL') recipient = activeMembers.filter(inScope).length
+          - (activeMembers.some((m) => Number(m.mid) === pid && inScope(m)) ? 1 : 0);
+        else if (r.scope === 'COMMITTEE') recipient = activeMembers.length
+          ? (activeMembers.filter(inCommittee).length
+             - (activeMembers.some((m) => Number(m.mid) === pid && inCommittee(m)) ? 1 : 0))
+          : committeeFallback;
+        else recipient = (targetByNotice[r.id] || []).filter((m) => m !== pid).length;
+        return {
+          ackCount: (ackByNotice[r.id] || []).filter((a) => a.mid !== pid).length,
+          recipientCount: Math.max(0, recipient)
+        };
+      }
+      /*
        * 「某某已审批」（2026-11-29）：请假类通知在 adjust.leaveApply 写入
        * link_name = 'leave:<leaveId>'。这里批量 join leave_request.approved_by → member.name，
        * 只给**审批人**（超管/班长/副班长，与 guard.isLeaveApprover 同源）下发姓名；
@@ -816,17 +895,14 @@ const routes = {
         const forMe = r.scope === 'ALL'
           ? (Number(r.class_id) === myClassId || myClassNotices.has(r.id))
           : (r.scope === 'COMMITTEE' ? (meIsCommittee || myTargets.has(r.id)) : myTargets.has(r.id));
-        let ackList = [];
-        if (canSeeAck) {
-          const [ackRows] = await pool.query(
-            `SELECT mm.name, mm.student_no
-               FROM notice_msg_read x JOIN member mm ON mm.id = x.member_id
-              WHERE x.notice_id = ? AND x.member_id <> ? AND mm.group_tag <> 'X' AND mm.student_no NOT LIKE '0000000000%'
-              ORDER BY mm.student_no`,
-            [r.id, r.publisher_id]
-          );
-          ackList = ackRows.map(a => ({ name: a.name, seq: week.seqOf(a.student_no) }));
-        }
+        /* P1-3：回执名单与计数全部取自上方单条预聚合，彻底消灭逐行 N+1 SQL。 */
+        const cnt = countsOf(r);
+        const ackList = canSeeAck
+          ? (ackByNotice[r.id] || [])
+              .filter((a) => a.mid !== Number(r.publisher_id))
+              .sort((a, b) => String(a.sn || '').localeCompare(String(b.sn || '')))
+              .map((a) => ({ name: a.nm, seq: week.seqOf(a.sn) }))
+          : [];
         out.push({
           id: r.id,
           title: r.title,
@@ -841,8 +917,8 @@ const routes = {
           publisherName: r.publisherName,
           createdAt: String(r.created_at).slice(0, 16),
           acked: !!r.acked,
-          ackCount: Number(r.ackCount) || 0,
-          recipientCount: Number(r.recipientCount) || 0,
+          ackCount: cnt.ackCount,
+          recipientCount: cnt.recipientCount,
           canSeeAck: canSeeAck,
           isPublisher: isPublisher,
           // forMe：是否「与我相关」（红色角标口径）。超管可见性短路看得到全部，
@@ -945,6 +1021,68 @@ const routes = {
    * 删除「我收到的」某条通知（软删除，仅对自己生效）。
    * 仅能删除「我可见的」通知，防止越权标记他人删除。
    */
+  /**
+   * P1-3：首页角标专用极轻只读接口。
+   * 只回 { unreadCount, popupNotice }，不拉通知正文、不查回执明细；
+   * 可见性 / forMe / bind_time / 日程与请假隐私 / 演示域与 msgList 同口径。
+   * 前端 41001（旧版云端）自动回退 msgList，灰度窗口零风险。
+   */
+  msgBadge: {
+    auth: { needBind: true },
+    handler: async (payload, ctx) => {
+      const me = guard.requireBind(ctx);
+      const myClassId = guard.classIdOf(ctx);
+      const meIsCommittee = (ctx.member.role === 'ADMIN' && ctx.member.is_super !== 1 && ctx.member.group_tag !== 'X');
+      const pool = getPool();
+      const demoIds = await guard.demoClassIds(pool);
+      const isDemo = await guard.isDemoMember(pool, ctx, demoIds);
+      const demoIn = demoIds.length ? demoIds.map(() => '?').join(',') : null;
+      const demoDomain = demoIn
+        ? '(n.class_id IN (' + demoIn + ') OR (n.class_id = 0 AND EXISTS (SELECT 1 FROM notice_msg_class dc WHERE dc.notice_id = n.id AND dc.class_id IN (' + demoIn + '))))'
+        : '(1=0)';
+      const demoClause = isDemo ? 'AND ' + demoDomain : 'AND NOT ' + demoDomain;
+      const forMe = `(n.scope = 'ALL'
+            AND (n.class_id = ${myClassId} OR (n.class_id = 0 AND EXISTS (
+                   SELECT 1 FROM notice_msg_class nc WHERE nc.notice_id = n.id AND nc.class_id = ${myClassId}))))
+          OR (n.scope = 'COMMITTEE' AND (${meIsCommittee ? 1 : 0} = 1 OR EXISTS (
+                   SELECT 1 FROM notice_msg_target t WHERE t.notice_id = n.id AND t.member_id = ${me.id})))
+          OR (n.scope IN ('PICK','POSITION') AND EXISTS (
+                   SELECT 1 FROM notice_msg_target t WHERE t.notice_id = n.id AND t.member_id = ${me.id}))`;
+      const commonWhere =
+        `  AND n.publisher_id <> ${me.id}
+           AND NOT EXISTS (SELECT 1 FROM notice_msg_delete d WHERE d.notice_id = n.id AND d.member_id = ${me.id})
+           AND (n.title NOT LIKE '日程提醒（%' OR EXISTS (
+                 SELECT 1 FROM notice_msg_target t2 WHERE t2.notice_id = n.id AND t2.member_id = ${me.id}))
+           AND (n.title <> '请假待审批' OR n.publisher_id <> ${me.id})
+           AND (n.title NOT IN ('请假已通过', '请假未通过') OR EXISTS (
+                 SELECT 1 FROM notice_msg_target t3 WHERE t3.notice_id = n.id AND t3.member_id = ${me.id}))
+           ${isDemo ? '' : "AND n.created_at > COALESCE((SELECT bind_time FROM member WHERE id = " + me.id + " AND student_no NOT LIKE '0000000000%'), '2000-01-01')"}
+           ${demoClause}`;
+      const [cntRows] = await pool.query(
+        `SELECT COUNT(*) AS unreadCount
+           FROM notice_msg n
+           LEFT JOIN notice_msg_read r ON r.notice_id = n.id AND r.member_id = ?
+          WHERE (${forMe}) AND r.member_id IS NULL ${commonWhere}`,
+        [me.id]
+      );
+      const [popRows] = await pool.query(
+        `SELECT n.id, n.title, n.content, n.images, n.link_url, n.link_name, n.popup
+           FROM notice_msg n
+           LEFT JOIN notice_popup_seen ps ON ps.notice_id = n.id AND ps.member_id = ?
+          WHERE n.popup = 1 AND ps.notice_id IS NULL AND (${forMe}) ${commonWhere}
+          ORDER BY n.id DESC LIMIT 1`,
+        [me.id]
+      );
+      const p = popRows[0] || null;
+      return {
+        unreadCount: Number((cntRows[0] || {}).unreadCount) || 0,
+        popupNotice: p ? {
+          id: p.id, title: p.title, content: p.content, images: parseNoticeImages(p.images),
+          linkUrl: p.link_url || '', linkName: p.link_name || '', popup: !!p.popup
+        } : null
+      };
+    }
+  },
   msgDelete: {
     auth: { needBind: true },
     handler: async (payload, ctx) => {

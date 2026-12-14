@@ -54,7 +54,7 @@ const DAY_TEXT = ['一', '二', '三', '四', '五', '六', '日'];
  */
 
 async function generateWeek(pool, wk, classId) {
-  const cfg = await week.getConfig(pool, classId);
+  const cfg = await week.getConfig(pool, classId, { fresh: true });
   if (wk > cfg.totalWeeks) return { skipped: true, reason: 'week overflow' };
   const [rulesRows] = await pool.query('SELECT * FROM schedule_rules WHERE class_id = ? ORDER BY id LIMIT 1', [classId]);
   const rules = rulesRows[0] || {};
@@ -330,12 +330,13 @@ async function purgeLeaveImages(pool) {
   return { scanned: rows.length, fileDeleted: deleted, columnCleared: cleared };
 }
 
-/** 每小时：超时申请撤销 + 审核超时下架 */
+/**
+ * P1-6：原「每小时空转」任务收敛为纯附件兜底。
+ * 换班超时已改为**读时过期**（week.isSwapExpired + 各入口拒绝/懒置 CANCELLED），
+ * 不再需要每小时扫 swap_request；超 24h 仍 AUDITING 的附件并入每日 06:00 daily。
+ * 函数名保留以兼容手动触发的兜底分支。
+ */
 async function hourlyJobs(pool) {
-  const now = week.nowStamp();
-  const [sw] = await pool.query(
-    "UPDATE swap_request SET status = 'CANCELLED' WHERE status = 'PENDING_PEER' AND expire_at < ?", [now]
-  );
   const cutoff = week.stampOf(Date.now() - 24 * 3600 * 1000);
   const [atts] = await pool.query(
     "SELECT id, file_id FROM attachment WHERE audit_status = 'AUDITING' AND created_at < ?", [cutoff]
@@ -346,7 +347,7 @@ async function hourlyJobs(pool) {
     try { await cloud.deleteFile({ fileList: [a.file_id] }); } catch (e) { /* 忽略 */ }
     blocked += 1;
   }
-  return { swapCancelled: sw.affectedRows, auditBlocked: blocked };
+  return { auditBlocked: blocked };
 }
 
 /* ---------- 提前 3 天站内提醒（值日 / 课前演讲） ---------- */
@@ -385,7 +386,7 @@ function upcomingContent(targetDate, items) {
  *    同时补齐规范过滤：SWAPPED_OUT 已换出、X 组、测试账号、非 ACTIVE、无 openid 都不算有效。
  */
 async function upcomingValidItems(pool, classId, targetDate) {
-  const cfg = await week.getConfig(pool, classId);
+  const cfg = await week.getConfig(pool, classId, { fresh: true });
   const wk = week.getWeek(cfg.termStart, targetDate);
   const byMember = new Map();
   if (wk < 1 || wk > cfg.totalWeeks) return { wk, byMember };
@@ -685,6 +686,8 @@ exports.main = async (event) => {
       result.weekly = { classes: perClass };
     } else if (trigger === 'daily') {
       result.daily = await markExpired(pool);
+      // P1-6：超 24h still-AUDITING 附件兜底并入每日（原每小时任务只保留这一段）
+      result.attachmentAudit = await hourlyJobs(pool);
       // 假条图片回收站：结束后满 7 天物理清除（与过期扫描同一趟，幂等）
       result.leaveImagePurge = await purgeLeaveImages(pool);
       // 提前 3 天站内提醒：只认当前有效事项；新任务异常不得拖垮既有每日任务（M3）

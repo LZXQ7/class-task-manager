@@ -250,6 +250,8 @@ module.exports = {
   /* ---------- 班级通知（文字 + 在线文档链接 + 可选确认收到） ---------- */
   msgPublish: C('media', 'msgPublish'),
   msgList: C('media', 'msgList'),
+  /** P1-3：首页角标专用轻量接口（只回未读数 + 待弹窗，旧云端 41001 时回退 msgList） */
+  msgBadge: C('media', 'msgBadge'),
   msgRead: C('media', 'msgRead'),
   /** 回执未读/已读明细（只读；接口未部署时前端静默降级） */
   msgAckDetail: C('media', 'msgAckDetail'),

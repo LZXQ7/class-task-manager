@@ -34,10 +34,11 @@ const IDX = 'cloudfunctions/cron-weekly/index.js';
 /* 线上 cron-weekly 的**实际**触发器（2026-10-12 `tcb fn detail` 实测）。
  * ⚠️ 改这里之前先 `tcb fn detail cron-weekly -e <env>` 查线上真实值，
  *    然后**同时**改云端与本表 —— 只改一边就等于制造下一次覆盖漂移。 */
+/* P1-6（2026-12-08）：去除 `hourly` 空转触发器，只保留 4 条。
+ * 换班超时改读时过期，超 24h 附件兜底并入 daily；手动触发仍走 else 兜底。 */
 const EXPECT = {
   weekly: '0 0 20 * * 0 *',
   daily: '0 0 6 * * * *',
-  hourly: '0 0 * * * * *',
   remind: '0 0 21 * * * *',
   remindAM: '0 0 7 * * * *'
 };
@@ -78,15 +79,14 @@ function judge(o) {
     });
   }
 
-  /* ② dispatch 必须覆盖全部触发器。
-   *    ⚠️ `hourly` **故意没有** `trigger === 'hourly'` 分支 —— 它连同「手动触发」一起走
-   *    最后那个 else 兜底（跑全部幂等任务）。所以只对**需要单独语义**的 4 个判显式分支，
-   *    `hourly` 改判「兜底里确实调了 hourlyJobs」。（2026-10-12 实踩：把 5 个一视同仁地
-   *    断言 `trigger === '<name>'`，会让 hourly 永远判红。） */
+  /* ② dispatch 必须覆盖全部 4 个触发器。
+   *    ⚠️ `hourly` 触发器已随 P1-6 删除，但**手动触发**仍走最后那个 else 兜底
+   *    （跑全部幂等任务）；daily 分支额外调 hourlyJobs 做超 24h 附件兜底。 */
   ['weekly', 'daily', 'remind', 'remindAM'].forEach((name) => {
     push(new RegExp("trigger === '" + name + "'").test(cIdx));
   });
   push(/hourlyJobs\(pool\)/.test(cIdx));
+  push(/result\.attachmentAudit = await hourlyJobs\(pool\)/.test(cIdx));
 
   /* ③ 额度优化开关：默认 evening，且两条不得被无条件同时发出 */
   push(/const rmode = String\(process\.env\.REMIND_MODE \|\| 'evening'\);/.test(cIdx));

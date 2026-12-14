@@ -107,9 +107,14 @@ check(/require\(['"]\.\/req-cache['"]\)/.test(REQ), 'request.js 引入 req-cache
 check(/const cache = \(typeof require === 'function'\)/.test(REQ), 'require 守卫：vm 沙盒下 cache=null');
 check(/const doCache = !!\(cache && !isWrite/.test(REQ), '仅读接口（!isWrite）走缓存');
 check(/if \(hit !== null && hit !== undefined\) return Promise\.resolve\(hit\)/.test(REQ), '命中缓存直接返回、不发云函数');
-check(/if \(isWrite\) cache\.clear\(\)/.test(REQ), '写接口成功后清空缓存');
+check(/if \(isWrite\) \{[\s\S]{0,300}cache\.invalidateFor\(name, action\)[\s\S]{0,300}cache\.clear\(\)/.test(REQ),
+  '写接口成功后按域失效（未映射写兜底全清）');
 check(/else if \(doCache\) cache\.write\(cacheKey, data\)/.test(REQ), '读接口成功后写缓存');
 check(/opt\.cache !== false/.test(REQ), 'opt.cache=false 可强制绕过（重新加载入口）');
+check(/NO_INVALIDATE/.test(CACHE) && /domainsFor/.test(CACHE) && /invalidateFor/.test(CACHE),
+  'req-cache 提供分域失效 + 埋点豁免（P1-1）');
+check(/if \(typeof wx\.setStorage === 'function'\)/.test(CACHE),
+  'Storage 写优先异步 setStorage，不阻塞主线程（P1-1）');
 
 /* 真跑 request.js 在无 require 沙盒：不得崩 */
 function loadReqSandbox(src) {
@@ -146,8 +151,8 @@ sb.call('fee', 'getSummary', { type: 'class' }, { toast: false }).then(() => {
         mm.setMid(99); return a !== mm.api.makeKey('duty', 'today', {});
       } },
     { name: '写后不清缓存', file: 'req',
-      apply: (s) => s.replace('if (isWrite) cache.clear();', 'if (isWrite) void 0;'),
-      probe: (s) => /if \(isWrite\) cache\.clear\(\)/.test(s) },
+      apply: (s) => s.replace('cache.invalidateFor(name, action);', 'void 0;'),
+      probe: (s) => /cache\.invalidateFor\(name, action\)/.test(s) },
     { name: '命中缓存仍发请求（去掉短路）', file: 'req',
       apply: (s) => s.replace('if (hit !== null && hit !== undefined) return Promise.resolve(hit);', 'if (hit !== null && hit !== undefined) void 0;'),
       probe: (s) => /Promise\.resolve\(hit\)/.test(s) },

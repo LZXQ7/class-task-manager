@@ -887,10 +887,14 @@
 
   <!-- ===== 演讲：双向对调选人（1.0.8.69）：列本周已排在其它场次的人 ===== -->
   <bottom-sheet show="{{spExchangeShow}}" title="双向对调 · 选另一位同学" height="{{1080}}" tabbar="{{true}}" bind:close="onSpExchangeClose">
+    <view wx:if="{{spExchangeCandidates.length}}" class="sp-search">
+      <input class="sp-search-input" value="{{spExchangeKw}}" placeholder="搜姓名 / 学号尾号" placeholder-class="sp-search-ph" confirm-type="search" bindinput="onSpExchangeSearch" />
+    </view>
     <view wx:if="{{!spExchangeCandidates.length}}" class="sp-empty-sub">本周没有其它已排场次的同学</view>
-    <view wx:else class="sp-swap-list">
+    <view wx:if="{{spExchangeCandidates.length && !spExchangeDisplay.length}}" class="sp-empty-sub">没有匹配的同学，换个关键词试试</view>
+    <view wx:if="{{spExchangeDisplay.length}}" class="sp-swap-list">
       <view data-pressable
-        wx:for="{{spExchangeCandidates}}" wx:for-item="m" wx:key="id"
+        wx:for="{{spExchangeDisplay}}" wx:for-item="m" wx:key="id"
         class="sp-swap-row"
         hover-class="tap-hover" hover-start-time="0" hover-stay-time="60"
         data-sid="{{m.id}}"
@@ -907,10 +911,14 @@
 
   <!-- ===== 演讲：单场换人 ===== -->
   <bottom-sheet show="{{spSwapShow}}" title="{{spSwapTarget ? '换演讲人 · ' + spSwapTarget.name : '换演讲人'}}" height="{{1080}}" tabbar="{{true}}" bind:close="onSpSwapClose">
+    <view wx:if="{{spSwapCandidates.length}}" class="sp-search">
+      <input class="sp-search-input" value="{{spSwapKw}}" placeholder="搜姓名 / 学号尾号" placeholder-class="sp-search-ph" confirm-type="search" bindinput="onSpSwapSearch" />
+    </view>
     <view wx:if="{{!spSwapCandidates.length}}" class="sp-empty-sub">没有可换入的同学</view>
-    <view wx:else class="sp-swap-list">
+    <view wx:if="{{spSwapCandidates.length && !spSwapDisplay.length}}" class="sp-empty-sub">没有匹配的同学，换个关键词试试</view>
+    <view wx:if="{{spSwapDisplay.length}}" class="sp-swap-list">
       <view data-pressable
-        wx:for="{{spSwapCandidates}}" wx:for-item="m" wx:key="id"
+        wx:for="{{spSwapDisplay}}" wx:for-item="m" wx:key="id"
         class="sp-swap-row"
         hover-class="tap-hover"
         hover-start-time="0"

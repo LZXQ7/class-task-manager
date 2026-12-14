@@ -5,6 +5,37 @@
 const DAY_MS = 86400000;
 const WEEK_MS = 7 * DAY_MS;
 
+/* ============================================================
+ * P1-4：容器内 60s 热缓存 + Stale-If-Error（2026-12-08 性能速赢包）
+ * ------------------------------------------------------------
+ * 只缓存「几行静态元数据」：班级配置 / 校历 / 演示班集合 / 远程配置。
+ * 游标等强一致读必须传 { fresh: true } 直读 DB（schedule / cron-weekly 已接线）。
+ * 写配置后调 invalidate(prefix) 立即失效；拿不到 DB 但容器里有旧值时回旧值兜底。
+ * ============================================================ */
+const MEMO_TTL = 60 * 1000;
+const _memo = new Map();
+
+function memo(key, loader, opt) {
+  opt = opt || {};
+  const hit = _memo.get(key);
+  const now = Date.now();
+  if (opt.fresh !== true && hit && now - hit.t < MEMO_TTL) return Promise.resolve(hit.v);
+  return Promise.resolve().then(loader).then((v) => {
+    _memo.set(key, { t: Date.now(), v });
+    return v;
+  }, (e) => {
+    // Stale-If-Error：DB 瞬断回旧缓存；fresh:true（游标/强一致读）绝不回退陈旧值。
+    if (hit && opt.fresh !== true) return hit.v;
+    throw e;
+  });
+}
+
+function invalidate(prefix) {
+  if (!prefix) { _memo.clear(); return; }
+  const ks = Array.from(_memo.keys());
+  ks.forEach((k) => { if (String(k).indexOf(prefix) === 0) _memo.delete(k); });
+}
+
 function fmtDate(d) {
   return new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 }
@@ -139,8 +170,7 @@ function currentWeek(cfg) {
  * @param {object} pool
  * @param {number} [classId] 班级 id，默认 1（存量数据迁移后 class_id 均为 1）
  */
-async function getConfig(pool, classId) {
-  const cid = Number(classId) || 1;
+async function loadConfigRaw(pool, cid) {
   let c = null;
   const [rows] = await pool.query('SELECT * FROM `class` WHERE id = ?', [cid]);
   if (rows.length) c = rows[0];
@@ -170,6 +200,12 @@ async function getConfig(pool, classId) {
     cursorA: Number(c.round_cursor_a) || 0,
     cursorB: Number(c.round_cursor_b) || 0
   };
+}
+
+/** P1-4：带 60s 热缓存的读班级配置；{ fresh: true } 直读 DB（游标场景） */
+function getConfig(pool, classId, opt) {
+  const cid = Number(classId) || 1;
+  return memo('cfg:' + cid, () => loadConfigRaw(pool, cid), opt);
 }
 
 function periodMap(config) {
@@ -230,7 +266,7 @@ function dateStr(v) {
  * day_shift: 把 from_date 当天的课整体挪到 to_date 上
  * 表不存在时降级为空校历（不阻断主流程）
  */
-async function loadCalendar(pool) {
+async function loadCalendarRaw(pool) {
   let holidays = [];
   let shifts = [];
   try {
@@ -252,6 +288,11 @@ async function loadCalendar(pool) {
   const shiftFrom = {};
   shifts.forEach(s => { shiftFrom[s.from] = s.to; });
   return { holidays, shifts, off, makeup, shiftFrom };
+}
+
+/** P1-4：带 60s 热缓存的校历读取；{ fresh: true } 直读 DB */
+function loadCalendar(pool, opt) {
+  return memo('calendar', () => loadCalendarRaw(pool), opt);
 }
 
 /* ============================================================
@@ -446,11 +487,28 @@ function dutySlotOf(d, shifts, wk) {
   };
 }
 
+/* ============================================================
+ * P1-6：换班申请「读时过期」统一判据（2026-12-08）
+ * ------------------------------------------------------------
+ * 口径：只有 PENDING_PEER 且 expire_at < 当前东八区墙钟才算超时；
+ * 与 SQL `status='PENDING_PEER' AND expire_at < NOW()` 完全同义（全库东八区）。
+ * 所有读取/操作入口共用这一份谓词，避免各处各写一套（M1）。
+ * ⚠️ 放在 matchesWeeks 之后：check-weeks-semantics 的 C5 变异取「首个 return false;」
+ *    作锚点，前置新函数会打偏它（门禁锚点唯一性，M2）。
+ * ============================================================ */
+function isSwapExpired(row, nowStampStr) {
+  if (!row || row.status !== 'PENDING_PEER' || !row.expire_at) return false;
+  const exp = String(row.expire_at).slice(0, 19).replace('T', ' ');
+  const now = nowStampStr || nowStamp();
+  return exp < now;
+}
+
 module.exports = {
   fmtDate, stampOf, nowStamp, addMinutes, todayStr, nowHHmm,
   getWeek, getDateOfWeekDay, weekStart, weekdayOf,
   matchesWeekRule, matchesWeeks, parseWeeks, isWeeksBlank, currentWeek, getConfig, periodMap, periodCount, effectiveStatus,
   dateStr, loadCalendar, classDateOf,
   seqOf,
-  shiftKey, loadSessionShifts, resolveSlot, incomingOf, dutySlotOf
+  shiftKey, loadSessionShifts, resolveSlot, incomingOf, dutySlotOf,
+  memo, invalidate, MEMO_TTL, isSwapExpired
 };

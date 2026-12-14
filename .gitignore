@@ -75,7 +75,6 @@ rules/
 codebuddy-plugin/
 .mcp.json
 CODEBUDDY.md
-1）——
 
 # 查询/探测日志产物（run_query.js / probe-fn-modules.js 生成，含运行期数据，不入库）
 scripts/_q_*.txt

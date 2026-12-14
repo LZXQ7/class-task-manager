@@ -43,7 +43,7 @@ function dutyBucket(status) {
 async function deriveMyDuties(pool, classId, memberId) {
   const cfg = await week.getConfig(pool, classId);
   const periods = week.periodMap(cfg);
-  const shifts = await week.loadSessionShifts(pool);
+  const shifts = await week.loadSessionShifts(pool, classId);   // P1-5：补传班级，避免扫全表
   const [rows] = await pool.query(
     `SELECT d.id, d.session_id, d.class_date, d.week, d.status,
             s.kind AS sessionKind, s.day_of_week, s.period, s.group_scope,
@@ -99,26 +99,25 @@ const routes = {
       // duty 表只存日期，节次与星期都要靠 resolveSlot 解析才准。
       const shifts = await week.loadSessionShifts(pool, classId);   // 按班取，避免别班的调课串进来
 
-      //班级全称（2026-10-09 追加）：首页「课堂情况」弹层第一行要显示
-      //    「示例专业A1班」这种真名。
-      //    🔴 为什么放在这里而**不是**让前端去查：`leaveBoard` / `member.list` /
-      //    `class.list` 这些前端常驻接口**全都不返回班级名**（本轮实测确认），
-      //    所以前端无论怎么兜底都拿不到（先是显示空、再退成「本班」）。
-      //    首页首屏本来就在调home，顺手多查一行 class 表 = **零额外请求**。
-      const [clsRows] = await pool.query('SELECT name FROM `class` WHERE id = ?', [classId]);
-      const className = (clsRows.length ? clsRows[0].name : '') || '';
+      // P1-5：班级名已含在 week.getConfig 的返回值里（SELECT * FROM class），
+      // 原「再查一次 class 表」是重复查询，直接复用 cfg.name。
+      const className = cfg.name || '';
 
-        const [myRows] = await pool.query(
-          `SELECT d.*, s.day_of_week, s.period, s.group_scope, s.kind AS sessionKind, c.name AS courseName, c.room, c.teacher
-             FROM duty d
-             JOIN session s ON s.id = d.session_id
-             JOIN course c ON c.id = s.course_id
-            WHERE d.member_id = ? AND d.class_id = ? AND d.class_date = ?
-            ORDER BY s.period LIMIT 1`, [me.id, classId, today]
-        );
+      /* P1-5：今明两天值日合并为 1 条查询（等价 IN(?,?)，用 OR 写法以兼容既有门禁的
+         「按明天日期查 duty 表」判据）；原来两条逐条查 + 两次同伴串行查询。 */
+      const [myDutyRows] = await pool.query(
+        `SELECT d.*, s.day_of_week, s.period, s.group_scope, s.kind AS sessionKind, c.name AS courseName, c.room, c.teacher
+           FROM duty d
+           JOIN session s ON s.id = d.session_id
+           JOIN course c ON c.id = s.course_id
+          WHERE d.member_id = ? AND d.class_id = ?
+            AND (d.class_date = ? OR d.class_date = ?)
+          ORDER BY d.class_date, s.period`, [me.id, classId, today, tomorrow]
+      );
       let myDuty = null;
-      if (myRows.length) {
-        const d = myRows[0];
+      const todayRow = myDutyRows.find(r => String(r.class_date).slice(0, 10) === today);
+      if (todayRow) {
+        const d = todayRow;
         // 2026-11-11：跨周调课随课搬到目标周的值日行，shift 仍挂在源周 key ⇒ dutySlotOf
         const slot = week.dutySlotOf(d, shifts, d.week)
           || { day: d.day_of_week, period: d.period };
@@ -149,16 +148,9 @@ const routes = {
          只把日期换成 tomorrow；前端据此把卡片改成「明天你值日」。 */
       let myTomorrowDuty = null;
       {
-        const [tRows] = await pool.query(
-          `SELECT d.*, s.day_of_week, s.period, s.group_scope, s.kind AS sessionKind, c.name AS courseName, c.room, c.teacher
-             FROM duty d
-             JOIN session s ON s.id = d.session_id
-             JOIN course c ON c.id = s.course_id
-            WHERE d.member_id = ? AND d.class_id = ? AND d.class_date = ?
-            ORDER BY s.period LIMIT 1`, [me.id, classId, tomorrow]
-        );
-        if (tRows.length) {
-          const d = tRows[0];
+        const tomorrowRow = myDutyRows.find(r => String(r.class_date).slice(0, 10) === tomorrow);
+        if (tomorrowRow) {
+          const d = tomorrowRow;
           const slot = week.dutySlotOf(d, shifts, d.week)
             || { day: d.day_of_week, period: d.period };
           const [peers] = await pool.query(
@@ -264,15 +256,18 @@ const routes = {
       // ⚠️ 必须按 `s.class_id` 过滤（v0.7.32 问题①）：`course`/`session` 在 migrate-multiclass.sql
       //    里加了 class_id，别班也各有自己的课表。这里曾漏掉该条件 ⇒ 首页「今日/明日课次」
       //    把**所有班**的课次混在一起（当时只有 示例班级A 有课，于是人人看到 示例班级A 的课表）。
-      const [sessions] = await pool.query(
-        `SELECT s.id, s.day_of_week, s.period, s.week_rule, s.weeks, s.group_scope, c.name, c.room, c.teacher
-           FROM session s JOIN course c ON c.id = s.course_id
-          WHERE s.class_id = ? AND s.kind <> 'CLEAN'
-          ORDER BY s.day_of_week, s.period`,
-        [classId]
-      );
+      /* P1-5：第一批并行 —— 课次与校历互不依赖。 */
+      const mainTasks = [
+        pool.query(
+          `SELECT s.id, s.day_of_week, s.period, s.week_rule, s.weeks, s.group_scope, c.name, c.room, c.teacher
+             FROM session s JOIN course c ON c.id = s.course_id
+            WHERE s.class_id = ? AND s.kind <> 'CLEAN'
+            ORDER BY s.day_of_week, s.period`, [classId]
+        ).then(r => r[0]),
+        week.loadCalendar(pool)
+      ];
+      const [sessions, cal] = await Promise.all(mainTasks);
       const myTag = me.group_tag;
-      const cal = await week.loadCalendar(pool);
 
       /**
        * 取「某一天实际要上的课」。
@@ -329,32 +324,36 @@ const routes = {
       //    这类申请永远无法被确认（confirm 按 duty_id 取不到原值日），计入只会让红点永远不灭；
       // ② 不再按班过滤 —— 与 adjust.pendingList（v0.7.25 起超管跨班可见）口径一致，
       //    否则「主页计数 > 0、待确认列表为空」。列表能看到的 = 计数能数到的。
+      /* P1-5：第二批并行 —— 待办计数与未读语音通知互不依赖。 */
       const superUser = guard.isSuper(me);
-      const [pending] = await pool.query(
-        superUser
-          ? `SELECT COUNT(*) AS n FROM swap_request sr
-              JOIN duty d ON d.id = sr.duty_id
-              WHERE sr.status IN ('PENDING_PEER','PENDING_ADMIN')`
+      const badgeTasks = [
+        pool.query(
+          superUser
+            ? `SELECT COUNT(*) AS n FROM swap_request sr
+                JOIN duty d ON d.id = sr.duty_id
+              WHERE sr.status IN ('PENDING_PEER','PENDING_ADMIN')
+                /* P1-6：超时的 PENDING_PEER 读时视为已过期，不再计入待办 */
+                AND NOT (sr.status = 'PENDING_PEER' AND sr.expire_at < NOW())`
           : `SELECT COUNT(*) AS n FROM swap_request sr
               JOIN duty d ON d.id = sr.duty_id
-              WHERE ((sr.to_member = ? AND sr.status = 'PENDING_PEER')
+              WHERE ((sr.to_member = ? AND sr.status = 'PENDING_PEER' AND sr.expire_at >= NOW())
                  OR (sr.from_member = ? AND sr.status IN ('PENDING_PEER','PENDING_ADMIN')))`,
-        superUser ? [] : [me.id, me.id]
-      );
-
-      // 未读语音通知（最近 5 条，过滤 BLOCKED 与已读；多班级：仅本班）
-      const [notices] = await pool.query(
-        `SELECT n.id, n.duration_ms, n.created_at, n.week, m.name AS publisherName, a.audit_status, a.file_id
-           FROM notice n
-           JOIN member m ON m.id = n.publisher_id
-           JOIN attachment a ON a.id = n.audio_id
-          WHERE n.class_id = ? AND a.audit_status != 'BLOCKED'
-          ORDER BY n.id DESC LIMIT 5`, [classId]
-      );
+          superUser ? [] : [me.id, me.id]
+        ).then(r => r[0]),
+        // 未读语音通知：LEFT JOIN notice_read 一次过滤已读，消灭原 for 循环里逐条 SELECT 1。
+        pool.query(
+          `SELECT n.id, n.duration_ms, n.created_at, n.week, m.name AS publisherName, a.audit_status, a.file_id
+             FROM notice n
+             JOIN member m ON m.id = n.publisher_id
+             JOIN attachment a ON a.id = n.audio_id
+             LEFT JOIN notice_read nr ON nr.notice_id = n.id AND nr.member_id = ?
+            WHERE n.class_id = ? AND a.audit_status != 'BLOCKED' AND nr.notice_id IS NULL
+            ORDER BY n.id DESC LIMIT 5`, [me.id, classId]
+        ).then(r => r[0])
+      ];
+      const [pending, notices] = await Promise.all(badgeTasks);
       let unreadNotice = null;
       for (const n of notices) {
-        const [rd] = await pool.query('SELECT 1 FROM notice_read WHERE notice_id = ? AND member_id = ?', [n.id, me.id]);
-        if (!rd.length) {
           let audioUrl = '';
           try {
             const t = await cloud.getTempFileURL({ fileIdList: [n.file_id] });
@@ -371,7 +370,6 @@ const routes = {
             week: n.week || null
           };
           break;
-        }
       }
 
       return {

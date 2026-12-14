@@ -31,6 +31,20 @@
 }
 .ds-log-text { margin-left: 12rpx; flex: 1; font-size: 24rpx; color: var(--text-2); }
 .ds-log-time { font-size: 22rpx; color: var(--text-4); }
+/* 2026-12-13：选人即时搜索（走主题令牌，不写死字色） */
+.ds-search { margin-bottom: 16rpx; }
+.ds-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 68rpx;
+  padding: 0 20rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 18rpx;
+  font-size: 26rpx;
+  color: var(--text-1);
+}
+.ds-search-ph { color: var(--text-4); }
 /* v1.0.8.72：候选改 3 列网格（用户反馈一人一行太占空间）——grid 三等分，
    每格一张紧凑卡；56 人从 56 行缩到约 19 行。gap 用 rpx，列宽按内容区自适应。 */
 .ds-cand-grid {

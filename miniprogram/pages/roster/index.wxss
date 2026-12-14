@@ -877,6 +877,16 @@
    用户不会想到能按（旧版「很多人用不明白」的一半原因就在这儿）。 */
 .lv-date-hover { background: var(--line-1); }
 .lv-tilde { margin: 0 16rpx; font-size: 24rpx; color: var(--text-3); }
+/* 2026-12-13：今天 / 明天 / 后天快捷胶囊（走主题令牌） */
+.lv-quick { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 14rpx; }
+.lv-quick-pill {
+  padding: 8rpx 22rpx;
+  background: var(--brand-light);
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--brand);
+}
 .lv-hint {
   margin-top: 12rpx;
   font-size: 22rpx;

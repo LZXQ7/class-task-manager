@@ -707,6 +707,14 @@ const routes = {
       if (!swap.to_member) throw new BizError(41001, '该申请没有指定替补');
       // PENDING_PEER 是改造前的历史状态，一并兼容
       if (!['PENDING_PEER', 'PENDING_ADMIN'].includes(swap.status)) throw new BizError(41001, '该申请已处理');
+      /* P1-6：读时过期 —— 超时的 PENDING_PEER 一律拒绝操作，并懒置 CANCELLED，
+       * 不再依赖每小时定时任务扫库（PENDING_ADMIN 不受影响）。 */
+      if (week.isSwapExpired(swap)) {
+        await pool.query(
+          "UPDATE swap_request SET status = 'CANCELLED' WHERE id = ? AND status = 'PENDING_PEER'", [swapId]
+        );
+        throw new BizError(41001, '该申请已超时，请重新发起换班');
+      }
       // v0.7.25：按 duty_id 直接取，不再叠加 class_id = classIdOf(ctx) ——
       // 超管已过 guard.requireSuper（可跨班），原写法在「当前班 ≠ 申请所在班」时
       // 会 41001「原值日不存在」：列表修好后这里就成了第二个断点。

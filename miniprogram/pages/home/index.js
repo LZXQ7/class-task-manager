@@ -425,12 +425,21 @@ Page({
 
   /** 后台静默重拉通知列表 → 更新缓存与角标（失败静默，不打扰用户） */
   _refreshNoticeBadge(meId) {
-    api.msgList({}, { toast: false })
+    /* P1-3：优先轻量角标接口（只回未读数 + 待弹窗，不再拉全量通知正文）。
+     * 旧版云端尚未部署 msgBadge 会回 41001 ⇒ 无感回退 msgList，灰度窗口红点不失效。 */
+    const fallback = () => api.msgList({}, { toast: false })
       .then((list) => {
         notice.write(list);
         this.setData({ noticeUnacked: notice.unackedCount(list, meId) });
       })
       .catch(() => {});
+    if (typeof api.msgBadge !== 'function') return fallback();
+    return api.msgBadge({}, { toast: false })
+      .then((badge) => {
+        if (!badge) return fallback();
+        this.setData({ noticeUnacked: Number(badge.unreadCount) || 0 });
+      })
+      .catch(() => fallback());
   },
 
   /**

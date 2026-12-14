@@ -12,6 +12,7 @@ const mem = require('../../utils/mem');
 const swipe = require('../../utils/swipe');
 const impersonate = require('../../utils/impersonate');
 const theme = require('../../utils/theme');
+const ms = require('../../utils/member-search');
 
 /** 数据新鲜度窗口：切换回本页时，只要在这个窗口内拉过数据，就直接复用、不再发起请求 */
 const STALE_MS = 20000;
@@ -392,12 +393,17 @@ Page({
     spSwapShow: false,
     spSwapTarget: null,
     spSwapCandidates: [],      // 换人候选（只过滤展示；本人与同场次已在名单的同学不出现）
+    /** 2026-12-13：搜索只派生展示数组，原候选数组与提交语义不变 */
+    spSwapKw: '',
+    spSwapDisplay: [],
     /* 演讲点人名动作菜单（1.0.8.67→1.0.8.69 加双向对调）：取消该场 / 换人 / 双向对调；不用原生 showActionSheet 以守深色 */
     spActionShow: false,
     spActionTarget: null,
     /* 演讲双向对调选人弹层（1.0.8.69）：列已排其它场次的人 */
     spExchangeShow: false,
-    spExchangeCandidates: []
+    spExchangeCandidates: [],
+    spExchangeKw: '',
+    spExchangeDisplay: []
   },
 
   onLoad() {
@@ -1201,12 +1207,18 @@ Page({
     // 从历史弹层点人名会叠出两层 bottom-sheet：先收起历史，与值日视图 onRow 同口径。
     this.setData({ endedSheetShow: false, spActionShow: true, spActionTarget: { id: d.id, name: d.name } });
   },
-  onSpActionClose() { this.setData({ spActionShow: false }); },
+  onSpActionClose() {
+    this.setData({ spActionShow: false, spSwapKw: '', spSwapDisplay: [], spExchangeKw: '', spExchangeDisplay: [] });
+  },
   onSpActionReassign() {
     const t = this.data.spActionTarget;
     if (!t) return;
-    // 关动作菜单、开换人名册（沿用原换人弹层）
-    this.setData({ spActionShow: false, spSwapShow: true, spSwapTarget: t, spSwapCandidates: this._spSwapCandidates(t.id) });
+    // 关动作菜单、开换人名册（沿用原换人弹层）；搜索每次打开都清空，不残留旧筛选（M5）
+    const candidates = this._spSwapCandidates(t.id);
+    this.setData({
+      spActionShow: false, spSwapShow: true, spSwapTarget: t,
+      spSwapCandidates: candidates, spSwapKw: '', spSwapDisplay: ms.displayMembers(candidates, '')
+    });
   },
   /** 换人候选防呆：隐藏本人与同场次（同日同时段）已在名单里的同学。
    *  只过滤弹层展示，不动名册/名单数据；后端预检仍是最终防线。 */
@@ -1253,9 +1265,21 @@ Page({
       });
     });
     const candidates = Object.keys(byMember).map(k => byMember[k]);
-    this.setData({ spActionShow: false, spExchangeShow: true, spExchangeCandidates: candidates });
+    this.setData({
+      spActionShow: false, spExchangeShow: true, spExchangeCandidates: candidates,
+      spExchangeKw: '', spExchangeDisplay: ms.displayMembers(candidates, '')
+    });
   },
-  onSpExchangeClose() { this._spExchangeBusy = false; this.setData({ spExchangeShow: false }); },
+  onSpExchangeClose() {
+    this._spExchangeBusy = false;
+    this.setData({ spExchangeShow: false, spExchangeKw: '', spExchangeDisplay: [] });
+  },
+  onSpExchangeSearch(e) {
+    const kw = (e && e.detail && e.detail.value) || '';
+    this.setData({ spExchangeKw: kw }, () => {
+      this.setData({ spExchangeDisplay: ms.displayMembers(this.data.spExchangeCandidates, kw) });
+    });
+  },
   onSpExchangePick(e) {
     /* 连点防重入：与 onSpSwapPick 同构，一次对调只发一次请求 */
     if (this._spExchangeBusy) return;
@@ -1265,7 +1289,7 @@ Page({
     this._spExchangeBusy = true;
     api.speechSwap({ idA: t.id, idB: otherId }, { toast: false }).then(() => {
       this._spExchangeBusy = false;
-      this.setData({ spExchangeShow: false }); util.toast('已对调'); this.loadSpeech();
+      this.setData({ spExchangeShow: false, spExchangeKw: '', spExchangeDisplay: [] }); util.toast('已对调'); this.loadSpeech();
     }).catch((e) => { this._spExchangeBusy = false; util.toast((e && e.errMsg) || '对调失败'); });
   },
   onSpActionRemove() {
@@ -1281,7 +1305,16 @@ Page({
     });
   },
   /* ---- 演讲：单场换人（完全自由） ---- */
-  onSpSwapClose() { this._spSwapBusy = false; this.setData({ spSwapShow: false }); },
+  onSpSwapClose() {
+    this._spSwapBusy = false;
+    this.setData({ spSwapShow: false, spSwapKw: '', spSwapDisplay: [] });
+  },
+  onSpSwapSearch(e) {
+    const kw = (e && e.detail && e.detail.value) || '';
+    this.setData({ spSwapKw: kw }, () => {
+      this.setData({ spSwapDisplay: ms.displayMembers(this.data.spSwapCandidates, kw) });
+    });
+  },
   onSpSwapPick(e) {
     /* 连点防重入：一次换人只发一次请求，避免并发撞唯一键/产生多余历史行 */
     if (this._spSwapBusy) return;
@@ -1291,7 +1324,7 @@ Page({
     this._spSwapBusy = true;
     api.speechReassign({ id: t.id, memberId: mid }, { toast: false }).then(() => {
       this._spSwapBusy = false;
-      this.setData({ spSwapShow: false }); util.toast('已换人'); this.loadSpeech();
+      this.setData({ spSwapShow: false, spSwapKw: '', spSwapDisplay: [] }); util.toast('已换人'); this.loadSpeech();
     }).catch((e) => { this._spSwapBusy = false; util.toast((e && e.errMsg) || '换人失败'); });
   },
 

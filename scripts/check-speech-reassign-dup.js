@@ -43,6 +43,19 @@ function handlerBody(src, name) {
   return '';
 }
 
+/** 抽页面方法体（花括号配对，锚点带缩进唯一）——把变异自证限定在单个方法内 */
+function methodBody(src, name) {
+  const at = src.indexOf('\n  ' + name + '(');
+  if (at < 0) return '';
+  const open = src.indexOf('{', at);
+  let depth = 0;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === '{') depth += 1;
+    else if (src[i] === '}' && --depth === 0) return src.slice(open, i + 1);
+  }
+  return '';
+}
+
 const REASSIGN = handlerBody(SRC.sch, 'speechReassign');
 const ADD = handlerBody(SRC.sch, 'speechAdd');
 const dutyPick = (SRC.dutyJ.match(/onSpSwapPick\(e\)\s*\{[\s\S]*?\n  \}/) || [''])[0];
@@ -183,9 +196,14 @@ function staticProbes() {
     addDedup: /status <> 'SWAPPED_OUT'/.test(addBody) && /41007/.test(addBody),
     frontBusy: /if \(this\._spSwapBusy\) return;/.test(dutyPick)
       && /this\._spSwapBusy = false;/.test(dutyPick),
+    // 2026-12-13：搜索只派生展示数组，原候选数组、本人/同场次过滤与提交语义都不动
     frontFilter: /_spSwapCandidates\(t\.id\)/.test(SRC.dutyJ)
       && /occupied\[m\.id\]/.test(SRC.dutyJ)
-      && /wx:for="\{\{spSwapCandidates\}\}"/.test(dutySwapSheet),
+      && /spSwapCandidates: candidates, spSwapKw: '', spSwapDisplay: ms\.displayMembers\(candidates, ''\)/.test(SRC.dutyJ)
+      && /wx:for="\{\{spSwapDisplay\}\}"/.test(dutySwapSheet),
+    searchReset: /spSwapKw: '', spSwapDisplay: \[\]/.test(methodBody(SRC.dutyJ, 'onSpSwapClose'))
+      && /spExchangeKw: '', spExchangeDisplay: \[\]/.test(methodBody(SRC.dutyJ, 'onSpExchangeClose'))
+      && /onSpSwapSearch/.test(SRC.dutyJ) && /onSpExchangeSearch/.test(SRC.dutyJ),
     frontTabbar: /tabbar="\{\{true\}\}"/.test(dutySwapSheet)
   };
 }
@@ -203,7 +221,8 @@ function staticProbes() {
   check(S.keepRoster, '仍有 41006 名册校验且未混入 duty_off');
   check(S.addDedup, 'speechAdd 同场去重文案仍在（41007）');
   check(S.frontBusy, '前端换人连点防重入且成功/失败都解锁');
-  check(S.frontFilter, '前端换人候选已在弹层过滤本人与同场次同学');
+  check(S.frontFilter, '前端换人候选已在弹层过滤本人与同场次同学，搜索只改展示数组');
+  check(S.searchReset, '换人/对调搜索在关闭弹层时清空，不残留旧筛选');
   check(S.frontTabbar, '换人弹层已给悬浮 TabBar 让位');
 
   console.log('\n── ② 本地行为回放（真实 handler 体 + mock DB）');
@@ -227,7 +246,13 @@ function staticProbes() {
         const i = s.indexOf('show="{{spSwapShow}}"');
         const j = s.indexOf('</bottom-sheet>', i);
         return s.slice(0, i) + s.slice(i, j).replace('tabbar="{{true}}"', 'tabbar="{{false}}"') + s.slice(j);
-      } }
+      } },
+    { name: '搜索直接改原候选数组（破坏提交语义）', probe: 'frontFilter', src: 'dutyJ',
+      apply: (s) => s.replace("spSwapCandidates: candidates, spSwapKw: '', spSwapDisplay: ms.displayMembers(candidates, '')", 'spSwapCandidates: candidates') },
+    { name: '换人弹层退回直接渲染原候选（搜索失效）', probe: 'frontFilter', src: 'dutyW',
+      apply: (s) => s.replace('wx:for="{{spSwapDisplay}}"', 'wx:for="{{spSwapCandidates}}"') },
+    { name: '关闭弹层不清搜索关键词（残留旧筛选）', probe: 'searchReset', src: 'dutyJ',
+      apply: (s) => s.replace("this.setData({ spSwapShow: false, spSwapKw: '', spSwapDisplay: [] });", 'this.setData({ spSwapShow: false });') }
   ];
   MUT.forEach((mu) => {
     const next = Object.assign({}, SRC, { [mu.src]: mu.apply(SRC[mu.src]) });
@@ -242,6 +267,16 @@ function staticProbes() {
       selfCheck: /memberId === o\.member_id/.test(handlerBody(mutSrc.sch, 'speechReassign')),
       reuse: /status = 'PENDING', source = 'MANUAL'/.test(handlerBody(mutSrc.sch, 'speechReassign')),
       frontBusy: /if \(this\._spSwapBusy\) return;/.test((mutSrc.dutyJ.match(/onSpSwapPick\(e\)\s*\{[\s\S]*?\n  \}/) || [''])[0]),
+      frontFilter: /_spSwapCandidates\(t\.id\)/.test(mutSrc.dutyJ)
+        && /occupied\[m\.id\]/.test(mutSrc.dutyJ)
+        && /spSwapCandidates: candidates, spSwapKw: '', spSwapDisplay: ms\.displayMembers\(candidates, ''\)/.test(mutSrc.dutyJ)
+        && /wx:for="\{\{spSwapDisplay\}\}"/.test((() => {
+          const i = mutSrc.dutyW.indexOf('show="{{spSwapShow}}"');
+          return i < 0 ? '' : mutSrc.dutyW.slice(i, mutSrc.dutyW.indexOf('</bottom-sheet>', i));
+        })()),
+      searchReset: /spSwapKw: '', spSwapDisplay: \[\]/.test(methodBody(mutSrc.dutyJ, 'onSpSwapClose'))
+        && /spExchangeKw: '', spExchangeDisplay: \[\]/.test(methodBody(mutSrc.dutyJ, 'onSpExchangeClose'))
+        && /onSpSwapSearch/.test(mutSrc.dutyJ) && /onSpExchangeSearch/.test(mutSrc.dutyJ),
       frontTabbar: (() => {
         const i = mutSrc.dutyW.indexOf('show="{{spSwapShow}}"');
         return i >= 0 && /tabbar="\{\{true\}\}"/.test(

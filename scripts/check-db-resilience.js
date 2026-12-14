@@ -85,6 +85,14 @@ async function main() {
   assert(/await conn\.ping\(\)/.test(code), 'A5 getConnection 借出前 ping 验活（事务保护）');
   assert(/attempt < 3/.test(code), 'A6 借连接最多尝试 3 次（不死循环）');
   assert(/dropPool\(\)/.test(code) && /old\.end\(\)/.test(src), 'A7 丢池时对老池做 end 兜底回收');
+  /* P1-2：退避 / singleflight / 50003 / 幂等边界 */
+  assert(/connectTimeout:\s*2500/.test(code), 'A8 connectTimeout 降到 2500ms（P1-2）');
+  assert(/RETRY\s*=\s*\{\s*delays:\s*\[300,\s*800,\s*1800,\s*3500\]/.test(code),
+    'A9 四次指数退避 [300,800,1800,3500]（P1-2）');
+  assert(/rebuilding/.test(code) && /dropAndRebuild\(\)/.test(code), 'A10 singleflight 合并建连（P1-2）');
+  assert(/e\.errCode = 50003/.test(code), 'A11 瞬时错耗尽附 errCode=50003（保留原生 code）');
+  assert(/CONNECT_PHASE_ERRORS/.test(code) && /MID_SQL_ERRORS/.test(code),
+    'A12 区分建连错与中途断连：非 SELECT 绝不重放中途断连');
 
   /* ---------- B1. 行为：query 瞬时错误 → 丢池重建后重试且成功 ---------- */
   {
@@ -143,7 +151,7 @@ async function main() {
 
   /* ---------- C. 变异自证：删掉重试逻辑 → 门禁必须能识别「无韧性」 ---------- */
   {
-    const mutated = src.replace(/dropPool\(\);\s*\n\s*return getRaw\(\)\.query\(sql, args\);/, 'throw e;');
+    const mutated = src.replace('await dropAndRebuild();', 'throw e;');
     assert(mutated !== src, 'C1 变异可用（找到重试点并成功改写）');
     const e = Object.assign(new Error('Connection lost'), { code: 'ECONNRESET' });
     const pools = [];

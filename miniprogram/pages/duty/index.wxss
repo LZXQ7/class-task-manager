@@ -989,6 +989,20 @@
 .sp-ai-name { flex: 1; font-size: 24rpx; color: var(--text-1); }
 /* 「指定」小标签：仅点名到号的预览行出现，提示这行不是轮转排的 */
 .sp-ai-pin { flex: 0 0 auto; padding: 0 10rpx; border-radius: 8rpx; font-size: 20rpx; line-height: 28rpx; color: var(--brand); background: var(--brand-light); }
+/* 2026-12-13：演讲换人/对调选人即时搜索（走主题令牌，不写死字色） */
+.sp-search { padding: 4rpx 32rpx 0; }
+.sp-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 68rpx;
+  padding: 0 20rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 18rpx;
+  font-size: 26rpx;
+  color: var(--text-1);
+}
+.sp-search-ph { color: var(--text-4); }
 /* 换人弹层（1.0.8.66）：与其他弹层的列表行（.dt-group-row）统一 ——
    头像 + 姓名/学号 + 分隔线 + tap-hover 按下高亮；原来是朴素两列文字，像原生弹窗。 */
 /* 1.0.8.67：去掉 max-height/overflow-y —— 小程序 view 上这两个属性不产生滚动，

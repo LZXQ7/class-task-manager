@@ -61,7 +61,8 @@ function evalAll(s) {
   const dutyActionData = /spActionShow:\s*false/.test(s.dutyJ) && /spActionTarget:\s*null/.test(s.dutyJ);
   const dutyTapOpensAction = /onSpSwapTap\(e\)[\s\S]{0,220}?spActionShow:\s*true/.test(s.dutyJ);
   const dutyActionMethods = /onSpActionRemove\(\)[\s\S]{0,320}?api\.speechRemove\(/.test(s.dutyJ)
-    && /onSpActionReassign\(\)[\s\S]{0,200}?spSwapShow:\s*true/.test(s.dutyJ);
+    // 2026-12-13：换人入口先派生候选再开弹层（中间多了初始化展示数组），仍须打开 spSwapShow
+    && /onSpActionReassign\(\)[\s\S]{0,420}?spSwapShow:\s*true/.test(s.dutyJ);
   const dutyActionSheetW = /show="\{\{spActionShow\}\}"[\s\S]{0,600}?onSpActionReassign/.test(dw)
     && /bindtap="onSpActionRemove"/.test(dw);
   /* 只看真实调用，剥掉注释（注释里解释「不用 showActionSheet」不该判死） */

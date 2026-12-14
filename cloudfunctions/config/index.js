@@ -15,6 +15,7 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 
 const { getPool } = require('./common/db');
 const { ok, fail } = require('./common/resp');
+const week = require('./common/week');   // P1-4：远程配置 60s 热缓存 + Stale-If-Error
 
 const TABLE = 'app_config';
 
@@ -31,19 +32,22 @@ function decodeValue(raw) {
   return raw;
 }
 
-async function getConfig() {
-  const pool = getPool();
-  const [rows] = await pool.query('SELECT k, v FROM ' + TABLE);
-  const items = {};
-  for (const r of rows) items[r.k] = decodeValue(r.v);
-  return items;
+async function getConfig(opt) {
+  // P1-4：app_config 几行静态文案，60s 缓存；DB 瞬断时回旧值兜底。
+  return week.memo('appConfig', async () => {
+    const pool = getPool();
+    const [rows] = await pool.query('SELECT k, v FROM ' + TABLE);
+    const items = {};
+    for (const r of rows) items[r.k] = decodeValue(r.v);
+    return items;
+  }, opt);
 }
 
 const routes = {
   /** 公开读全表 → { k: v } */
   get: {
     auth: null,
-    handler: async () => getConfig()
+    handler: async (payload) => getConfig({ fresh: !!(payload && payload.fresh) })
   }
 };
 

@@ -23,7 +23,7 @@
 |---|---|
 | 小程序前端 | 微信小程序原生（WXML / WXSS / JS），**无前端框架**，无 npm 构建 |
 | 后端 | CloudBase 云函数（Node.js，`Nodejs18.15` runtime） |
-| 共享逻辑 | `cloudfunctions/common/` 被 12 个业务函数复用（**真源**，改后需同步） |
+| 共享逻辑 | `cloudfunctions/common/` 被 16 个业务函数复用（**真源**，改后需同步；`ai-proxy` 豁免） |
 | 数据库 | CloudBase MySQL（TDSQL） |
 | 后台 | `cloudfunctions/admin-web` 单个 HTTP 云函数（Express），同源托管页面 + `/api/*` |
 | 脚本 | Node.js（门禁/部署/验证）+ 少量 Python（排班求解、xlsx 解析） |
@@ -35,9 +35,10 @@
 ```
 .
 ├── miniprogram/              # 小程序前端源码
-│   ├── pages/                # 页面：bind, classes, doc, duty, home, manual,
-│   │                         #       mine, my-timetable, notice, roster,
-│   │                         #       timetable, timetable-apply, webview
+│   ├── pages/                # 19 页：home, timetable, duty, mine, classinfo,
+│   │                         #       tool-lottery, tool-shuffle, fee, bind, manual,
+│   │                         #       speech, doc, notice, webview, roster,
+│   │                         #       attendance, attendance-history, classes, leave
 │   ├── components/           # 自定义组件（avatar-tag 等）
 │   ├── utils/                # config.js（APP_VERSION 常量）、各类工具
 │   └── data/                 # 静态数据（timetable.js 等）
@@ -81,8 +82,8 @@
 
 ## 6. `common` 共享模块与同步（极易踩坑）
 
-`cloudfunctions/common/` 是 12 个业务云函数的**共享源码真源**，但云函数部署时各自拷贝一份，
-并不运行时共享。
+`cloudfunctions/common/` 是 16 个业务云函数的**共享源码真源**（`ai-proxy` 是无依赖纯转发，豁免），
+但云函数部署时各自拷贝一份，并不运行时共享。
 
 **改了 `common/` 之后必须做：**
 
@@ -106,11 +107,11 @@ tcb fn code update <函数名> --dir . --deployMode zip -e <envId>
 > ⚠️ `scripts/deploy_all.sh` 用的是**已禁用的** `functions:deploy` 写法，已过时，**不要照抄**。
 
 ### 7.2 新建云函数
-在 `cloudbaserc.json` 的函数清单中加入条目，再：
+新函数先在 CloudBase 控制台创建（配置可在 `cloudbaserc.json` 的函数清单中登记 `envVariables` / VPC / 触发器），随后按 §7.1 用合规命令部署代码：
 ```bash
-tcb deploy --only functions
+tcb fn code update <函数名> --dir cloudfunctions/<函数名> --deployMode zip -e <envId>
 ```
-（首次创建只能走 `cloudbaserc.json` + `tcb deploy`，`fn deploy` 不会自动建函数。）
+> ⚠️ **严禁 `tcb deploy --only functions`**（RULES-RECURRENCE M6）：它会整体覆盖云端配置、清空 `DB_*` 环境变量。部署只用 `tcb fn code update`，随后 `tcb fn detail` 复核环境变量与 VPC。
 
 ### 7.3 超管后台 admin-web
 ```bash
@@ -140,8 +141,9 @@ node scripts/deploy-admin-web.js
 | `bash scripts/check_closeout.sh` | 发版收尾复核（D1–D7 七项：版本常量 / 文档 / 门禁 / 深色 / 审核后关闭等） |
 | `node scripts/check-<xxx>.js` | 单门口禁（批跑红时**必须单跑复核**） |
 
-门禁覆盖 80+ 项：页面注册、wxss 官方 wcsc 真编译、云函数触发器覆盖、班级数据隔离、
-权限委托、AI 预算、admin-web 网关前缀 / 导入 DDL、HTML 课表解析器等。
+门禁覆盖 250+ 项（`scripts/check-*.js`，由 `run_all_gates.sh` 自动发现）：页面注册、wxss 官方 wcsc 真编译、
+云函数触发器覆盖、班级数据隔离、权限委托、AI 预算、admin-web 网关前缀 / 导入 DDL、HTML 课表解析器、
+代码铁律（`check-code-iron-rules`）等。
 
 > ⚠️ **批跑偶发非 0（如 `check-wxss`）但单跑必绿**，属已知抖动，不是回归，别据此改代码。
 
@@ -149,11 +151,12 @@ node scripts/deploy-admin-web.js
 
 ## 9. 版本与发布流程（含 GitHub 同步）
 
-- **版本常量**：`miniprogram/utils/config.js` 的 `APP_VERSION`（对外版本号，如 `1.0.6.5`）；
+- **版本常量**：`miniprogram/utils/config.js` 的 `APP_VERSION`（对外版本号，四段式，如 `1.0.9.41`）；
   内部版本号（如 `v0.7.39`）与对外号的映射见 `CHANGELOG.md`。
 - **发版 bump 后**，按顺序执行（已建立的 GitHub 同步约定）：
   ```bash
-  git add -A
+  git status -sb                      # 先看清工作区，再精确 add 本轮文件（禁 git add -A，见 M6）
+  git add miniprogram/utils/config.js CHANGELOG.md outputs/vx.y.z-更新说明.md
   git commit -m "版本 x.y.z 说明"
   git tag vx.y.z                      # 仅「已上传微信平台」的版本才打 tag
   git push origin main --tags
@@ -214,8 +217,8 @@ node scripts/deploy-admin-web.js          # 后台部署
 tcb db execute -e <envId> -s "<单条SQL>"  # 特权通道执行（一次一条）
 bash scripts/run_sql_file.sh scripts/<file>.sql
 
-# 版本
-git add -A && git commit -m "..." && git tag vx.y.z && git push origin main --tags
+# 版本（禁 git add -A：先 git status -sb，再精确 add 本轮文件，见 M6）
+git status -sb && git add <改动文件> && git commit -m "..." && git tag vx.y.z && git push origin main --tags
 ```
 
 ---
@@ -224,15 +227,16 @@ git add -A && git commit -m "..." && git tag vx.y.z && git push origin main --ta
 
 | 文档 | 内容 |
 |---|---|
-| `docs/archive/班级任务安排助理-MVP产品开发文档.md` | 产品整体设计（已归入冷归档） |
-| `自动排班规则与后台操作指引.md` | 排班算法与后台操作 |
-| `微信订阅消息接入指引.md` | 订阅消息接入 |
-| `网页管理后台-使用说明.md` | admin-web 使用与架构 |
-| `用户协议与隐私政策.md` / `隐私保护指引-填写说明.md` | 合规 |
-| `备案-服务内容备注文案.md` | ICP 备案 |
-| `AI 一键生成值日表-提示词与配置说明.md` | AI 排班提示词 |
+| `docs/permissions.md` | 权限能力位真源与授权说明 |
+| `docs/自动排班规则与后台操作指引.md` | 排班算法与后台操作 |
+| `docs/微信订阅消息接入指引.md` | 订阅消息接入 |
+| `docs/网页管理后台-使用说明.md` | admin-web 使用与架构 |
+| `docs/用户协议与隐私政策.md` / `docs/隐私保护指引-填写说明.md` | 合规 |
+| `docs/备案-服务内容备注文案.md` | ICP 备案 |
+| `docs/AI 一键生成值日表-提示词与配置说明.md` | AI 排班提示词 |
+| `docs/archive/` | 冷归档：MVP 产品/需求/设计稿、历史 HANDOFF/DECISIONS/RELEASE-STATUS、脱敏更新日志（仅供查史，非现役口径） |
 
-版本细节见根目录 `CHANGELOG.md`。
+版本细节见根目录 `CHANGELOG.md`；交接状态见 `HANDOFF.md`。
 
 ---
 

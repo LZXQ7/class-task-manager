@@ -141,8 +141,11 @@ function call(name, action, payload, opt) {
                均在 resolve 之前同步完成，保证紧接着的页面 setData 读到的是一致状态。 */
             if (cache) {
               try {
-                if (isWrite) cache.clear();
-                else if (doCache) cache.write(cacheKey, data);
+                /* P1-1：写操作按域失效（埋点等豁免）；旧缓存模块无 invalidateFor 时兜底全清。 */
+                if (isWrite) {
+                  if (typeof cache.invalidateFor === 'function') cache.invalidateFor(name, action);
+                  else if (typeof cache.clear === 'function') cache.clear();
+                } else if (doCache) cache.write(cacheKey, data);
               } catch (e) { console.error('[request] cache 写入失败（不影响本次结果）', e); }
             }
             resolve(data);
@@ -150,7 +153,8 @@ function call(name, action, payload, opt) {
           }
           const err = mkErr(r.errCode, r.errMsg || '请求失败', r.data);
           if (r.errCode === 40001 || r.errCode === 40002) emit('needBind', err);
-          if (needToast && r.errCode !== 40001 && r.errCode !== 40002) {
+          // 50003 = 云端瞬时 DB 不可用（可重试），交给 run() 退避重试；先别弹 toast。
+          if (needToast && r.errCode !== 40001 && r.errCode !== 40002 && r.errCode !== 50003) {
             wx.showToast({ title: err.errMsg || '请求失败', icon: 'none', duration: 2000 });
           }
           reject(err);
@@ -180,8 +184,10 @@ function call(name, action, payload, opt) {
 
   function run(attempt) {
     return invoke().catch((err) => {
-      // 冷启动偶发超时/网络抖动 → errCode -1；短退避重试 1~2 次，避免雪崩
-      if (maxRetry > 0 && attempt <= maxRetry && err && err.errCode === -1) {
+      // 冷启动偶发超时/网络抖动 → errCode -1；云端瞬时 DB 不可用 → errCode 50003。
+      // 两者都只重试**读请求**（maxRetry>0），写请求绝不重放（M1/M5 幂等边界）。
+      if (maxRetry > 0 && attempt <= maxRetry && err
+          && (err.errCode === -1 || err.errCode === 50003)) {
         const delay = 400 * attempt;
         return new Promise((res) => setTimeout(res, delay)).then(() => run(attempt + 1));
       }

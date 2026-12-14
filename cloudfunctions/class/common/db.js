@@ -70,9 +70,63 @@ function createRaw() {
     //   → 写库），叠加 8s 超时 + 重试就顶满客户端 20s 上限（errCode -504005
     //   "invoking task timed out after 20 seconds" + 云端 FUNCTIONS_TIME_LIMIT_EXCEEDED）。
     //   3s 足够覆盖偶发慢，又能让失败快速暴露、走下方重试白名单快速重建连接池。
+    //   ⚠️ P1-2（2026-12-08）：降到 2500ms 并配合下方 4 次指数退避，覆盖 Serverless MySQL
+    //     3~8s 冷唤醒窗口；单次 0ms 立即重试是过去 185 次 50000 报错的真凶。
     //   ⚠️ 这里是**真源**（`cloudfunctions/common/db.js`），改完必须跑 `node scripts/sync-common.js`。
-    connectTimeout: 3000
+    connectTimeout: 2500
   });
+}
+
+/* ============================================================
+ * P1-2：指数退避 + 抖动 + singleflight 建连（2026-12-08 性能速赢包）
+ * ------------------------------------------------------------
+ * 参数暴露为可变对象，门禁可在加载生产源码后覆写 delays=[0,0,0,0]、jitter=0 加速回放。
+ * ============================================================ */
+const RETRY = { delays: [300, 800, 1800, 3500], jitter: 200 };
+const CONNECT_PHASE_ERRORS = ['ECONNREFUSED', 'ETIMEDOUT', 'ER_CON_COUNT_ERROR'];
+const MID_SQL_ERRORS = ['PROTOCOL_CONNECTION_LOST', 'ECONNRESET', 'EPIPE'];
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function backoff(attempt) {
+  const base = RETRY.delays[Math.min(attempt, RETRY.delays.length - 1)] || 0;
+  return sleep(base + Math.floor(Math.random() * (RETRY.jitter || 0)));
+}
+
+/**
+ * 是否允许重放这条语句：
+ *  · SELECT 幂等，6 类瞬时连接错都可重放；
+ *  · 非 SELECT 仅「建连阶段就失败」（ECONNREFUSED/ETIMEDOUT/ER_CON_COUNT_ERROR）可重放，
+ *    SQL 已发出后的中途断连（LOST/RESET/EPIPE）绝不自动重放，严守幂等边界。
+ */
+function replayable(sql, e) {
+  const code = (e && e.code) || '';
+  if (CONNECT_PHASE_ERRORS.indexOf(code) >= 0) return true;
+  if (MID_SQL_ERRORS.indexOf(code) >= 0 && /^\s*SELECT\b/i.test(String(sql))) return true;
+  return false;
+}
+
+/** 瞬时连接错耗尽 ⇒ 附 errCode=50003（前端读取可重试一次），保留原生 code 供诊断 */
+function markTransient(e) {
+  if (e && isTransientConnError(e) && e.errCode === undefined) {
+    try { e.errCode = 50003; } catch (err) { console.error('[db] 冻结 Error 无法附加 errCode', err); }
+  }
+  return e;
+}
+
+/* singleflight 建连：并发请求同时撞死连接时，合并为一次 dropPool + 重建，
+ * 防止刚醒来的 MySQL 被并发风暴再次打挂。 */
+let rebuilding = null;
+function dropAndRebuild() {
+  if (!rebuilding) {
+    rebuilding = (async () => {
+      dropPool();
+      return getRaw();
+    })().then((v) => { rebuilding = null; return v; }, (e) => { rebuilding = null; throw e; });
+  }
+  return rebuilding;
 }
 
 /** 取当前池（懒建单例）；dropPool() 置空后下一次调用重建 */
@@ -86,7 +140,7 @@ function dropPool() {
   const old = raw;
   raw = null;
   if (old && typeof old.end === 'function') {
-    try { old.end().catch(() => {}); } catch (e) { /* 老池已死：忽略 */ }
+    try { old.end().catch(() => {}); } catch (e) { console.error('[db] 老连接池关闭异常', e); }
   }
 }
 
@@ -97,14 +151,20 @@ function dropPool() {
 function getPool() {
   return {
     query: async (sql, args) => {
-      try {
-        return await getRaw().query(sql, args);
-      } catch (e) {
-        if (!isTransientConnError(e)) throw e;
-        // ② 死连接重试一次：先丢整池再新建，保证重试用的必然是新连接
-        dropPool();
-        return getRaw().query(sql, args);
+      const maxRetry = RETRY.delays.length;   // 4 次重试
+      for (let attempt = 0; attempt <= maxRetry; attempt++) {
+        try {
+          return await getRaw().query(sql, args);
+        } catch (e) {
+          // SQL 语义错（ER_BAD_FIELD_ERROR 等）原样抛出，绝不重试
+          if (!isTransientConnError(e)) throw e;
+          // 不可重放（写语句中途断连）或重试耗尽 ⇒ 标记 50003 交前端重试
+          if (!replayable(sql, e) || attempt >= maxRetry) throw markTransient(e);
+          await backoff(attempt);
+          await dropAndRebuild();   // singleflight：并发只建一次新池
+        }
       }
+      return null; // 理论不可达（循环内必 return / throw）
     },
     getConnection: async () => {
       let lastErr = null;
@@ -123,15 +183,15 @@ function getPool() {
           await conn.ping();
           return conn;
         } catch (e) {
-          try { conn.release(); } catch (e2) { /* 连接已死：忽略 */ }
+          try { conn.release(); } catch (e2) { console.error('[db] 连接释放异常', e2); }
           lastErr = e;
           if (!isTransientConnError(e)) throw e;
           dropPool();
         }
       }
-      throw lastErr;
+      throw markTransient(lastErr);
     }
   };
 }
 
-module.exports = { getPool };
+module.exports = { getPool, RETRY, replayable, markTransient };

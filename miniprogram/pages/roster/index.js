@@ -23,6 +23,7 @@ const theme = require('../../utils/theme');
 const request = require('../../utils/request');
 const shared = require('../../utils/shared-element');
 const motion = require('../../utils/motion');
+const dq = require('../../utils/date-quick');
 
 /**
  * 筛选作用域 → 空态文案（2026-10-24：新增 A/B 组后占位提示要跟着作用域走，
@@ -330,6 +331,8 @@ Page({
     /** 请假区间（YYYY-MM-DD）；打开弹层时默认今天 */
     leaveStart: '',
     leaveEnd: '',
+    /** 2026-12-13：今天 / 明天 / 后天快捷胶囊，开弹层现算、不落 storage */
+    quickDates: [],
     leaveKw: '',
     /** 选人列表（按搜索词过滤后的学生） */
     leaveCands: [],
@@ -1160,6 +1163,7 @@ _clockNow() {
       leavePane: '',
       leaveStart: today,
       leaveEnd: today,
+      quickDates: dq.quickPills(now),
       leaveKw: '',
       // 时段每次开弹层都回落到「全天」（空数组 = 全天）
       leavePeriods: [],
@@ -1336,10 +1340,21 @@ _clockNow() {
     });
   },
 
-  /** 原生日期选择（dataset.kind = start | end） */
+  /** 原生日期选择（dataset.kind = start | end）；开始晚于结束时结束日期顺延对齐 */
   onLeaveDate(e) {
-    const key = e.currentTarget.dataset.kind === 'end' ? 'leaveEnd' : 'leaveStart';
-    this.setData({ [key]: e.detail.value });
+    const isEnd = e.currentTarget.dataset.kind === 'end';
+    const key = isEnd ? 'leaveEnd' : 'leaveStart';
+    const patch = { [key]: e.detail.value };
+    if (!isEnd) patch.leaveEnd = dq.alignRange(e.detail.value, this.data.leaveEnd);
+    this.setData(patch);
+  },
+
+  /** 今天 / 明天 / 后天：起止设为同一天（开弹层现算，不落 storage） */
+  onQuickLeaveDate(e) {
+    const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '';
+    const hit = (this.data.quickDates || []).find(x => x.key === key);
+    if (!hit) return;
+    this.setData({ leaveStart: hit.date, leaveEnd: hit.date });
   },
 
   /** 点某位同学 → 确认 → 按当前区间登记请假 */

@@ -61,6 +61,94 @@ function cacheable(name, action) {
   return !!ALLOW[String(name) + '.' + String(action)];
 }
 
+/* ============================================================
+ * P1-1：分域失效（2026-12-08 性能速赢包）
+ * ------------------------------------------------------------
+ * 过去任何写操作都走 clear() 全站核爆：埋点 stat.track 每 1.5s 就把预热缓存全删光。
+ * 现在写操作按 name.action 只失效相关域；未映射的写仍兜底 clear()（安全优先）。
+ * ⚠️ 这里的「不清」白名单只豁免**失效动作**，不改变 request.js 的 isWrite 判定
+ *    （保留演示班拦写、读请求不重试等语义，M1 同源）。
+ * ============================================================ */
+const NO_INVALIDATE = {
+  'stat.track': 1, 'media.msgPopupSeen': 1, 'media.appNoticeSeen': 1
+};
+
+/* 域 → 该域覆盖的缓存接口（精确 name.action） */
+const DOMAINS = {
+  countdown: ['adjust.countdownList'],
+  fee: ['fee.getSummary'],
+  leave: ['adjust.leaveBoard', 'adjust.leaveSummary', 'adjust.leaveMyList',
+    'adjust.leavePendingList', 'duty.today', 'duty.myStats', 'duty.myList'],
+  schedule: ['schedule.listWeek', 'schedule.manualBoard', 'schedule.speechBoard',
+    'course.listWeek', 'course.allSessions', 'course.calendar',
+    'duty.today', 'duty.myStats', 'duty.myList'],
+  member: ['member.stats', 'member.list'],
+  class: ['class.list', 'class.detail'],
+  media: ['media.msgList', 'media.msgRecycleList'],
+  config: ['config.get']
+};
+
+/** 写动作 → 需要失效的域（前缀匹配，覆盖同族动作；null = 未知写，兜底全清） */
+function domainsFor(name, action) {
+  const k = String(name) + '.' + String(action);
+  if (NO_INVALIDATE[k]) return [];
+  if (k.indexOf('adjust.countdown') === 0) return ['countdown'];
+  if (k.indexOf('fee.') === 0) return ['fee'];
+  if (k.indexOf('adjust.leave') === 0 || k.indexOf('adjust.swap') === 0) return ['leave', 'schedule'];
+  if (k.indexOf('schedule.') === 0 || k.indexOf('course.') === 0 || k.indexOf('duty.') === 0) return ['schedule'];
+  if (k.indexOf('member.') === 0) return ['member'];
+  if (k.indexOf('class.') === 0) return ['class', 'config'];
+  if (k.indexOf('media.') === 0) return ['media'];
+  if (k.indexOf('config.') === 0) return ['config'];
+  return null;
+}
+
+/** 某条缓存 key 是否属于给定域（key 形状：rqc:name|action|mid|cid|demo|switched|{payload}） */
+function keyInDomains(key, domains) {
+  const parts = String(key).split('|');
+  if (parts.length < 2 || parts[0].indexOf(PREFIX) !== 0) return false;
+  const apiKey = parts[0].slice(PREFIX.length) + '.' + parts[1];
+  return domains.some((d) => (DOMAINS[d] || []).indexOf(apiKey) >= 0);
+}
+
+/**
+ * 按域失效：只删除受影响域的缓存键；未映射写动作 → 全清（安全兜底）。
+ * 内存同步清（保证紧接着的 setData 读到一致态）；Storage 异步删（不阻塞主线程）。
+ */
+function invalidateFor(name, action) {
+  const domains = domainsFor(name, action);
+  if (!domains || !domains.length) {
+    if (domains === null) clear();
+    return; // 显式豁免（埋点等）：什么都不清
+  }
+  const drop = (key) => {
+    if (!keyInDomains(key, domains)) return false;
+    try {
+      if (typeof getApp === 'function') {
+        const app = getApp();
+        const g = app && app.globalData;
+        if (g && g._reqCache) delete g._reqCache[key];
+      }
+    } catch (e) { console.error('[req-cache] 缓存操作降级', e); }
+    storageRemove(key);
+    return true;
+  };
+  try {
+    if (typeof getApp === 'function') {
+      const app = getApp();
+      const g = app && app.globalData;
+      if (g && g._reqCache) Object.keys(g._reqCache).forEach(drop);
+    }
+  } catch (e) { console.error('[req-cache] 缓存操作降级', e); }
+  if (storageOk()) {
+    try {
+      const info = wx.getStorageInfoSync && wx.getStorageInfoSync();
+      const keys = (info && info.keys) || [];
+      keys.forEach((k) => { if (typeof k === 'string' && k.indexOf(PREFIX) === 0) drop(k); });
+    } catch (e) { console.error('[req-cache] 缓存操作降级', e); }
+  }
+}
+
 /** 身份维度：当前成员 id + 正在查看的班级 id（拿不到时 0，沙盒下也安全） */
 function identity() {
   let app = null;
@@ -97,6 +185,22 @@ function makeKey(name, action, payload) {
 /** Storage 是否可用（vm 沙盒里 wx 是桩，没有 getStorageSync） */
 function storageOk() {
   return typeof wx !== 'undefined' && wx && typeof wx.getStorageSync === 'function';
+}
+
+/* P1-1：Storage 写/删改异步，避免主线程同步 IO 阻塞。
+ * 真机 wx.setStorage/wx.removeStorage 可用时走异步；门禁桩只提供 *Sync 时走同步兜底，
+ * 因此 check-request-cache / check-cache-crypto 的既有断言仍然有效（同一份代码两条路径）。 */
+function storageSet(key, val) {
+  if (typeof wx !== 'undefined' && wx && typeof wx.setStorage === 'function') {
+    try { wx.setStorage({ key, data: val, fail() {} }); return; } catch (e) { console.error('[req-cache] 异步存储不可用，落回同步', e); }
+  }
+  wx.setStorageSync(key, val);
+}
+function storageRemove(key) {
+  if (typeof wx !== 'undefined' && wx && typeof wx.removeStorage === 'function') {
+    try { wx.removeStorage({ key, fail() {} }); return; } catch (e) { console.error('[req-cache] 异步存储不可用，落回同步', e); }
+  }
+  wx.removeStorageSync(key);
 }
 
 /** 读缓存：内存优先，其次 Storage；带 TTL。命中返回 data，否则 null */
@@ -142,7 +246,7 @@ function read(key, ttl) {
           wx.removeStorageSync(key);
         }
       }
-    } catch (e) { /* Storage / 解密异常当未命中 */ }
+    } catch (e) { console.error('[req-cache] 缓存读取异常，按未命中处理', e); }
   }
   if (memSlot && memSlot[key]) delete memSlot[key];
   return null;
@@ -161,7 +265,7 @@ function write(key, data) {
         memSlot[key] = rec;
       }
     }
-  } catch (e) { /* 内存不可用不影响 Storage */ }
+  } catch (e) { console.error('[req-cache] 内存缓存不可用，退回 Storage', e); }
   if (storageOk()) {
     const ck = cacheKeyOf();
     /* 密钥缺失（未登录 / 老版本 auth 未下发）⇒ 不写明文！宁可失去跨重启缓存，也不裸奔。 */
@@ -170,9 +274,16 @@ function write(key, data) {
         const plain = JSON.stringify(rec);
         if (plain.length * 2 <= MAX_BYTES) {
           const enc = crypto.encrypt(plain, ck);
-          if (enc) wx.setStorageSync(key, { n: enc.nonce, c: enc.ct, t: rec.t });
+          if (enc) {
+            /* P1-1：真机走异步 setStorage（不阻塞主线程）；门禁桩只有 *Sync 时落回原同步分支。 */
+            if (typeof wx.setStorage === 'function') {
+              wx.setStorage({ key, data: { n: enc.nonce, c: enc.ct, t: rec.t }, fail() {} });
+            } else {
+              wx.setStorageSync(key, { n: enc.nonce, c: enc.ct, t: rec.t });
+            }
+          }
         }
-      } catch (e) { /* 超限 / Storage 满 / 加密失败：静默跳过，缓存是纯优化 */ }
+      } catch (e) { console.error('[req-cache] 缓存写入失败，静默跳过', e); }
     }
   }
 }
@@ -187,18 +298,18 @@ function clear() {
       const app = getApp();
       if (app && app.globalData) app.globalData._reqCache = {};
     }
-  } catch (e) { /* no-op */ }
+  } catch (e) { console.error('[req-cache] 缓存操作降级', e); }
   if (storageOk()) {
     try {
       const info = wx.getStorageInfoSync && wx.getStorageInfoSync();
       const keys = (info && info.keys) || [];
       keys.forEach(k => {
         if (typeof k === 'string' && k.indexOf(PREFIX) === 0) {
-          try { wx.removeStorageSync(k); } catch (e) { /* no-op */ }
+          try { storageRemove(k); } catch (e) { console.error('[req-cache] 缓存操作降级', e); }
         }
       });
-    } catch (e) { /* no-op */ }
+    } catch (e) { console.error('[req-cache] 缓存操作降级', e); }
   }
 }
 
-module.exports = { PREFIX, DEFAULT_TTL, ALLOW, cacheable, identity, stable, makeKey, read, write, clear };
+module.exports = { PREFIX, DEFAULT_TTL, ALLOW, NO_INVALIDATE, DOMAINS, domainsFor, cacheable, identity, stable, makeKey, read, write, clear, invalidateFor };

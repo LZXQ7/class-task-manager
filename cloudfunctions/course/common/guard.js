@@ -8,6 +8,7 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 
 const { getPool } = require('./db');
 const { BizError } = require('./resp');
+const week = require('./week');   // P1-4：复用 week.memo 做 60s 元数据热缓存
 /* 能力权限唯一真源（2026-12-07）：本文件继续提供**基础谓词**，
  * 「哪个能力由哪些谓词组成」只在 perms-registry.js 声明一处（M1）。 */
 const permsRegistry = require('./perms-registry');
@@ -48,17 +49,21 @@ async function getContext(event) {
     throw new BizError(40001, '调用来源校验失败');
   }
   const pool = getPool();
-  const [rows] = await pool.query('SELECT * FROM member WHERE openid = ? LIMIT 1', [openid]);
+  /* P1-4：普通鉴权合并为 1 条 SQL —— member 主查 + impersonation 子查询（仍按**调用者
+   * openid** 键，M1/门禁 ⑥）。仅当映射目标与真实账号不同时才多查一次目标成员；
+   * 未绑定演示态走下方独立分支，行为逐字不变。 */
+  const [rows] = await pool.query(
+    'SELECT m.*, (SELECT member_id FROM impersonation WHERE openid = ? LIMIT 1) AS impersonated_id ' +
+    'FROM member m WHERE m.openid = ? LIMIT 1', [openid, openid]
+  );
   let real = rows[0] || null;
   let member = real;
   let impersonated = false;
-  if (real) {
-    const [imp] = await pool.query('SELECT member_id FROM impersonation WHERE openid = ? LIMIT 1', [openid]);
-    if (imp.length && imp[0].member_id !== real.id) {
-      const [r2] = await pool.query('SELECT * FROM member WHERE id = ? LIMIT 1', [imp[0].member_id]);
-      if (r2.length) { member = r2[0]; impersonated = true; }
-    }
-  } else {
+  const impId = real ? Number(rows[0].impersonated_id) || 0 : 0;
+  if (impId && impId !== real.id) {
+    const [r2] = await pool.query('SELECT * FROM member WHERE id = ? LIMIT 1', [impId]);
+    if (r2.length) { member = r2[0]; impersonated = true; }
+  } else if (!real) {
     /* 未绑定但存在演示态映射（reviewDemo 免绑定体验 / 超管 switchDemo 的免绑定预览）：
        直接以映射目标为生效身份，使「体验版无需绑定」成立（2026-10-29）。
        该映射始终指向演示班 104 共享账号，绝不波及真实班级。 */
@@ -380,9 +385,12 @@ function isLeaveApprover(member) {
  * 演示班级集合（2026-10-28 演示环境隔离）：class.is_demo=1 的班级。
  * 「演示班级」范畴 = 审核体验班级 + 免密体验班级，二者最终都落到同一批演示班。
  */
-async function demoClassIds(pool) {
-  const [rows] = await pool.query('SELECT id FROM `class` WHERE is_demo = 1');
-  return rows.map(r => Number(r.id));
+function demoClassIds(pool, opt) {
+  // P1-4：演示班集合几个月不变，60s 容器缓存即可；Stale-If-Error 挡 DB 瞬断。
+  return week.memo('demoIds', async () => {
+    const [rows] = await pool.query('SELECT id FROM `class` WHERE is_demo = 1');
+    return rows.map(r => Number(r.id));
+  }, opt);
 }
 
 /**
@@ -391,11 +399,13 @@ async function demoClassIds(pool) {
  * 演示身份全程只可见演示班数据，彻底屏蔽真实班级。
  * @returns {Promise<boolean>}
  */
-async function isDemoMember(pool, ctx) {
+async function isDemoMember(pool, ctx, knownDemoIds) {
   const me = ctx && (ctx.member || ctx.realMember);
   if (!me) return false;
   if (me.is_review_demo === 1) return true;
-  const ids = await demoClassIds(pool);
+  // P1-3：调用方若已取过演示班集合（且带 60s 缓存，见 demoClassIds），直接复用，
+  // 避免同一请求里重复查 `class WHERE is_demo=1`。不传时行为逐字不变。
+  const ids = knownDemoIds || await demoClassIds(pool);
   return ids.includes(Number(me.class_id));
 }
 

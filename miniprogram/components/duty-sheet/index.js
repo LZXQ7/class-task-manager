@@ -10,6 +10,7 @@
  */
 const api = require('../../utils/api');
 const util = require('../../utils/util');
+const ms = require('../../utils/member-search');
 
 const REASONS = [
   { key: 'COURSE', text: '有课冲突' },
@@ -53,6 +54,9 @@ Component({
     /* 换班 / 请假 */
     adjusting: '',          // '' | 'SWAP' | 'LEAVE' | 'REASSIGN'
     candidates: [],
+    /** 2026-12-13：搜索只派生展示数组，candidates 原数组与提交语义不变 */
+    candidateKw: '',
+    displayCandidates: [],
     toMemberId: 0,
     reason: 'OTHER',
     reasons: REASONS,
@@ -67,7 +71,7 @@ Component({
     'show, dutyId': function (show, dutyId) {
       if (show && dutyId) this._load(dutyId);
       if (!show) {
-        this.setData({ adjusting: '', candidates: [], toMemberId: 0 });
+        this.setData({ adjusting: '', candidates: [], candidateKw: '', displayCandidates: [], toMemberId: 0 });
       }
     },
     /* 底部操作条有无：三种形态（可操作 / 还原换人 / 调整中）全靠它决定 footer 是否渲染 */
@@ -160,6 +164,16 @@ Component({
       }));
     },
 
+    /** 搜索只派生展示数组：原 candidates 不动，选中回填与提交仍读原数组 */
+    _refreshDisplay() {
+      this.setData({ displayCandidates: ms.displayMembers(this.data.candidates, this.data.candidateKw) });
+    },
+
+    onCandidateSearch(e) {
+      const kw = (e && e.detail && e.detail.value) || '';
+      this.setData({ candidateKw: kw }, () => this._refreshDisplay());
+    },
+
     onClose() { this.triggerEvent('close'); },
 
     /**
@@ -207,13 +221,13 @@ Component({
       if (!d) return;
       if (type === 'DUAL') {
         // 双向对调：候选来自值日页已加载的整周名单，不需要再发一次请求
-        this.setData({ adjusting: type, candidates: this._dualCandidates(), toMemberId: 0 });
+        this.setData({ adjusting: type, candidates: this._dualCandidates(), toMemberId: 0, candidateKw: '' }, () => this._refreshDisplay());
         return;
       }
       if (type === 'SWAP' || type === 'REASSIGN' || type === 'ADD') {
         api.swapCandidates({ dutyId: d.id }, { loading: '加载中' })
           .then((list) => {
-            this.setData({ adjusting: type, candidates: this._decorateCandidates(list), toMemberId: 0 });
+            this.setData({ adjusting: type, candidates: this._decorateCandidates(list), toMemberId: 0, candidateKw: '' }, () => this._refreshDisplay());
           })
           .catch(() => {});
       } else {
@@ -235,7 +249,7 @@ Component({
     },
 
     onCancelAdjust() {
-      this.setData({ adjusting: '', candidates: [], toMemberId: 0 });
+      this.setData({ adjusting: '', candidates: [], candidateKw: '', displayCandidates: [], toMemberId: 0 });
     },
 
     onSubmitAdjust() {
@@ -283,7 +297,7 @@ Component({
         p = api.scheduleReassign({ dutyId: d.id, toMemberId: this.data.toMemberId });
       }
       p.then((res) => {
-        this.setData({ submitting: false, adjusting: '' });
+        this.setData({ submitting: false, adjusting: '', candidateKw: '', displayCandidates: [] });
         // REASSIGN / 超管直接换人：原地替换、无需对方确认；普通成员 SWAP 才提示「等待确认」
         const direct = res && res.direct;
         util.toast({
