@@ -1,13 +1,5 @@
 /**
- * P5 · 手动排班（超级管理员，全屏非 Tab）
- * ------------------------------------------------------------
- * 与值日页（P4）的分工：
- *   P4 是「看结果」——只列出已有值日的课次；
- *   P5 是「改结果」——列出本周**全部课次**（含尚无值日的空课次），
- *   可以直接把某个同学安排到某节课值日，也能换人 / 移除 / 发布。
- *
- * 硬规则（分组课只在对应组、同一天不重复、请假不排）由云函数强制校验，
- * 这里只做「不可选」的前置提示，避免用户白点。
+ * P5 · 手动排班（值日排班 · 核心选人与状态流委托 utils/schedule-board-core）
  */
 const api = require('../../utils/api');
 const util = require('../../utils/util');
@@ -15,125 +7,75 @@ const mem = require('../../utils/mem');
 const swipe = require('../../utils/swipe');
 const theme = require('../../utils/theme');
 const gaps = require('../../utils/schedule-gaps');
+const board = require('../../utils/schedule-board-core');
 
-/* 2026-12-07 方案二：已排同学的动作项（统一站内 bottom-sheet，替代原生 ActionSheet） */
 const ACT_ITEMS = ['换人', '双向对调', '移除值日'];
 
-Page({
-  data: {
-    /* 首帧主题：同步注入，不等 onLoad 的异步 setData（深色模式不闪浅色） */
-    tClass: theme.rootClass(),
-    statusBarHeight: 20,
-    loading: true,
-    failed: false,
+const CFG = {
+  memberRowId: 'dutyId',
+  pickerIdKey: 'pickerDutyId',
+  swapRowKey: 'dutyId',
+  checkLeave: true,
+  showTestTag: true, // 选人列表标出「测试账号」
+  inSessionText: '已在此课次',
+  swapWhereLabel: (d, s) => util.weekdayCn(d.weekday) + ' ' + util.whenText(s.kind, s.period),
+  swapTitle: (day, s) => '双向对调 · ' + day.weekdayText + ' ' + util.whenText(s.kind, s.period),
+  pickTitle: (mode, day, s) => (mode === 'REASSIGN' ? '换人' : '添加值日') + ' · ' + day.weekdayText + ' ' + util.whenText(s.kind, s.period)
+};
 
-    week: 1,
-    totalWeeks: 16,
-    current: 1,
-    termStart: '',
-    /** 2026-12-03 方案一：周次快选弹层与网格（必须同步进 page-meta 滚动锁） */
+Page({
+  data: Object.assign(board.initData({
+    tClass: theme.rootClass(),
+    swipeCls: '',
     weekPickerShow: false,
     weekList: [],
-    published: false,
-
-    /** 2026-12-07 方案二：当周缺口快筛（纯展示层，不影响保存/发布的全量口径） */
     daysRaw: [],
     unfilledCount: 0,
     onlyUnfilled: false,
-    /** 已排同学统一动作表（替代原生 wx.showActionSheet） */
     actSheetShow: false,
     actItems: ACT_ITEMS,
-    actName: '',
     actDate: '',
     actSid: 0,
     actDutyId: 0,
-    days: [],
-    stats: { total: 0, people: 0, sessions: 0 },
-    busy: false,
-
-    /** 左右滑动切周的方向性动画 class：由 utils/swipe.js 下发，写进数据区容器 */
-    swipeCls: '',
-
-    /* 选人弹层 */
-    pickerShow: false,
-    pickerTitle: '',
-    pickerMode: 'ADD',        // ADD | REASSIGN
-    pickerSession: null,
-    pickerDutyId: 0,
-    pickerCount: 0,
-    /** 姓名自动补全的候选（name + 可搜索的 sub + 不可选态） */
-    pickerItems: [],
-    kw: '',
-    list: [],
-    submitting: false
-  },
+    pickerDutyId: 0
+  })),
 
   onLoad() {
     const app = getApp();
-    theme.mount(this);   // 深色模式（C-4）：挂 t-light / t-dark 到本页根节点
-    const cfg = app.globalData.config || {};
+    theme.mount(this);
+    const c = app.globalData.config || {};
     this.setData({
       statusBarHeight: app.globalData.statusBarHeight || 20,
-      termStart: cfg.termStart || '',
-      totalWeeks: cfg.totalWeeks || 16,
-      current: cfg.currentWeek || 1,
-      week: cfg.currentWeek || 1
+      termStart: c.termStart || '', totalWeeks: c.totalWeeks || 16,
+      current: c.currentWeek || 1, week: c.currentWeek || 1
     });
   },
-
-  onUnload() {
-    theme.unmount(this);   // 深色模式（C-4）：摘掉主题订阅
-    // 二级页返回即销毁：切周动画的定时器还在跑就会对已销毁实例 setData
-    swipe.cancel(this);
-  },
-
+  onUnload() { theme.unmount(this); swipe.cancel(this); },
   onShow() {
     const app = getApp();
     if (app.track) app.track.pageView('manual');
-    // 登录是异步的：首屏可能还没拿到身份。等就绪后再拉，避免被 40001 打回。
-    // 只在 onShow 里拉一次（onLoad 不拉），否则冷启动会重复请求。
     const run = () => this.load();
     if (app && app.globalData && !app.globalData.authChecked) app.ready().then(run);
     else run();
   },
 
-  /** 缓存键：统一由 utils/mem 的 keys 构造（与 app 后台预热同源） */
   _memKey() { return mem.keys.manual(this.data.week); },
-
-  /** 值日表即将被改动 → 作废「值日页 + 手动排班页」的缓存（见 utils/mem） */
   _invalidateDuty() { mem.invalidateSchedule(this.data.week); },
 
   load() {
-    /*
-     * 二级页 navigateBack 后就被销毁了，所以「上次的内容」只能从内存缓存拿。
-     * 命中就先渲染出来 —— 再进这一页时不必再等一次（很可能正在冷启动的）云函数，
-     * 也就没有了「点进去先卡一下、先白一片」。
-     * 缓存缺失（首次进入 / 换周）才真的显示骨架。
-     */
     const key = this._memKey();
     const cached = mem.read(key);
     const hasContent = !!cached;
     if (hasContent) this._paint(cached);
     else this.setData({ loading: true, failed: false });
-
     api.scheduleManualBoard({ week: this.data.week }, { toast: false })
-      .then((r) => {
-        mem.write(key, r);
-        this._paint(r);
-      })
-      .catch((e) => {
-        this.setData({ loading: false, failed: !hasContent });
-        // 这里是超管**改数据**的地方：即便屏幕上还有上次的内容，也要明说刷新失败，
-        // 免得他对着旧名单做操作。
-        util.toast(this._errText(e));
-      });
+      .then((r) => { mem.write(key, r); this._paint(r); })
+      .catch((e) => { this.setData({ loading: false, failed: !hasContent }); util.toast(board.errText(e)); });
   },
 
-  /** 把服务端返回的名单铺到界面上（首次拉取与缓存命中共用） */
   _paint(r) {
     this.setData({
-      loading: false,
-      failed: false,
+      loading: false, failed: false,
       published: !!(r && r.published),
       daysRaw: (r && r.days) || [],
       roster: (r && r.roster) || [],
@@ -142,34 +84,24 @@ Page({
     this._applyView();
   },
 
-  /** 缺口快筛只作用于展示视图：daysRaw 始终是后端全量，发布/保存口径不变 */
   _applyView() {
     const g = gaps.deriveGaps(this.data.daysRaw, 'manual');
     let shown = g.activeDays;
     if (this.data.onlyUnfilled) {
-      shown = shown
-        .map(d => Object.assign({}, d, { sessions: (d.sessions || []).filter(s => s.unfilled) }))
-        .filter(d => d.sessions.length);
+      shown = shown.map((d) => Object.assign({}, d, { sessions: (d.sessions || []).filter((s) => s.unfilled) }))
+        .filter((d) => d.sessions.length);
     }
     this.setData({ days: this._decorateDays(shown), unfilledCount: g.unfilledCount });
   },
-
-  onToggleUnfilled() {
-    this.setData({ onlyUnfilled: !this.data.onlyUnfilled }, () => this._applyView());
-  },
+  onToggleUnfilled() { this.setData({ onlyUnfilled: !this.data.onlyUnfilled }, () => this._applyView()); },
 
   _decorateDays(days) {
-    return (days || []).map(d => Object.assign({}, d, {
-      weekdayText: util.weekdayCn(d.weekday),
-      dateText: util.md(d.date),
-      sessions: (d.sessions || []).map(s => {
-        const members = (s.members || []).map(m => Object.assign({}, m, {
-          seqText: m.seq ? String(m.seq) : '·'
-        }));
+    return (days || []).map((d) => Object.assign({}, d, {
+      weekdayText: util.weekdayCn(d.weekday), dateText: util.md(d.date),
+      sessions: (d.sessions || []).map((s) => {
+        const members = (s.members || []).map((m) => Object.assign({}, m, { seqText: m.seq ? String(m.seq) : '·' }));
         return Object.assign({}, s, {
-          members,
-          // 保洁课次（kind='CLEAN'）显示「18点前」，其它课次显示「第 N 节」
-          whenText: util.whenText(s.kind, s.period),
+          members, whenText: util.whenText(s.kind, s.period),
           full: members.length >= (s.dutyCount || 1),
           countText: members.length + '/' + (s.dutyCount || 1)
         });
@@ -182,15 +114,8 @@ Page({
     if (wk < 1 || wk > this.data.totalWeeks) return;
     const delta = wk - Number(this.data.week);
     if (!delta) return;
-    /*
-     * 换周统一带方向性动画（滑动 / 点箭头 / 周次选择器同一条路，见 utils/swipe.js）：
-     * 先让旧内容朝手指方向滑走 160ms，再换数据，新内容从反方向滑入。
-     * 越界（第 1 周还往右滑 / 最后一周还往左滑）由 shift 拦下，只播回弹、不换数据。
-     */
     swipe.shift(this, delta, (w) => this._applyWeek(w));
   },
-
-  /* ---------------- 周次快选弹层（2026-12-03 方案一） ---------------- */
   onWeekPick() {
     const list = [];
     const total = Number(this.data.totalWeeks) || 16;
@@ -198,27 +123,16 @@ Page({
     this.setData({ weekList: list, weekPickerShow: true });
   },
   onWeekPickerClose() { this.setData({ weekPickerShow: false }); },
-  /** 选周统一走 onWeekChange（与箭头/滑动/回本周同一条路） */
   onPickWeek(e) {
     const wk = Number(e.currentTarget.dataset.week);
     if (!wk || wk < 1 || wk > (Number(this.data.totalWeeks) || 16)) return;
     this.setData({ weekPickerShow: false });
     this.onWeekChange({ detail: { week: wk } });
   },
-
-  /** 真正换周（动画 out 段结束后才被回调） */
-  _applyWeek(wk) {
-    this.setData({ week: wk });
-    this.load();
-  },
-
-  /** 左右滑动切周（左滑 = 下一周，右滑 = 上一周）。与箭头按钮同一条路径。 */
-  _shiftWeek(delta) {
-    this.onWeekChange({ detail: { week: Number(this.data.week) + delta } });
-  },
+  _applyWeek(wk) { this.setData({ week: wk }); this.load(); },
+  _shiftWeek(delta) { this.onWeekChange({ detail: { week: Number(this.data.week) + delta } }); },
   onSwipeStart(e) { swipe.begin(this, e); },
   onSwipeEnd(e) {
-    // 选人弹层的 DOM 就在页面根节点里，滑动会冒泡上来，必须挡掉
     if (this.data.pickerShow) return;
     if (this.data.actSheetShow || this.data.weekPickerShow) return;
     const dir = swipe.end(this, e);
@@ -226,179 +140,24 @@ Page({
     else if (dir === 'next') this._shiftWeek(1);
   },
 
-  /* ---------------- 选人 ---------------- */
-  onAdd(e) {
-    const ds = e.currentTarget.dataset;
-    this._openPicker('ADD', ds.date, Number(ds.sid), 0);
-  },
-
-  /* 2026-12-07 方案二：点已排同学 → 统一站内 bottom-sheet（深色模式不白板、样式可控） */
+  onAdd(e) { const ds = e.currentTarget.dataset; this._openPicker('ADD', ds.date, Number(ds.sid), 0); },
   onMemberTap(e) {
     const ds = e.currentTarget.dataset;
     const dutyId = Number(ds.dutyid);
     if (!dutyId) return;
-    this.setData({
-      actSheetShow: true,
-      actName: String(ds.name || ''),
-      actDate: ds.date || '',
-      actSid: Number(ds.sid) || 0,
-      actDutyId: dutyId
-    });
+    this.setData({ actSheetShow: true, actName: String(ds.name || ''), actDate: ds.date || '', actSid: Number(ds.sid) || 0, actDutyId: dutyId });
   },
-
   onActSheetClose() { this.setData({ actSheetShow: false }); },
+  onActReassign() { const d = this.data; this.setData({ actSheetShow: false }); this._openPicker('REASSIGN', d.actDate, d.actSid, d.actDutyId); },
+  onActSwap() { const d = this.data; this.setData({ actSheetShow: false }); this._openPicker('SWAP', d.actDate, d.actSid, d.actDutyId); },
+  onActRemove() { const id = Number(this.data.actDutyId) || 0; this.setData({ actSheetShow: false }); if (id) this._removeDuty(id); },
 
-  onActReassign() {
-    const d = this.data;
-    this.setData({ actSheetShow: false });
-    this._openPicker('REASSIGN', d.actDate, d.actSid, d.actDutyId);
-  },
-
-  onActSwap() {
-    const d = this.data;
-    this.setData({ actSheetShow: false });
-    this._openPicker('SWAP', d.actDate, d.actSid, d.actDutyId);
-  },
-
-  onActRemove() {
-    const id = Number(this.data.actDutyId) || 0;
-    this.setData({ actSheetShow: false });
-    if (id) this._removeDuty(id);
-  },
-
-  _openPicker(mode, date, sessionId, dutyId) {
-    const day = this.data.days.find(d => d.date === date);
-    if (!day) return;
-    const session = (day.sessions || []).find(s => s.sessionId === sessionId);
-    if (!session) return;
-
-    const leaveIds = day.leaveIds || [];
-    const inSession = {};
-    (session.members || []).forEach(m => { inSession[m.memberId] = true; });
-
-    /* 双向对调（1.0.8.69）：候选 = 本周已排在其他场次的人（带场次标注），
-       排除同一课次的人（对调自己没意义）与本人。对调要拿到对方那条 duty.id，
-       所以候选项上挂 dutyId，选中后由 _submit 取出。 */
-    if (mode === 'SWAP') {
-      /* 🔴 候选必须来自全量 daysRaw：this.data.days 是 onlyUnfilled 过滤后的展示态，
-         开启「只看未满」后已满课次的人会整体丢失（M3 静默失败）。同时先跳过当前场次
-         与当前行本人，避免同人跨场次混入候选或被 byMember 误覆盖成错误 dutyId。 */
-      const self = (session.members || []).find(m => m.dutyId === dutyId);
-      const selfMemberId = self ? self.memberId : 0;
-      const byMember = {};
-      (this.data.daysRaw || []).forEach(d => {
-        (d.sessions || []).forEach(s => {
-          if (d.date === date && s.sessionId === sessionId) return;   // 当前课次
-          (s.members || []).forEach(m => {
-            if (!m.memberId || m.dutyId === dutyId) return;
-            if (m.memberId === selfMemberId) return;                   // 本人（含跨场次行）
-            const label = util.weekdayCn(d.weekday) + ' ' + util.whenText(s.kind, s.period);
-            if (!byMember[m.memberId]) byMember[m.memberId] = { id: m.memberId, name: m.name || '', dutyId: m.dutyId, where: label };
-          });
-        });
-      });
-      const all = Object.keys(byMember).map(k => byMember[k]).filter(x => x.dutyId);
-      this.pickerAll = all.map(x => Object.assign({}, x, { seqText: '', disabled: false, badge: '', badgeBad: false }));
-      this._swapCandidates = all;
-      this.setData({
-        pickerShow: true, pickerMode: mode, pickerSession: session, pickerDutyId: dutyId,
-        pickerCount: all.length,
-        pickerItems: all.map(x => ({ id: x.id, name: x.name, sub: x.where, disabled: false })),
-        pickerTitle: '双向对调 · ' + day.weekdayText + ' ' + util.whenText(session.kind, session.period),
-        kw: '', submitting: false
-      });
-      this._filter();
-      return;
-    }
-
-    const all = this.data.roster.map(r => {
-      // 已在本课次的 → 不可选（换人时也不会把原值日生换回他自己）
-      const inThis = !!inSession[r.id];
-      const onLeave = leaveIds.indexOf(r.id) >= 0;
-      const groupBad = !!(session.groupScope && r.groupTag !== session.groupScope);
-      // 注：手动排版放开重复排班（2026-10-21）—— 当天/当周已有值日的人也可再次被安排，不再前置置灰。
-      //     仅保留「已在本课次 / 已请假 / 分组不符」三种不可选。
-      const disabled = inThis || onLeave || groupBad;
-      let badge = '';
-      if (inThis) badge = '已在此课次';
-      else if (onLeave) badge = '已请假';
-      else if (groupBad) badge = '限 ' + session.groupScope + ' 组';
-      return Object.assign({}, r, {
-        seqText: r.seq ? String(r.seq) : '·',
-        disabled,
-        badge,
-        badgeBad: inThis || onLeave || groupBad
-      });
-    });
-
-    this.pickerAll = all;
-    /* 2026-11-14 姓名自动补全：把候选 + 可选状态 + 副信息（学号/分组/已排次数）
-       一起交给 <name-autocomplete>，由它做实时过滤与高亮。
-       ⚠️ sub 拼成一句可搜索的文本：姓名搜不到时还能按学号/分组搜。 */
-    /* 2026-12-07 方案二：从当周 days 现算「今天已有 / 本周已排 N 次」软提示；
-     * 本周未排的排到前面，但**不置灰不阻断**（特殊连排场景仍可选）。 */
-    const hints = gaps.loadHints(this.data.daysRaw, date);
-    const acItems = gaps.sortByLoad(all.map(r => ({
-      id: r.id,
-      name: r.name,
-      sub: gaps.hintSub(
-        (r.seq ? String(r.seq) + ' 号 · ' : '') +
-        (r.test ? '测试账号 · ' : '') +
-        (r.groupTag || '') + ' 组' +
-        (r.badge ? ' · ' + r.badge : ''),
-        hints[r.id]
-      ),
-      disabled: r.disabled
-    })), hints);
-    this.setData({
-      pickerShow: true,
-      pickerMode: mode,
-      pickerSession: session,
-      pickerDutyId: dutyId,
-      pickerCount: all.length,
-      pickerItems: acItems,
-      pickerTitle: (mode === 'REASSIGN' ? '换人' : '添加值日') + ' · ' + day.weekdayText + ' ' + util.whenText(session.kind, session.period),
-      kw: '',
-      submitting: false
-    });
-    this._filter();
-  },
-
-  /** 自动补全：关键词变化（组件内部已实时过滤，这里只同步状态） */
-  onPickerKw(e) {
-    this.setData({ kw: String(e.detail.value || '') });
-    this._filter();
-  },
-
-  /** 自动补全：选中一项（组件抛 { id }） */
-  onPickAcMember(e) {
-    const id = Number(e.detail && e.detail.id);
-    if (!id) return;
-    this.onPickMember({ currentTarget: { dataset: { id: id } } });
-  },
-
-  _filter() {
-    const kw = String(this.data.kw || '').trim();
-    const all = this.pickerAll || [];
-    const list = kw
-      ? all.filter(x => x.name.indexOf(kw) >= 0 || String(x.seq).indexOf(kw) === 0)
-      : all;
-    this.setData({ list });
-  },
-
-  onPickMember(e) {
-    if (this.data.submitting) return;
-    const id = Number(e.currentTarget.dataset.id);
-    const item = (this.data.list || []).find(x => x.id === id);
-    if (!item || item.disabled) {
-      if (item && item.badge) util.toast(item.badge + '，不可选择');
-      return;
-    }
-    this._submit(id);
-  },
-
+  _openPicker(mode, date, sessionId, dutyId) { board.openPicker(this, mode, date, sessionId, dutyId, CFG); },
+  onPickerKw(e) { this.setData({ kw: String(e.detail.value || '') }); board.filterPicker(this); },
+  onPickAcMember(e) { const id = Number(e.detail && e.detail.id); if (id) this.onPickMember({ currentTarget: { dataset: { id } } }); },
+  onPickMember(e) { board.pickMember(this, e, (id) => this._submit(id)); },
   onPickerClose() { this.setData({ pickerShow: false }); },
-  onPickerClear() { this.setData({ kw: '' }); this._filter(); },
+  onPickerClear() { this.setData({ kw: '' }); board.filterPicker(this); },
 
   _submit(memberId) {
     const session = this.data.pickerSession || {};
@@ -407,71 +166,40 @@ Page({
     this._invalidateDuty();
     let p;
     if (mode === 'SWAP') {
-      const other = (this._swapCandidates || []).find(x => x.id === memberId);
-      if (!other || !other.dutyId) {
-        this.setData({ submitting: false });
-        util.toast('对方场次信息缺失，请刷新重试');
-        return;
-      }
+      const other = (this._swapCandidates || []).find((x) => x.id === memberId);
+      if (!other || !other.dutyId) { this.setData({ submitting: false }); util.toast('对方场次信息缺失，请刷新重试'); return; }
       p = api.scheduleSwap({ dutyIdA: this.data.pickerDutyId, dutyIdB: other.dutyId });
     } else if (mode === 'REASSIGN') {
       p = api.scheduleReassign({ dutyId: this.data.pickerDutyId, toMemberId: memberId });
     } else {
       p = api.scheduleAddManual({ sessionId: session.sessionId, week: this.data.week, memberId });
     }
-    p.then(() => {
-      this.setData({ submitting: false, pickerShow: false });
-      util.toast(mode === 'SWAP' ? '已对调' : (mode === 'REASSIGN' ? '已换人' : '已安排值日'));
-      this.load();
-    }).catch((e) => {
-      this.setData({ submitting: false });
-      util.toast(this._errText(e));
-    });
+    board.runSubmit(this, p, '已安排值日');
   },
-
   _removeDuty(dutyId) {
-    const that = this;
-    util.confirm('移除后该同学不再负责这节值日', '移除值日').then(ok => {
+    util.confirm('移除后该同学不再负责这节值日', '移除值日').then((ok) => {
       if (!ok) return;
-      that._invalidateDuty();
+      this._invalidateDuty();
       api.scheduleRemove({ dutyId }, { loading: '处理中' })
-        .then(() => { util.toast('已移除'); that.load(); })
-        .catch((e) => util.toast(that._errText(e)));
+        .then(() => { util.toast('已移除'); this.load(); })
+        .catch((e) => util.toast(board.errText(e)));
     });
   },
-
-  /* ---------------- 发布 ---------------- */
   onPublish() {
     if (this.data.busy) return;
-    const that = this;
     this.setData({ busy: true });
     this._invalidateDuty();
-    api.schedulePublish({ week: this.data.week }, { loading: '发布中' })
-      .then(() => { that.setData({ busy: false }); util.toast('本周值日已发布'); that.load(); })
-      .catch((e) => { that.setData({ busy: false }); util.toast(that._errText(e)); });
+    board.runBusyAction(this, api.schedulePublish({ week: this.data.week }, { loading: '发布中' }), '本周值日已发布');
   },
-
   onUnpublish() {
     if (this.data.busy) return;
-    const that = this;
-    util.confirm('撤回后班级将暂时看不到本周值日', '撤回发布').then(ok => {
+    util.confirm('撤回后班级将暂时看不到本周值日', '撤回发布').then((ok) => {
       if (!ok) return;
-      that.setData({ busy: true });
-      that._invalidateDuty();
-      api.scheduleUnpublish({ week: that.data.week }, { loading: '处理中' })
-        .then(() => { that.setData({ busy: false }); util.toast('已撤回发布'); that.load(); })
-        .catch((e) => { that.setData({ busy: false }); util.toast(that._errText(e)); });
+      this.setData({ busy: true });
+      this._invalidateDuty();
+      board.runBusyAction(this, api.scheduleUnpublish({ week: this.data.week }, { loading: '处理中' }), '已撤回发布');
     });
   },
-
   onReload() { this.load(); },
-
-  /** 把云函数回来的错误压成一行可读文本（带错误码） */
-  _errText(e) {
-    const code = e && (e.errCode !== undefined ? e.errCode : e.code);
-    const msg = (e && (e.errMsg || e.message)) || '操作失败，请重试';
-    return (code !== undefined && code !== null ? '[' + code + '] ' : '') + msg;
-  },
-
   noop() {}
 });

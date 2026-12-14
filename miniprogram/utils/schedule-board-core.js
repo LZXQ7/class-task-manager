@@ -1,0 +1,175 @@
+/**
+ * 排班看板共享编排助手（Stage 3 · 2026-12-14）
+ * ------------------------------------------------------------
+ * 供 pages/manual（值日排班）与 pages/speech（演讲排班）共用核心交互（M1 单一真源）：
+ *   - 选人弹层编排（openPicker）：双向对调候选派生（强制读全量 daysRaw 防缺口筛选漏候选，
+ *     跳过本场次与本人）+ 常规名册状态标记与软提示负载排序（gaps.loadHints/hintSub/sortByLoad）；
+ *   - 关键词筛选（filterPicker）、点选校验（pickMember）、增/换/调/删/发布/撤回统一状态流与错误格式化。
+ */
+'use strict';
+const util = require('./util');
+const gaps = require('./schedule-gaps');
+
+function errText(e) {
+  const code = e && (e.errCode !== undefined ? e.errCode : e.code);
+  const msg = (e && (e.errMsg || e.message)) || '操作失败，请重试';
+  return (code !== undefined && code !== null ? '[' + code + '] ' : '') + msg;
+}
+
+/** 构造排班页共享初始状态，具体页再叠自有字段 */
+function initData(extra) {
+  return Object.assign({
+    statusBarHeight: 20, loading: true, failed: false,
+    week: 1, totalWeeks: 16, current: 1, termStart: '',
+    weekPickerShow: false, weekList: [], published: false,
+    daysRaw: [], unfilledCount: 0, onlyUnfilled: false,
+    actSheetShow: false, actName: '', actDate: '', actSid: 0,
+    days: [], roster: [], stats: { total: 0, people: 0, sessions: 0 },
+    busy: false, swipeCls: '',
+    pickerShow: false, pickerTitle: '', pickerMode: 'ADD',
+    pickerSession: null, pickerCount: 0, pickerItems: [],
+    kw: '', list: [], submitting: false
+  }, extra || {});
+}
+
+/** 统一拉取回调写入状态，供两页 load() 复用 */
+function paintBoard(page, r) {
+  page.setData({
+    loading: false, failed: false,
+    published: !!(r && r.published),
+    daysRaw: (r && r.days) || [],
+    roster: (r && r.roster) || [],
+    stats: (r && r.stats) || { total: 0, people: 0, sessions: 0 }
+  });
+  page._applyView();
+}
+
+/** 统一打开选人 / 双向对调弹层 */
+function openPicker(page, mode, date, sessionId, rowId, cfg) {
+  const day = (page.data.days || []).find((d) => d.date === date);
+  if (!day) return;
+  const session = (day.sessions || []).find((s) => s.sessionId === sessionId);
+  if (!session) return;
+
+  const leaveIds = day.leaveIds || [];
+  const inSession = {};
+  (session.members || []).forEach((m) => { inSession[m.memberId] = true; });
+  const rowKey = cfg.memberRowId;
+  const pickerIdKey = cfg.pickerIdKey;
+
+  if (mode === 'SWAP') {
+    // 候选必须来自全量 daysRaw（防缺口筛选漏候选），并跳过当前场次与本人
+    const self = (session.members || []).find((m) => m[rowKey] === rowId);
+    const selfMemberId = self ? self.memberId : 0;
+    const byMember = {};
+    (page.data.daysRaw || []).forEach((d) => {
+      (d.sessions || []).forEach((s) => {
+        if (d.date === date && s.sessionId === sessionId) return;
+        (s.members || []).forEach((m) => {
+          if (!m.memberId || m[rowKey] === rowId) return;
+          if (m.memberId === selfMemberId) return;
+          if (!byMember[m.memberId]) {
+            byMember[m.memberId] = {
+              id: m.memberId,
+              name: m.name || '',
+              [cfg.swapRowKey]: m[rowKey],
+              where: cfg.swapWhereLabel(d, s)
+            };
+          }
+        });
+      });
+    });
+    const all = Object.keys(byMember).map((k) => byMember[k]).filter((x) => x[cfg.swapRowKey]);
+    page.pickerAll = all.map((x) => Object.assign({}, x, { seqText: '', disabled: false, badge: '', badgeBad: false }));
+    page._swapCandidates = all;
+    page.setData({
+      pickerShow: true, pickerMode: mode, pickerSession: session, [pickerIdKey]: rowId,
+      pickerCount: all.length,
+      pickerItems: all.map((x) => ({ id: x.id, name: x.name, sub: x.where, disabled: false })),
+      pickerTitle: cfg.swapTitle(day, session),
+      kw: '', submitting: false
+    });
+    filterPicker(page);
+    return;
+  }
+
+  const all = (page.data.roster || []).map((r) => {
+    const inThis = !!inSession[r.id];
+    const onLeave = cfg.checkLeave && leaveIds.indexOf(r.id) >= 0;
+    const groupBad = !!(session.groupScope && r.groupTag !== session.groupScope);
+    const disabled = inThis || onLeave || groupBad;
+    let badge = '';
+    if (inThis) badge = cfg.inSessionText;
+    else if (onLeave) badge = '已请假';
+    else if (groupBad) badge = '限 ' + session.groupScope + ' 组';
+    return Object.assign({}, r, { seqText: r.seq ? String(r.seq) : '·', disabled, badge, badgeBad: disabled });
+  });
+
+  page.pickerAll = all;
+  const hints = gaps.loadHints(page.data.daysRaw, date);
+  const acItems = gaps.sortByLoad(all.map((r) => ({
+    id: r.id,
+    name: r.name,
+    sub: gaps.hintSub(
+      (r.seq ? String(r.seq) + ' 号 · ' : '') +
+      (cfg.showTestTag && r.test ? '测试账号 · ' : '') +
+      (r.groupTag || '') + ' 组' +
+      (r.badge ? ' · ' + r.badge : ''),
+      hints[r.id]
+    ),
+    disabled: r.disabled
+  })), hints);
+
+  page.setData({
+    pickerShow: true, pickerMode: mode, pickerSession: session, [pickerIdKey]: rowId,
+    pickerCount: all.length, pickerItems: acItems,
+    pickerTitle: cfg.pickTitle(mode, day, session),
+    kw: '', submitting: false
+  });
+  filterPicker(page);
+}
+
+function filterPicker(page) {
+  const kw = String(page.data.kw || '').trim();
+  const all = page.pickerAll || [];
+  const list = kw ? all.filter((x) => x.name.indexOf(kw) >= 0 || String(x.seq).indexOf(kw) === 0) : all;
+  page.setData({ list });
+}
+
+function pickMember(page, e, onSubmit) {
+  if (page.data.submitting) return;
+  const id = Number(e.currentTarget.dataset.id);
+  const item = (page.data.list || []).find((x) => x.id === id);
+  if (!item || item.disabled) {
+    if (item && item.badge) util.toast(item.badge + '，不可选择');
+    return;
+  }
+  onSubmit(id);
+}
+
+function runSubmit(page, promise, addedToast) {
+  const mode = page.data.pickerMode;
+  promise.then(() => {
+    page.setData({ submitting: false, pickerShow: false });
+    util.toast(mode === 'SWAP' ? '已对调' : (mode === 'REASSIGN' ? '已换人' : addedToast));
+    page.load();
+  }).catch((e) => {
+    page.setData({ submitting: false });
+    util.toast(errText(e));
+  });
+}
+
+function runBusyAction(page, promise, okToast) {
+  promise.then(() => {
+    page.setData({ busy: false });
+    util.toast(okToast);
+    page.load();
+  }).catch((e) => {
+    page.setData({ busy: false });
+    util.toast(errText(e));
+  });
+}
+
+module.exports = {
+  errText, initData, paintBoard, openPicker, filterPicker, pickMember, runSubmit, runBusyAction
+};

@@ -18,6 +18,15 @@
 
 ---
 
+## 2026-12-14 · 第 3 阶段「代码减半与门禁提速」（门禁合并并行 / 双生体抽离 / 长注孤儿与零引用脚本清理）
+
+- **需求原话**：飞书卡片 `card#737`（Stage 3 口径确认）+ `card#739` + `card#741`（本人书面批准「先由 Antigravity 在独立分支执行第 3 阶段，额度不够再无缝接力给 WorkBuddy」）：① 将纯静态门禁按域合并到轻量共享引擎与并行 runner，确保 `bash scripts/run_all_gates.sh` 墙钟耗时 `< 5s` 且 0 失败 0 跳过、断言与变异总数不降；② 抽离 `pages/manual` × `pages/speech` 与 `adjust` × `admin-web/lib/mod-attendance` 两对业务双生体为单一真源；③ 精简 `miniprogram/utils/config.js` 历史长注（归档不删史料）、删除全仓 0 引用孤儿目录 `miniprogram/pages/timetable-apply/` 与 `miniprogram/components/hold-confirm/` 及根目录 4 遗留文件、冷归档全仓 0 引用历史脚本与非受锁迁移 SQL，活跃代码 + 脚本真源净删 `≥ 20,000` 行；严禁动线上、发版、`push main` 或启动微信开发者工具。
+- **我理解的口径**：本轮为纯工程瘦身与门禁提速，**零业务功能变更、零页面交互变更、零接口契约变更**。所删除的 `miniprogram/pages/timetable-apply/`（未在 `app.json` 注册且全仓 0 引用）与 `miniprogram/components/hold-confirm/`（1.0.9.x 请假撤销事故后已弃用且全仓 0 页面引用）均为死代码孤儿目录，删除不影响任何线上/真机可见界面。**跨领域对标**：① Jest/Vitest 多核并行测试池 + 分域 suite ≈ 本仓 `scripts/gates/{engine,worker}.js` + 7 个分域套件 + LPT 并行调度（不引任何第三方 npm 依赖）；② Monorepo 共享核心模块（`common/attendance-core.js`、`utils/schedule-board-core.js`）消除双端同口径拷贝，确保一改全生效（M1）；③ 死代码与一次性迁移脚本冷归档（`docs/archive/legacy-scripts-20261214/` 附 MANIFEST）守住活跃真源上下文预算。**二三阶推演**：二阶——删孤儿组件 `hold-confirm` 需同步把 `check-leave-cancel-tap.js` 改写为反向断言该目录不存在并将组件 `id` 属性变异锚点迁到现存 `dialog` 组件，把 `check-count-align` 中全仓 `scroll-y` 下限由 3 调整为 2（对应删去未注册孤儿页 `timetable-apply` 内的唯一孤儿 `scroll-view`）；三阶——12 份受门禁引用的 `migrate-*.sql` 与 10 个受锁固定名门禁及 `cloudfunctions/common/` 16 副本逐字节一致全部守住；`cloudfunctions/` 改动（新增 `common/attendance-core.js` 与重构 `adjust`/`admin-web`）将在交卷清单中明确列出，是否部署由本人后续另行审批。**明确不动**：不改任何现有页面视觉与交互、不部署云函数、不上传开发版/体验版、不提审发版、不 `push main`、不改线上数据库与权限、不碰 `F:\LZXQ-XCX` 与微信开发者工具/9420 端口。
+- **触发文件**：`miniprogram/pages/timetable-apply/index.wxml`（孤儿页删除）、`miniprogram/pages/timetable-apply/index.wxss`（孤儿页删除）、`miniprogram/components/hold-confirm/index.wxml`（孤儿组件删除）、`miniprogram/components/hold-confirm/index.wxss`（孤儿组件删除）、`miniprogram/pages/manual/index.js`、`miniprogram/pages/speech/index.js`、`miniprogram/utils/schedule-board-core.js`、`miniprogram/utils/config.js`、`cloudfunctions/common/attendance-core.js`、`cloudfunctions/adjust/index.js`、`cloudfunctions/admin-web/lib/mod-attendance.js`、`scripts/gates/`、`scripts/run-gates-parallel.js`、`scripts/run_all_gates.sh`、`scripts/check-suite-*.js`、`scripts/check-leave-cancel-tap.js`、`scripts/backup.js`、`DECISIONS.md`（本条）、`CHANGELOG.md`、`HANDOFF.md`。
+- **确认结果**：飞书 `card#737`（理解准确，立即开工）+ `card#741`（批准本次放开边界，先由 Antigravity 在独立分支执行第 3 阶段）；派生自干净 `main = bd59598`（1.0.9.47）的独立分支 `autoloop/feat-20261214-1413`，目标升版 `1.0.9.48`（已核本地/远端均无 `v1.0.9.48` tag），全程零线上动作。
+
+---
+
 ## 2026-12-14 · 三项体验优化（通知回执明细弹层 / 我的页值日全览直达详情 / 班费余额预扣预览与提速）
 
 - **需求原话**：本机 `miniprogram.feature idea-20261214` 派单（detail 带 `[已复述确认: card#676]`，本人 2026-12-14 09:17 拍板「三个方案都要」，原 1982-1 因回执解析故障未生效、已核实未派发，按新规 1 直接开工、不重复弹窗）：①通知回执未读/已读明细弹层（严禁加一键群发文案）；②我的页值日全览与直达详情；③班费记账余额预扣预览 + 常用备注胶囊 + 搜索清空。

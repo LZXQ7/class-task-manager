@@ -13,6 +13,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 const P = {
   adjust: 'cloudfunctions/adjust/index.js',
+  attCore: 'cloudfunctions/common/attendance-core.js',
   api: 'miniprogram/utils/api.js',
   review: 'cloudfunctions/common/review-demo.js',
   sql: 'scripts/migrate-attendance.sql',
@@ -142,7 +143,7 @@ function fails(S) {
   ck(/hint: '分钟数选填，可不填'/.test(S.pageJs), '状态选项提示语标明选填');
   ck(/rawLate > 0 \? Math\.min\(120, Math\.max\(1, Math\.round\(rawLate\)\)\) : 0/.test(S.adjust),
     '后端 attendanceSave 放宽：LATE 允许 0，填了收敛 1~120');
-  ck(/AND a\.status <> 'NORMAL'/.test(S.adjust), '后端历史明细 SQL 排除正常出勤者');
+  ck(/AND a\.status <> 'NORMAL'/.test(S.attCore) && /attCore\.queryHistoryDetail\(/.test(S.adjust), '后端历史明细 SQL 排除正常出勤者');
   ck(/\.filter\(\(x\) => x\.status === 'LEAVE' \|\| x\.status === 'LATE' \|\| x\.status === 'ABSENT'\)/.test(S.histJs),
     '历史明细前端防御过滤：仅请假/迟到/旷课（兼容后端未部署）');
   ck(/本节课全勤，无请假、迟到、旷课/.test(S.histWxml), '历史明细空态明确提示全勤');
@@ -163,19 +164,23 @@ function fails(S) {
     '首屏 / 切日期 / 切课次自动吸附课次适用组');
   ck(/groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false \}, \(\) => this\._applySessions\(\)\);/.test(S.pageJs),
     '手动切 groupFilter 不吸附，仍能查看其它组课次（并重置展示筛选态）');
-  // ③ 两端读端同源：课次 scope 过滤 + 请假权威去重
-  ck(/const gt = String\(x\.groupTag \|\| ''\);/.test(S.adjust) &&
-    /if \(\(y\.scope === 'A' \|\| y\.scope === 'B'\) && gt !== y\.scope\) return;/.test(S.adjust),
+  // ③ 两端读端同源：走 common/attendance-core 单一真源（课次 scope 过滤 + 请假权威去重）
+  ck(/const gt = String\(x\.groupTag \|\| ''\);/.test(S.attCore) &&
+    /if \(\(y\.scope === 'A' \|\| y\.scope === 'B'\) && gt !== y\.scope\) return;/.test(S.attCore) &&
+    /attCore\.queryHistory\(/.test(S.adjust),
     'adjust 汇总按课次 scope 过滤请假，不串组');
-  ck(/AND NOT EXISTS \([\s\S]{0,200}leave_request/.test(S.adjust) &&
-    /AND NOT EXISTS \([\s\S]{0,200}leave_request/.test(S.adminMod),
+  ck(/AND NOT EXISTS \([\s\S]{0,200}leave_request/.test(S.attCore) &&
+    /attCore\.queryHistory\(/.test(S.adjust) &&
+    /attCore\.queryHistory\(/.test(S.adminMod),
     '两端汇总把请假人从出勤扣除，消除重复计数');
-  ck(/if \(scope\) \{ sql \+= ' AND m\.group_tag = \?'; args\.push\(scope\); \}/.test(S.adjust) &&
-    /if \(scope\) \{ ls \+= ' AND m\.group_tag = \?'; la\.push\(scope\); \}/.test(S.adjust),
+  ck(/if \(scope\) \{ sql \+= ' AND m\.group_tag = \?'; args\.push\(scope\); \}/.test(S.attCore) &&
+    /if \(scope\) \{ ls \+= ' AND m\.group_tag = \?'; la\.push\(scope\); \}/.test(S.attCore) &&
+    /attCore\.queryHistoryDetail\(/.test(S.adjust),
     'adjust 明细考勤与请假都按课次 scope 过滤');
-  ck(/if \(scope\) \{ sql \+= ' AND m\.group_tag = \?'; args\.push\(scope\); \}/.test(S.adminMod) &&
-    /if \(scope\) \{ ls \+= ' AND m\.group_tag = \?'; la\.push\(scope\); \}/.test(S.adminMod) &&
-    /AND a\.status <> 'NORMAL'/.test(S.adminMod),
+  ck(/if \(scope\) \{ sql \+= ' AND m\.group_tag = \?'; args\.push\(scope\); \}/.test(S.attCore) &&
+    /if \(scope\) \{ ls \+= ' AND m\.group_tag = \?'; la\.push\(scope\); \}/.test(S.attCore) &&
+    /AND a\.status <> 'NORMAL'/.test(S.attCore) &&
+    /attCore\.queryHistoryDetail\(/.test(S.adminMod),
     'admin-web 明细与 adjust 同口径（scope 过滤 + 请假覆盖 NORMAL）');
   // ④ 历史标签小写类名 + 后台三处展示
   ck(/statusClass: 'hs-d-tag ' \+ String\(x\.status \|\| ''\)\.toLowerCase\(\)/.test(S.histJs) &&
@@ -245,9 +250,10 @@ function fails(S) {
   ck(/attendanceMemberStats:\s*\{[\s\S]*?guard\.requireLeaveView\(ctx\)/.test(S.adjust) &&
     /attendanceMemberDetail:\s*\{[\s\S]*?guard\.requireLeaveView\(ctx\)/.test(S.adjust),
     '两条成员只读 action 走 requireLeaveView + resolveClassId 班级隔离');
-  ck(/AND \(s\.group_scope IS NULL OR s\.group_scope = '' OR s\.group_scope = m\.group_tag\)/.test(S.adjust),
+  ck(/AND \(s\.group_scope IS NULL OR s\.group_scope = '' OR s\.group_scope = m\.group_tag\)/.test(S.attCore) &&
+    /attCore\.queryMemberStats\(/.test(S.adjust),
     '成员聚合 JOIN session 做课次 group_scope 隔离（协查缺陷②）');
-  const memberSec = S.adjust.slice(S.adjust.indexOf('attendanceMemberStats:'));
+  const memberSec = S.attCore.slice(S.attCore.indexOf('async function queryMemberStats'));
   ck(!/SUM\(a\.status = 'NORMAL'\)/.test(memberSec) &&
     /SUM\(a\.status = 'ABSENT'\) AS absentCount/.test(memberSec),
     '成员聚合只收 ABSENT/LATE，不把 NORMAL 计入异常');
@@ -416,7 +422,7 @@ variant('后端又强制至少 1 分', (V) => {
     '? Math.min(120, Math.max(1, rawLate || 1))');
 });
 variant('历史明细后端不再排除正常出勤', (V) => {
-  V.adjust = V.adjust.split("   AND a.status <> 'NORMAL'").join('   AND 1=1');
+  V.attCore = V.attCore.split("   AND a.status <> 'NORMAL'").join('   AND 1=1');
 });
 variant('历史明细前端不再防御过滤', (V) => {
   V.histJs = V.histJs.replace(".filter((x) => x.status === 'LEAVE' || x.status === 'LATE' || x.status === 'ABSENT')", '');
@@ -441,14 +447,14 @@ variant('手动切组也吸附（无法查看其它组）', (V) => {
     "groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false }, () => this._applySessions(true));");
 });
 variant('adjust 汇总请假又串组', (V) => {
-  V.adjust = V.adjust.replace("if ((y.scope === 'A' || y.scope === 'B') && gt !== y.scope) return;", '');
+  V.attCore = V.attCore.replace("if ((y.scope === 'A' || y.scope === 'B') && gt !== y.scope) return;", '');
 });
 variant('adjust 汇总又重复计数', (V) => {
-  V.adjust = V.adjust.split("AND NOT EXISTS (").join("AND 1=1 OR NOT EXISTS (");
+  V.attCore = V.attCore.split("AND NOT EXISTS (").join("AND 1=1 OR NOT EXISTS (");
 });
 variant('admin-web 明细又不排除 NORMAL（请假盖成正常）', (V) => {
-  // 两处明细（场次 / 按成员）都要翻红：replace 只改第一处会让另一处继续满足判据（假绿）
-  V.adminMod = V.adminMod.split("   AND a.status <> 'NORMAL'").join('   AND 1=1 ');
+  // 共享真源 attendance-core 与 admin-web 接线一起保护：打掉共享真源两处 NORMAL 排除即翻红
+  V.attCore = V.attCore.split("   AND a.status <> 'NORMAL'").join('   AND 1=1 ');
 });
 variant('历史标签又动态拼大写状态', (V) => {
   V.histWxml = V.histWxml.replace('class="{{d.statusClass}}"', 'class="hs-d-tag {{d.status}}"');
@@ -487,12 +493,12 @@ variant('展示层搜索污染保存集合（保存改筛 viewMembers 漏人）'
   V.pageJs = V.pageJs.replace('const scoped = (this.data.members || []).filter', 'const scoped = (this.data.viewMembers || []).filter');
 });
 variant('成员聚合去掉课次 group_scope 隔离', (V) => {
-  V.adjust = V.adjust.split("   AND (s.group_scope IS NULL OR s.group_scope = '' OR s.group_scope = m.group_tag) ").join('   AND 1=1 ');
+  V.attCore = V.attCore.split("   AND (s.group_scope IS NULL OR s.group_scope = '' OR s.group_scope = m.group_tag) ").join('   AND 1=1 ');
 });
 variant('成员聚合又把 NORMAL 算进异常', (V) => {
-  // 只改成员聚合段：attendanceHistory 本就有 ABSENT→absentCount，全局 replace 会打偏（M2）
-  const k = V.adjust.indexOf('attendanceMemberStats:');
-  V.adjust = V.adjust.slice(0, k) + V.adjust.slice(k)
+  // 只改成员聚合段：queryHistory 本就有 ABSENT→absentCount，全局 replace 会打偏（M2）
+  const k = V.attCore.indexOf('async function queryMemberStats');
+  V.attCore = V.attCore.slice(0, k) + V.attCore.slice(k)
     .replace("SUM(a.status = 'ABSENT') AS absentCount", "SUM(a.status = 'NORMAL') AS absentCount");
 });
 variant('本学期快捷区间改成硬编码日期', (V) => {

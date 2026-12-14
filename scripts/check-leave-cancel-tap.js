@@ -45,11 +45,12 @@ function check(cond, msg) {
 const F = {
   wxml: 'miniprogram/pages/roster/index.wxml',
   js: 'miniprogram/pages/roster/index.js',
-  json: 'miniprogram/pages/roster/index.json',
-  hold: 'miniprogram/components/hold-confirm/index.js'
+  json: 'miniprogram/pages/roster/index.json'
 };
 const SRC = {};
 Object.keys(F).forEach((k) => { SRC[k] = read(F[k]); });
+const HOLD_DIR_REMOVED = !fs.existsSync(path.join(ROOT, 'miniprogram/components/hold-confirm'));
+const TT_APPLY_REMOVED = !fs.existsSync(path.join(ROOT, 'miniprogram/pages/timetable-apply'));
 
 /** 全站自有组件的 js（用于「禁止 property 名为 id」这条全局判据） */
 const COMP_DIR = path.join(ROOT, 'miniprogram/components');
@@ -135,6 +136,8 @@ check(S.tapEntry, '今日名单 A/B 两组的「撤销」都绑 bindtap="onLeave
 check(S.tapHasId, '两处撤销都自带 data-id="{{item.leaveId}}"（业务 id 走 dataset，不经组件属性）');
 check(S.tapPress, '两处撤销都有 hover-class="press-shrink" 按压反馈');
 check(S.noHoldWrap, '名单里没有 <hold-confirm>（长按确认已按事故移除）');
+check(HOLD_DIR_REMOVED, '孤儿组件目录 miniprogram/components/hold-confirm 已彻底移除');
+check(TT_APPLY_REMOVED, '孤儿页面目录 miniprogram/pages/timetable-apply 已彻底移除');
 
 console.log('\n── ② 撤销链路 = 二次确认 → 真撤销 → 刷新');
 check(S.confirmsFirst, 'onLeaveCancelTap 先走 util.confirmStrict 二次确认（撤销会恢复值日，不能一点就删）');
@@ -166,9 +169,9 @@ const MUT = [
   { name: '又加回一条 onLeaveCancelHold 旧链路', probe: 'singlePath', file: 'js',
     from: 'onLeaveCancelTap(e) {',
     to: 'onLeaveCancelHold(e) {}\n  onLeaveCancelTap(e) {' },
-  { name: '组件又把业务主键写成 id 属性', probe: 'compNoIdProp', file: 'comp:hold-confirm',
-    from: 'properties: {\n    label:',
-    to: 'properties: {\n    id: { type: String, value: \'\' },\n    label:' }
+  { name: '组件又把业务主键写成 id 属性', probe: 'compNoIdProp', file: 'comp:dialog',
+    from: 'properties: {\n    // observer',
+    to: 'properties: {\n    id: { type: String, value: \'\' },\n    // observer' }
 ];
 
 MUT.forEach((mu) => {

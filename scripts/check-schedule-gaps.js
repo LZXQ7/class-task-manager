@@ -22,7 +22,9 @@ const fail = (m) => { bad++; console.log('FAIL  ' + m); };
 const p = (cond, m) => { if (cond) ok(m); else fail(m); };
 
 const UTIL_PATH = 'miniprogram/utils/schedule-gaps.js';
+const BOARD_PATH = 'miniprogram/utils/schedule-board-core.js';
 const utilSrc = read(UTIL_PATH);
+const boardSrc = stripJs(read(BOARD_PATH));
 const G = require(path.join(ROOT, UTIL_PATH));
 
 const PAGES = [
@@ -40,10 +42,13 @@ PAGES.forEach(({ key }) => {
 
 console.log('===== check-schedule-gaps：缺口快筛 / 软提示 / 双页同构 =====');
 
-/* ① 共享纯函数导出 */
+/* ① 共享纯函数与排班共享核心导出 */
 ['slotNeed', 'deriveGaps', 'loadHints', 'hintSub', 'sortByLoad'].forEach((fn) => {
   p(typeof G[fn] === 'function', '① 共享 util 导出 ' + fn);
 });
+p(/function openPicker\(/.test(boardSrc) && /function filterPicker\(/.test(boardSrc), '① 共享 schedule-board-core 导出 openPicker / filterPicker');
+p(/require\('\.\.\/\.\.\/utils\/schedule-board-core'\)/.test(S.manual.js), '① manual 接入 schedule-board-core 单一真源');
+p(/require\('\.\.\/\.\.\/utils\/schedule-board-core'\)/.test(S.speech.js), '① speech 接入 schedule-board-core 单一真源');
 
 /* ② 两页静态接线（严格同构） */
 PAGES.forEach(({ key, kind }) => {
@@ -61,8 +66,9 @@ PAGES.forEach(({ key, kind }) => {
   p(/onToggleUnfilled/.test(s.js) && /bindtap="onToggleUnfilled"/.test(s.wxml), tag + ' 缺口快筛按钮接线');
   p(/缺口 \{\{unfilledCount\}\}/.test(s.wxml), tag + ' 底部条显示缺口数');
   p(/unfilledCount === 0/.test(s.wxml) && /已全部排满/.test(s.wxml), tag + ' 全部补满给友好提示而非空白页');
-  p(/gaps\.loadHints\(/.test(s.js) && /gaps\.hintSub\(/.test(s.js) && /gaps\.sortByLoad\(/.test(s.js),
-    tag + ' 选人器三处软提示全部接线');
+  const hasHintsDirect = /gaps\.loadHints\(/.test(s.js) && /gaps\.hintSub\(/.test(s.js) && /gaps\.sortByLoad\(/.test(s.js);
+  const hasHintsViaCore = /board\.openPicker\(/.test(s.js) && /gaps\.loadHints\(/.test(boardSrc) && /gaps\.hintSub\(/.test(boardSrc) && /gaps\.sortByLoad\(/.test(boardSrc);
+  p(hasHintsDirect || hasHintsViaCore, tag + ' 选人器三处软提示全部接线');
   p(!/wx\.showActionSheet/.test(s.js), tag + ' 已弃用原生 wx.showActionSheet');
   p(/onMemberTap/.test(s.js) && /onActSwap/.test(s.js) && /onActRemove/.test(s.js), tag + ' 统一动作表 handler 齐全');
   p(/actSheetShow/.test(s.wxml) && /page-style="\{\{[^}]*actSheetShow/.test(s.wxml), tag + ' page-meta 含 actSheetShow');
@@ -131,8 +137,9 @@ else {
 }
 ['manual', 'speech'].forEach((key) => {
   const js = S[key].js;
-  const mutJs = mutate(js, 'gaps.loadHints(', 'gaps.noLoadHints(');
-  if (mutJs === js) fail('④ 变异锚点未命中：' + key + ' loadHints');
+  const target = /gaps\.loadHints\(/.test(js) ? js : boardSrc;
+  const mutJs = mutate(target, 'gaps.loadHints(', 'gaps.noLoadHints(');
+  if (mutJs === target) fail('④ 变异锚点未命中：' + key + ' loadHints');
   else p(!/gaps\.loadHints\(/.test(mutJs), '④ 变异自证：' + key + ' 去掉软提示 → 本门禁会红');
   const wxml = S[key].wxml;
   const mutXml = mutate(wxml, 'bindtap="onToggleUnfilled"', 'bindtap="noop"');

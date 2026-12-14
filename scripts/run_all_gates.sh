@@ -20,25 +20,5 @@ if ! node scripts/normalize-eol.js >/dev/null 2>&1; then
   exit 1
 fi
 
-pass=0; fail=0; failed=""
-for f in scripts/check-*.js; do
-  name=$(basename "$f")
-  ok=0
-  for try in 1 2 3; do
-    if node "$f" >/dev/null 2>&1; then ok=1; break; fi
-    sleep 1
-  done
-  if [ "$ok" = "1" ]; then
-    pass=$((pass+1))
-  else
-    fail=$((fail+1)); failed="$failed $name"
-    echo "[FAIL] $name"
-  fi
-done
-echo "=============================="
-echo "门禁 通过=$pass 失败=$fail"
-if [ -n "$failed" ]; then
-  echo "失败项:$failed"
-  exit 1
-fi
-echo "全绿"
+# 2026-12-14 Stage 3：接入多核 LPT 并行执行器（保留 4 个 git 门禁串行通道与单脚本重试≤2防抖）
+exec node scripts/run-gates-parallel.js

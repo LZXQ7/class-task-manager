@@ -51,7 +51,7 @@ const DIRS = ['miniprogram', 'cloudfunctions', 'scripts', 'docs', 'preview', '.w
    所以发版必改的 CHANGELOG 两份也必须进来（此前漏收，改了没有任何快照）；
    HANDOFF.md（跨 session 交接件）同理 —— 它是「继续」的唯一准星，
    漏收的后果是 `--restore` 之后接手方拿不到主线状态（v0.7.21 补收）。 */
-const FILES = ['project.config.json', 'schedule_solver.py', 'CHANGELOG.md', 'CHANGELOG-DETAIL.md', 'HANDOFF.md'];
+const FILES = ['project.config.json', 'CHANGELOG.md', 'CHANGELOG-DETAIL.md', 'HANDOFF.md'];
 
 /* 目录名黑名单（出现在路径任意一层即跳过） */
 const SKIP_DIRS = new Set(['node_modules', '__pycache__', '_verify', 'backups', '.git']);

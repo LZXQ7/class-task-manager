@@ -14,6 +14,7 @@ const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 const ADJUST = read('cloudfunctions/adjust/index.js');
+const ATT_CORE = read('cloudfunctions/common/attendance-core.js');
 const API = read('miniprogram/utils/api.js');
 const HIST_JS = read('miniprogram/pages/attendance-history/index.js');
 const MOD = read('cloudfunctions/admin-web/lib/mod-attendance.js');
@@ -41,13 +42,19 @@ function makeRunner(S) {
       return [FIX.att];
     }
   };
+  const notTestFn = (a) => (a ? a + '.' : '') + "student_no NOT LIKE '0000000000%'";
+  const coreMod = { exports: {} };
+  new Function('module', 'exports', 'require', S.attCore)(
+    coreMod, coreMod.exports, (id) => (id === './test-account' ? { NOT_TEST: notTestFn } : require(id))
+  );
+  const attCore = coreMod.exports;
   const fn = new Function(
-    'guard', 'getPool', 'normDate', 'BizError', 'notTest', 'week', 'ATT_STATUS',
+    'guard', 'getPool', 'normDate', 'BizError', 'notTest', 'week', 'ATT_STATUS', 'attCore',
     'return async (payload, ctx) => {' + body + '\n};'
   )(guard, () => pool, (v) => String(v == null ? '' : v).slice(0, 10), BizError,
-    (a) => (a ? a + '.' : '') + "student_no NOT LIKE '0000000000%'",
+    notTestFn,
     { dateStr: (v) => String(v == null ? '' : v).slice(0, 10) },
-    ['NORMAL', 'LATE', 'ABSENT']);
+    ['NORMAL', 'LATE', 'ABSENT'], attCore);
   return fn;
 }
 
@@ -91,15 +98,18 @@ async function check(S) {
   }
 
   const sec = S.adjust.slice(S.adjust.indexOf('attendanceMemberStats:'), S.adjust.indexOf('attendanceMemberDetail:'));
+  const coreSec = S.attCore.slice(S.attCore.indexOf('async function queryMemberStats'), S.attCore.indexOf('async function queryMemberDetail'));
   ck(/guard\.requireLeaveView\(ctx\)/.test(sec) && /guard\.resolveClassId\(pool, ctx, payload\)/.test(sec),
     '同闸：requireLeaveView + resolveClassId 班级隔离');
-  ck(/m\.status <> 'DISABLED'/.test(sec) && /m\.group_tag <> 'X'/.test(sec) && /notTest\('m'\)/.test(sec),
+  ck(/attCore\.queryMemberStats\(/.test(sec) && /attCore\.queryMemberStats\(/.test(S.mod),
+    'adjust 与 admin-web 共用 common/attendance-core.queryMemberStats 单一真源');
+  ck(/m\.status <> 'DISABLED'/.test(coreSec) && /m\.group_tag <> 'X'/.test(coreSec) && /NOT_TEST\('m'\)/.test(coreSec),
     '在读学生 + 排除辅导员/测试账号');
-  ck(/AND \(s\.group_scope IS NULL OR s\.group_scope = '' OR s\.group_scope = m\.group_tag\)/.test(sec),
+  ck(/AND \(s\.group_scope IS NULL OR s\.group_scope = '' OR s\.group_scope = m\.group_tag\)/.test(coreSec),
     '课次 group_scope 隔离（单组课不串组）');
-  ck(!/SUM\(a\.status = 'NORMAL'\)/.test(sec) && /LIMIT 200/.test(sec),
+  ck(!/SUM\(a\.status = 'NORMAL'\)/.test(coreSec) && /LIMIT 200/.test(coreSec),
     '不收 NORMAL + 返回上限');
-  ck(/l\.status = 'APPROVED'/.test(sec) && /l\.start_date <= \? AND l\.end_date >= \?/.test(sec),
+  ck(/l\.status = 'APPROVED'/.test(coreSec) && /l\.start_date <= \? AND l\.end_date >= \?/.test(coreSec),
     '请假以 leave_request APPROVED 为权威且区间重叠');
   ck(/attendanceMemberStats: C\('adjust', 'attendanceMemberStats'\)/.test(S.api) &&
     /attendanceMemberDetail: C\('adjust', 'attendanceMemberDetail'\)/.test(S.api) &&
@@ -113,7 +123,7 @@ async function check(S) {
 }
 
 (async () => {
-  const S = { adjust: ADJUST, api: API, histJs: HIST_JS, mod: MOD, idx: IDX, app: APP };
+  const S = { adjust: ADJUST, attCore: ATT_CORE, api: API, histJs: HIST_JS, mod: MOD, idx: IDX, app: APP };
   const base = await check(S);
   base.forEach((m) => console.log('FAIL  ' + m));
   console.log('基础判据：' + (base.length ? base.length + ' 项未通过' : '全部通过'));
@@ -128,21 +138,20 @@ async function check(S) {
     console.log((ok ? 'PASS  ' : 'FAIL  ') + '变异「' + name + '」' + (ok ? '被抓到' : '没被抓到（假绿）'));
   }
   await variant('异常降序被改成按学号升序', (V) => {
-    V.adjust = V.adjust.replace('anomaly: a.absent + a.late + leave', 'anomaly: a.absent + a.late + leave /* keep */')
-      .replace('.sort((x, y) => y.anomaly - x.anomaly || x.studentNo.localeCompare(y.studentNo));',
-        '.sort((x, y) => x.studentNo.localeCompare(y.studentNo));');
+    V.attCore = V.attCore.replace('.sort((x, y) => y.anomaly - x.anomaly || x.studentNo.localeCompare(y.studentNo));',
+      '.sort((x, y) => x.studentNo.localeCompare(y.studentNo));');
   });
   await variant('请假数被抹零', (V) => {
-    const k = V.adjust.indexOf('attendanceMemberStats:');
-    V.adjust = V.adjust.slice(0, k) + V.adjust.slice(k).replace('const leave = lv[id] || 0;', 'const leave = 0;');
+    const k = V.attCore.indexOf('async function queryMemberStats');
+    V.attCore = V.attCore.slice(0, k) + V.attCore.slice(k).replace('const leave = lv[id] || 0;', 'const leave = 0;');
   });
   await variant('课次 group_scope 隔离被删', (V) => {
-    V.adjust = V.adjust.split("   AND (s.group_scope IS NULL OR s.group_scope = '' OR s.group_scope = m.group_tag) ").join('   AND 1=1 ');
+    V.attCore = V.attCore.split("   AND (s.group_scope IS NULL OR s.group_scope = '' OR s.group_scope = m.group_tag) ").join('   AND 1=1 ');
   });
   await variant('测试账号过滤被删', (V) => {
-    const k = V.adjust.indexOf('attendanceMemberStats:');
-    const section = V.adjust.slice(k).split("notTest('m')").join('1=1');
-    V.adjust = V.adjust.slice(0, k) + section;
+    const k = V.attCore.indexOf('async function queryMemberStats');
+    const section = V.attCore.slice(k).split("NOT_TEST('m')").join("'1=1'");
+    V.attCore = V.attCore.slice(0, k) + section;
   });
   await variant('后台成员路由丢权限', (V) => {
     V.idx = V.idx.replace("app.get('/api/attendance/member-stats', requirePerm('attendance')", "app.get('/api/attendance/member-stats'");
