@@ -31,11 +31,11 @@ const PORT = 9420;
 const CLI = path.normalize(process.env.WX_CLI || 'C:/Program Files (x86)/Tencent/微信web开发者工具/cli.bat');
 const DRY = process.argv.includes('--dry-run');
 const ROUTES = [
-  { name: '首页', url: '/pages/home/index' },
-  { name: '值日', url: '/pages/duty/index' },
-  { name: '课表', url: '/pages/timetable/index' },
-  { name: '请假', url: '/pages/leave/index' },
-  { name: '班费', url: '/pages/fee/index' }
+  { name: '首页', slug: 'home', tab: true, url: '/pages/home/index' },
+  { name: '值日', slug: 'duty', tab: true, url: '/pages/duty/index' },
+  { name: '课表', slug: 'timetable', tab: true, url: '/pages/timetable/index' },
+  { name: '请假', slug: 'leave', tab: false, url: '/pages/leave/index' },
+  { name: '班费', slug: 'fee', tab: false, url: '/pages/fee/index' }
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -114,15 +114,42 @@ async function formal() {
     if (!mp) throw new Error('连接自动化端口 ' + PORT + ' 超时，CLI: ' + cliLog.slice(-400));
     console.log('  [OK] 已连接微信开发者工具自动化端口 ' + PORT);
 
+    // 等待小程序首屏就绪（刚连接 9420 时编译/首屏初始化可能尚未完成，立即 switchTab 会 reject）
+    let curPage = null;
+    const readyDeadline = Date.now() + 15000;
+    while (Date.now() < readyDeadline) {
+      try {
+        curPage = await mp.currentPage();
+        if (curPage && curPage.path) break;
+      } catch (_) {}
+      await sleep(500);
+    }
+    console.log('  [OK] 首屏就绪: ' + (curPage ? curPage.path : 'unknown'));
+
+    const errStr = (e) => (e && e.message) ? e.message : JSON.stringify(e);
     const perf = [], shots = [];
     for (let i = 0; i < ROUTES.length; i++) {
       const r = ROUTES[i];
       const t0 = Date.now();
-      try { await mp.switchTab({ url: r.url }); } catch (_) { await mp.navigateTo({ url: r.url }); }
-      await sleep(600);
-      perf.push({ route: r.name, switchMs: Date.now() - t0 });
-      const light = path.join(OUT, 'screenshots-mp', String(i + 1).padStart(2, '0') + '-' + r.name + '-light.png');
-      await mp.screenshot({ path: light });
+      const targetPath = r.url.replace(/^\//, '');
+      const nowPage = await mp.currentPage().catch(() => null);
+      if (!nowPage || nowPage.path !== targetPath) {
+        if (r.tab) {
+          try { await mp.switchTab(r.url); }
+          catch (_) { await mp.reLaunch(r.url); }
+        } else {
+          try { await mp.navigateTo(r.url); }
+          catch (_) { await mp.reLaunch(r.url); }
+        }
+      }
+      await sleep(800);
+      perf.push({ route: r.name, url: r.url, switchMs: Date.now() - t0 });
+      const light = path.join(OUT, 'screenshots-mp', String(i + 1).padStart(2, '0') + '-' + r.slug + '-light.png');
+      try {
+        await mp.screenshot({ path: light });
+      } catch (e) {
+        throw new Error('截图失败(' + r.name + '): ' + errStr(e));
+      }
       shots.push(light);
       // 主题切换：用 mp.evaluate 在小程序 App 上下文安全探测 setTheme 钩子，无钩子则明确跳过（不伪造）
       let dark = null;
@@ -138,7 +165,7 @@ async function formal() {
       } catch (_) { darkOn = false; }
       if (darkOn) {
         await sleep(300);
-        dark = path.join(OUT, 'screenshots-mp', String(i + 1).padStart(2, '0') + '-' + r.name + '-dark.png');
+        dark = path.join(OUT, 'screenshots-mp', String(i + 1).padStart(2, '0') + '-' + r.slug + '-dark.png');
         await mp.screenshot({ path: dark });
         shots.push(dark);
       } else {
@@ -171,4 +198,8 @@ async function formal() {
   }
 }
 
-(DRY ? dryRun() : formal()).catch((e) => { console.error('[FAIL] verify-mp-record:', e.message); process.exit(1); });
+(DRY ? dryRun() : formal()).catch((e) => {
+  const msg = (e && e.message) ? e.message : (typeof e === 'object' ? JSON.stringify(e) : String(e));
+  console.error('[FAIL] verify-mp-record:', msg);
+  process.exit(1);
+});

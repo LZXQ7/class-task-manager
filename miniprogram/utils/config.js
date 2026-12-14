@@ -13,7 +13,7 @@ const NOTICE_TEMPLATE_ID = '';
 const NOTICE_PAGE = 'pages/notice/index';
 
 /** 对外版本号（唯一真源，按 scripts/bump-version.js 末位递增） */
-const APP_VERSION = '1.0.9.48';
+const APP_VERSION = '1.0.9.49';
 
 /** ICP 备案号与工信部查询地址（我的 → 关于） */
 const ICP_NO = '<ICP_NO>';

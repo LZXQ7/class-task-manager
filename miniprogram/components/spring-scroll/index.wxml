@@ -1,26 +1,21 @@
 <!--
-  可复用「边界阻尼滚动」容器（v1.0.5 追加 scaleY 拉伸 + 下拉刷新指示器）
-  - 替代原生 scroll-view 的 bounces=false（硬停 + 无惯性）。
-  - 实现物理：spring 回位 / 边界 rubber-banding / 全程 momentum / 可打断 / scaleY 拉伸 / 下拉刷新。
-  - 子元素原生 bindtap / picker 不受影响：达到拖拽阈值才进入拖拽，否则按 tap 处理。
-  - 只动 transform（translate3d + scaleY）+ opacity，绝不动 height/margin（否则每帧重排卡顿）。
+  原生弹性滚动薄壳（Stage 4A，v1.0.9.49）
+  - 微信原生 scroll-view（enhanced + bounces）接管滚动与惯性，滚动期间零跨线程 setData。
+  - 严守无下拉圆环禁令；保留 .ss-viewport / .ss-content 供高度测量。
 -->
-<view
+<scroll-view
   class="ss-viewport"
-  bindtouchstart="onStart"
-  catchtouchmove="onMove"
-  bindtouchend="onEnd"
-  bindtouchcancel="onEnd"
+  scroll-y
+  enhanced="{{true}}"
+  bounces="{{true}}"
+  show-scrollbar="{{false}}"
+  refresher-enabled="{{refreshable}}"
+  refresher-default-style="none"
+  refresher-triggered="{{_refreshing}}"
+  scroll-top="{{_scrollTop}}"
+  bindrefresherrefresh="onNativeRefresh"
 >
-  <!-- 🔴 2026-11-15：下拉刷新的「小圆环」指示器**整段删除**（用户实拍「下拉为什么有个圆形，去掉」）。
-       刷新行为本身保留（拉过 60px 松手仍 triggerEvent('refresh')），只是不再画任何指示物 ——
-       页面顶部本来就有内容在动，那个环在深色下还特别扎眼。
-       ⚠️ JS 侧的 `_indY/_indOpacity/_spin` 数据保留但已无节点消费：删它们要动十几处 setData，
-       收益为零、风险不小（check-overscroll 还在按这几个键做断言）。 -->
-  <view
-    class="ss-content"
-    style="transform: translate3d(0, {{_offset}}px, 0) scaleY({{_scale}}); transform-origin: {{_origin}};"
-  >
+  <view class="ss-content">
     <slot></slot>
   </view>
-</view>
+</scroll-view>

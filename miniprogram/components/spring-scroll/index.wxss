@@ -1,27 +1,12 @@
-/* ⚠️ 两条取高度的路都要写（v1.0.6）：
-   · `height:100%` —— 宿主是普通块（页面级用法：`<spring-scroll style="display:block;
-     flex:1;min-height:0">`，页面根是 100vh 的 column flex）时，父高度确定，百分比能解析；
-   · `flex:1; min-height:0` —— 宿主是 column flex（bottom-sheet 用法：面板 auto 高度时
-     百分比**解析不了**，见 bottom-sheet/index.wxss 的注释）时，靠 flex 拿确定高度。
-   两者不冲突：非 flex 宿主里 flex 属性被忽略，flex 宿主里 flex-basis:0% 接管主尺寸。
-   ⚠️ 只写 `height:100%` 的那几年里，未传 height 的弹层（请假登记/成员详情…）长内容
-     一律滚不动（_maxScroll 恒 0），就是这个原因。 */
+/* 双高度路径（兼容页面级 height:100% 与 bottom-sheet flex:1; min-height:0） */
 .ss-viewport {
   width: 100%;
   height: 100%;
   flex: 1;
   min-height: 0;
-  overflow: hidden;
   position: relative;
 }
+
 .ss-content {
   width: 100%;
-  /* GPU 合成层，避免每帧重排；scaleY 拉伸也只走 transform */
-  will-change: transform;
-  -webkit-transform: translate3d(0, 0, 0);
-  transform: translate3d(0, 0, 0);
 }
-
-/* 下拉刷新指示器（.ss-indicator / .ss-ring / @keyframes ss-spin）已于 2026-11-15 整段删除：
-   用户实拍「下拉为什么有个圆形，去掉」。刷新行为不变，只是不再有可见指示物。
-   ⚠️ 别再把圆环加回来 —— 深色模式下它是一块明显的蓝白圆点，比任何加载反馈都抢眼。 */

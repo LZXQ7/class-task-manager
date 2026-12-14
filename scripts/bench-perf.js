@@ -188,18 +188,116 @@ function mBundle() {
     pass: after <= before * 1.10 };
 }
 
+/* 指标 7（Stage 4A / K1）：原生滚动替代手写弹簧循环，1s 滑动+惯性期跨线程 setData 次数（~60→0） */
+function replaySpringScroll(src) {
+  let captured = null;
+  let clock = 1000;
+  const timers = [];
+  const fakeDate = { now: () => clock };
+  const fakeSetTimeout = (fn, delay) => {
+    const rec = { fn, at: clock + Math.max(16, Number(delay) || 16), cleared: false, ran: false };
+    timers.push(rec);
+    return timers.length;
+  };
+  const fakeClearTimeout = (id) => {
+    if (timers[id - 1]) timers[id - 1].cleared = true;
+  };
+  const sb = {
+    Component: (def) => { captured = def; },
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    requestAnimationFrame: fakeSetTimeout,
+    cancelAnimationFrame: fakeClearTimeout,
+    Date: fakeDate,
+    wx: { getSystemSetting: () => ({ reducedMotion: 'disable' }) },
+    Math, Object, Array, Number, String, Boolean, JSON, console
+  };
+  vm.runInNewContext(src, sb, { filename: 'spring-scroll/index.js' });
+  const def = captured || {};
+  const data = Object.assign({ refreshable: false }, def.data || {});
+  const setCalls = [];
+  const inst = {
+    data,
+    properties: { refreshable: false },
+    setData(p) { Object.assign(data, p); setCalls.push(p); },
+    triggerEvent() {},
+    createSelectorQuery() {
+      const sels = [];
+      const q = {
+        select(s) { sels.push(s); return { fields() { return q; } }; },
+        exec(cb) {
+          const res = sels.map((s) => (s === '.ss-viewport' ? { height: 600 } : { height: 2400 }));
+          if (typeof cb === 'function') cb(res);
+          return q;
+        }
+      };
+      return q;
+    }
+  };
+  const methods = def.methods || {};
+  Object.keys(methods).forEach((k) => { if (typeof methods[k] === 'function') inst[k] = methods[k].bind(inst); });
+  if (def.lifetimes && typeof def.lifetimes.created === 'function') def.lifetimes.created.call(inst);
+  if (def.lifetimes && typeof def.lifetimes.ready === 'function') def.lifetimes.ready.call(inst);
+
+  setCalls.length = 0;
+  timers.length = 0;
+  // 模拟 1000ms 内完整手势：前 480ms 拖动 30 帧 + 松手后 520ms 惯性滑行
+  if (typeof inst.onStart === 'function') inst.onStart({ touches: [{ clientY: 500 }] });
+  for (let i = 1; i <= 30; i++) {
+    clock += 16;
+    if (typeof inst.onMove === 'function') inst.onMove({ touches: [{ clientY: 500 - i * 10 }] });
+    if (typeof inst.onScroll === 'function') inst.onScroll({ detail: { scrollTop: i * 10 } });
+  }
+  if (typeof inst.onEnd === 'function') inst.onEnd();
+  const endAt = clock + 520;
+  let timerTicks = 0;
+  while (timerTicks < 120) {
+    const next = timers.find((t) => !t.cleared && !t.ran && t.at <= endAt);
+    if (!next) break;
+    next.ran = true;
+    clock = next.at;
+    timerTicks += 1;
+    next.fn();
+  }
+  return { setDataCount: setCalls.length, timerTicks };
+}
+function mNativeScroll(C, B, anti) {
+  const b = replaySpringScroll(B);
+  const a = replaySpringScroll(C);
+  anti.push({
+    metric: 'spring-scroll-replay',
+    beforeSetData: b.setDataCount,
+    afterSetData: a.setDataCount,
+    beforeTicks: b.timerTicks,
+    pass: b.setDataCount >= 30 && a.setDataCount === 0
+  });
+  return {
+    id: 'K1',
+    name: '滚动期 1s 跨线程 setData 次数',
+    before: b.setDataCount,
+    after: a.setDataCount,
+    unit: 'calls/s',
+    delta: b.setDataCount > 0 ? '-' + (((b.setDataCount - a.setDataCount) / b.setDataCount) * 100).toFixed(0) + '%' : '0%',
+    method: 'behavior-replay(1s-drag+inertia)',
+    pass: b.setDataCount >= 30 && a.setDataCount === 0,
+    detail: { beforeTicks: b.timerTicks, afterTicks: a.timerTicks, afterLines: C.split(/\r?\n/).length }
+  };
+}
+
 (async () => {
-  console.log('===== bench-perf：Phase1 前后性能对比（基线 ' + BASE + ' → ' + VERSION + '）=====');
+  console.log('===== bench-perf：Phase1 + Stage4 前后性能对比（基线 ' + BASE + ' → ' + VERSION + '）=====');
   const C = { cache: cur('miniprogram/utils/req-cache.js'), db: cur('cloudfunctions/common/db.js'),
     guard: cur('cloudfunctions/common/guard.js'), media: cur('cloudfunctions/media/index.js'),
-    duty: cur('cloudfunctions/duty/index.js'), week: cur('cloudfunctions/common/week.js') };
+    duty: cur('cloudfunctions/duty/index.js'), week: cur('cloudfunctions/common/week.js'),
+    spring: cur('miniprogram/components/spring-scroll/index.js') };
   const B = { cache: base('miniprogram/utils/req-cache.js'), db: base('cloudfunctions/common/db.js'),
     guard: base('cloudfunctions/common/guard.js'), media: base('cloudfunctions/media/index.js'),
-    duty: base('cloudfunctions/duty/index.js'), week: base('cloudfunctions/common/week.js') };
+    duty: base('cloudfunctions/duty/index.js'), week: base('cloudfunctions/common/week.js'),
+    spring: base('miniprogram/components/spring-scroll/index.js') };
 
   const anti = [];
   const metrics = [mTTL(C.cache, B.cache), await mDb(C.db, B.db, anti), mMedia(C.media, B.media),
-    mGuard(C.guard, B.guard), mDuty(C.duty, B.duty), mBundle()];
+    mGuard(C.guard, B.guard), mDuty(C.duty, B.duty), mBundle(), mNativeScroll(C.spring, B.spring, anti)];
 
   // 预热 + 采样：对可计时回放（db 断连自愈）取 P50/P95/P99
   const lat = [];

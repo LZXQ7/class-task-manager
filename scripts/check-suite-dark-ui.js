@@ -718,31 +718,28 @@ console.log('\n✓ 导航栏液态玻璃门禁通过（' + base.length + ' 组�
   }],
   ["check-overscroll", async (fs, path, ROOT, console, process, E) => {
 const COMP = path.join(ROOT, 'miniprogram', 'components'); let failed = 0; const ok = (m) => console.log('PASS  ' + m); const bad = (m) => { failed += 1; console.log('FAIL  ' + m); };
-const read = (p) => fs.readFileSync(p, 'utf8'); const springJs = read(path.join(COMP, 'spring-scroll', 'index.js')); const springWxml = read(path.join(COMP, 'spring-scroll', 'index.wxml'));
+const read = (p) => fs.readFileSync(p, 'utf8'); const stripXml = (s) => s.replace(/<!--[\s\S]*?-->/g, '');
+const springJs = read(path.join(COMP, 'spring-scroll', 'index.js')); const springWxml = stripXml(read(path.join(COMP, 'spring-scroll', 'index.wxml')));
 const springWxss = read(path.join(COMP, 'spring-scroll', 'index.wxss')); const bsWxml = read(path.join(COMP, 'bottom-sheet', 'index.wxml'));
 function assertTrue(cond, msg) { if (cond) ok(msg); else bad(msg); }
-assertTrue(
-/transform:\s*translate3d\(0,\s*\{\{_offset\}\}px,\s*0\)\s*scaleY\(\{\{_scale\}\}\)/.test(springWxml), 'spring-scroll 内容位移+拉伸只走 transform（translate3d + scaleY），不碰 height'
-); assertTrue(
-/\.ss-content[\s\S]{0,160}?will-change:\s*transform/.test(springWxss), '.ss-content 只声明 will-change:transform（GPU 合成层，不重排）'
-); const applyBlock = springJs.slice(springJs.indexOf('_applyTransform')); assertTrue(
-/setData\(\{\s*_offset: off,\s*_scale: scale,\s*_origin/.test(applyBlock), '_applyTransform 只写 _offset/_scale/_origin/_indY/_indOpacity（无 height/margin/top 动画）'
-); assertTrue(
-/if \(raw > 0\)/.test(springJs) && /else if \(raw < -this\._maxScroll\)/.test(springJs), 'spring-scroll 只在 raw>0(顶) / raw<-maxScroll(底) 时接管拉伸，区间内是 1:1 正常滚动'
-); assertTrue(
-/_velocity/.test(springJs) && /_startAnim/.test(springJs), '回弹用 _velocity 初速度做 spring 积分（非固定时长匀速）'
-); assertTrue(
-!/transition:\s*300ms/.test(springWxss) && !/300ms/.test(springWxss), 'spring-scroll wxss 无「固定 300ms」过渡（避免匀速弹回）'
-); assertTrue(/CONTENT_DAMP\s*=\s*0\.6/.test(springJs), '内容位移乘 CONTENT_DAMP=0.6（<1，有重量、绝不 1:1）'); assertTrue(/RUBBER_MAX\s*=\s*120/.test(springJs), '边界最大拉出 RUBBER_MAX=120px（指数衰减封顶）');
-assertTrue(/REFRESH_PX\s*=\s*60/.test(springJs), '下拉刷新阈值 REFRESH_PX=60px'); assertTrue(/<spring-scroll\b/.test(bsWxml), 'bottom-sheet 的 body 已改用 spring-scroll（弹层列表同样获得弹性）');
+assertTrue(/<scroll-view\b[\s\S]*?\bscroll-y\b/.test(springWxml), 'spring-scroll 已切换为微信原生纵向 <scroll-view scroll-y>');
+assertTrue(/enhanced\s*=\s*"\{\{\s*true\s*\}\}"/.test(springWxml) && /bounces\s*=\s*"\{\{\s*true\s*\}\}"/.test(springWxml), 'spring-scroll 开启 enhanced="{{true}}" 与 bounces="{{true}}" 原生弹性滚动');
+assertTrue(/show-scrollbar\s*=\s*"\{\{\s*false\s*\}\}"/.test(springWxml), 'spring-scroll 隐藏原生滚动条 show-scrollbar="{{false}}"');
+assertTrue(/refresher-enabled\s*=\s*"\{\{\s*refreshable\s*\}\}"/.test(springWxml) && /refresher-default-style\s*=\s*"none"/.test(springWxml), 'spring-scroll 原生下拉刷新绑定 refreshable 且禁用系统圆环（refresher-default-style="none"）');
+assertTrue(!/touchmove|touchstart|touchend/.test(springWxml), 'spring-scroll wxml 不再接管手写 touchmove/touchstart/touchend 事件');
+assertTrue(!/setTimeout|requestAnimationFrame/.test(springJs), 'spring-scroll js 零滚动定时器循环（滚动期 0 setData）');
+assertTrue(/\.ss-viewport\s*\{[\s\S]*?height:\s*100%;[\s\S]*?flex:\s*1;[\s\S]*?min-height:\s*0;/.test(springWxss), '.ss-viewport 保留 height:100% + flex:1 + min-height:0 双高度路径');
+assertTrue(!/transition:\s*300ms/.test(springWxss) && !/300ms/.test(springWxss) && !/will-change:\s*transform/.test(springWxss), 'spring-scroll wxss 无固定 300ms 过渡与多余 will-change:transform');
+assertTrue(springJs.split(/\r?\n/).length <= 95, 'spring-scroll/index.js 精简为薄壳（≤95 行，实际 ' + springJs.split(/\r?\n/).length + ' 行）');
+assertTrue(/<spring-scroll\b/.test(bsWxml), 'bottom-sheet 的 body 仍保持使用 spring-scroll（全站引用契约不动）');
 function proveNotVacuous(label, src, mutate, predicate) { const mutated = mutate(src); const before = predicate(src); const after = predicate(mutated); if (before && !after) ok('自证：' + label + ' 坏样本会被抓（判据非假通过）');
 else bad('自证：' + label + ' 变异后断言未翻转（before=' + before + ' after=' + after + '），判据可能失效'); }
 proveNotVacuous(
-'删除 scaleY 拉伸', springWxml, (s) => s.replace('scaleY({{_scale}})', ''), (s) => /transform:\s*translate3d\(0,\s*\{\{_offset\}\}px,\s*0\)\s*scaleY\(\{\{_scale\}\}\)/.test(s)
+'关掉原生 bounces 弹性', springWxml, (s) => s.replace('bounces="{{true}}"', 'bounces="{{false}}"'), (s) => /enhanced\s*=\s*"\{\{\s*true\s*\}\}"/.test(s) && /bounces\s*=\s*"\{\{\s*true\s*\}\}"/.test(s)
 ); proveNotVacuous(
-'删除顶部边界接管', springJs, (s) => s.replace('if (raw > 0) {', 'if (false) {'), (s) => /if \(raw > 0\)/.test(s) && /else if \(raw < -this\._maxScroll\)/.test(s)
+'删掉 refresher-default-style="none" 露出系统圆环', springWxml, (s) => s.replace('refresher-default-style="none"', 'refresher-default-style="black"'), (s) => /refresher-enabled\s*=\s*"\{\{\s*refreshable\s*\}\}"/.test(s) && /refresher-default-style\s*=\s*"none"/.test(s)
 ); proveNotVacuous(
-'把阻尼改成 1:1', springJs, (s) => s.replace('CONTENT_DAMP = 0.6', 'CONTENT_DAMP = 1'), (s) => /CONTENT_DAMP\s*=\s*0\.6/.test(s)
+'在 spring-scroll/index.js 塞回 setTimeout 滚动循环', springJs, (s) => s + '\nsetTimeout(() => {}, 16);', (s) => !/setTimeout|requestAnimationFrame/.test(s)
 ); console.log(''); if (failed) { console.log('❌ ' + failed + ' 项不通过'); process.exit(1); } else { console.log('✅ overscroll 门禁全部通过'); }
   }],
   ["check-popup-anim", async (fs, path, ROOT, console, process, E) => {
@@ -863,9 +860,10 @@ if (missingFlags(good, ['a', 'b']).length === 0) ok('完整表达式放行'); el
 else bad('自证失败：漏写的标志没被抓到 → ' + JSON.stringify(m1)); if (!/overflow:hidden/.test(noLock)) ok('未含 overflow:hidden 会被规则 B 拦下'); else bad('自证失败：规则 B 失效');
 if (missingFlags("{{(abFlag) ? 'overflow:hidden' : ''}}", ['abFlag']).length === 0
 && missingFlags("{{(abFlag) ? 'overflow:hidden' : ''}}", ['bFlag']).length === 1) { ok('标志名按整词匹配（abFlag 不命中 bFlag）'); } else bad('自证失败：标志名整词匹配有误'); })(); (function selfTestSpring() {
-const withCT = '<view class="ss-viewport" catchtouchmove="onMove"><view class="ss-content"></view></view>'; const noCT = '<view class="ss-viewport" bindtouchmove="onMove"><view class="ss-content"></view></view>';
-if (/catchtouchmove/.test(withCT)) ok('自证：spring-scroll 含 catchtouchmove 放行'); else bad('自证失败：含 catchtouchmove 被误判'); if (!/catchtouchmove/.test(noCT)) ok('自证：spring-scroll 缺 catchtouchmove 必被抓');
-else bad('自证失败：缺 catchtouchmove 没被抓到'); })(); console.log('\n── ① 页面 page-meta 滚动锁（含弹层标志覆盖性）');
+const isNativeSpring = (s) => /<scroll-view\b[\s\S]*?\bscroll-y\b[\s\S]*?enhanced\s*=\s*"\{\{\s*true\s*\}\}"/.test(s);
+const withNative = '<scroll-view class="ss-viewport" scroll-y enhanced="{{true}}"><view class="ss-content"></view></scroll-view>'; const noEnhanced = '<scroll-view class="ss-viewport" scroll-y><view class="ss-content"></view></scroll-view>';
+if (isNativeSpring(withNative)) ok('自证：spring-scroll 原生 scroll-view enhanced 放行'); else bad('自证失败：原生 enhanced 被误判'); if (!isNativeSpring(noEnhanced)) ok('自证：spring-scroll 缺 enhanced 必被抓');
+else bad('自证失败：缺 enhanced 没被抓到'); })(); console.log('\n── ① 页面 page-meta 滚动锁（含弹层标志覆盖性）');
 function inspectPage(file, raw) { const problems = []; const text = stripComments(raw); const flags = []; const modalRe = new RegExp('<(?:' + SCROLL_MODALS.join('|') + ')\\b([\\s\\S]*?)>', 'g'); let m;
 while ((m = modalRe.exec(text))) { const tag = m[0].replace(/\s[\s\S]*$/, ''); const showAttr = /show\s*=\s*"([^"]*)"/.exec(m[1]); if (!showAttr) problems.push('弹层 ' + tag + ' 没有 show 属性（无法锁定）');
 else flagsOf(showAttr[1]).forEach(f => { if (flags.indexOf(f) < 0) flags.push(f); }); }
@@ -888,8 +886,8 @@ const usesSpring = /<spring-scroll\b/.test(t); const body = /<scroll-view\b([\s\
 if (!/class="[^"]*mask[^"]*"[\s\S]{0,80}?catchtouchmove/.test(t)
 && !/catchtouchmove[^>]*class="[^"]*mask[^"]*"/.test(t)) bad(c + ' 遮罩缺 catchtouchmove（点击遮罩外区域时应吞掉手势）'); if (usesSpring) { const sc = path.join(COMPONENTS, 'spring-scroll', 'index.wxml');
 if (!fs.existsSync(sc)) { bad(c + ' 用了 <spring-scroll> 但找不到 spring-scroll 组件'); return; }
-const sct = stripComments(fs.readFileSync(sc, 'utf8')); if (!/catchtouchmove/.test(sct)) bad(c + ' 的 spring-scroll 缺 catchtouchmove（滚动穿透未收口）');
-else ok(c + ' 用 spring-scroll：滚动穿透在 spring-scroll viewport 收口（catchtouchmove）'); } else { const attrs = body[1]; if (!/enhanced\s*=\s*"\{\{\s*true\s*\}\}"/.test(attrs)) bad(c + ' body scroll-view 缺 enhanced="{{true}}"');
+const sct = stripComments(fs.readFileSync(sc, 'utf8')); if (!/<scroll-view\b[\s\S]*?\bscroll-y\b[\s\S]*?enhanced\s*=\s*"\{\{\s*true\s*\}\}"/.test(sct) && !/catchtouchmove/.test(sct)) bad(c + ' 的 spring-scroll 缺原生 enhanced scroll-view 或 catchtouchmove（滚动穿透未收口）');
+else ok(c + ' 用 spring-scroll：滚动穿透由原生 scroll-view(enhanced) 收口'); } else { const attrs = body[1]; if (!/enhanced\s*=\s*"\{\{\s*true\s*\}\}"/.test(attrs)) bad(c + ' body scroll-view 缺 enhanced="{{true}}"');
 if (!/bounces\s*=\s*"\{\{\s*false\s*\}\}"/.test(attrs)) bad(c + ' body scroll-view 缺 bounces="{{false}}"'); if (!/enhanced/.test(attrs) || !/bounces/.test(attrs)) return;
 ok(c + ' 组件侧兜底完整（scroll-view + enhanced + bounces=false）'); }
 }); console.log(''); if (failed) { console.log('❌ 失败 ' + failed + ' 项'); process.exit(1); }

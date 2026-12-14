@@ -45,3 +45,14 @@
 
 
 
+## Stage 4A 开工（2026-12-14 · 原生滚动替换 spring-scroll · card#752/#758 授权 Antigravity 先行）
+- 基线实测：`main = origin/main = a4caa95`（`1.0.9.48`，干净）；已切独立分支 `autoloop/feat-20261214-1530`；`bump-version --dry-run` 为 `1.0.9.48 → 1.0.9.49`（本地/远端均无 `v1.0.9.49`）。
+- 门禁基线实测：`bash scripts/run_all_gates.sh` 172 文件 / 0 失败（261 等价规则 / 6,471 断言 / 1,375 变异 / 3.39s）。
+- 顺序：任务 1（原地重构 `spring-scroll` 为原生 `<scroll-view>` 并无损升级 `check-suite-dark-ui` 两处旧手写滚动断言）→ 任务 2（建 `check-native-scroll.js` 行为回放+变异+反向红绿验证）→ 任务 3（扩 `bench-perf.js` K1 + DECISIONS/升版 1.0.9.49/证据包 + 全量闭环与独立验收含实机录屏）。
+- 最大风险：`bottom-sheet` 高度过渡依赖 `resize(cb)` 异步回调序与 `contentHeight()`、以及深色无圆环禁令；全程不动 9 处调用点与 `cloudfunctions/`，开发期零启 IDE、零线上动作。
+- 任务1 完成：原地重构 `miniprogram/components/spring-scroll/{index.js,index.wxml,index.wxss}` 为原生 `<scroll-view scroll-y enhanced bounces show-scrollbar=false refresher-default-style="none">` 薄壳（315→76 行，删除全部 `touchmove` 与 60Hz `setTimeout` 循环），同步无损升级 `scripts/check-suite-dark-ui.js` 的 `check-overscroll`（13/3）与 `check-scroll-lock`（20/2）；`check-sheet-resize-anim` 零改动全绿。
+- 任务2 完成：新建行为回放与变异门禁 `scripts/check-native-scroll.js`（5 组行为回放 + 5 组内存变异全抓），实测故障注入滚动 `setData` 变红（exit=1，实得 100）→ 还原转绿（exit=0）。
+- 任务3 完成：扩展 `scripts/bench-perf.js` 新增 K1 指标（真实 1s 拖动+惯性回放：61→0 calls/s，防空转 PASS，主包源码 -9,973 B）；补 `DECISIONS.md` 当日四要素、升版 `1.0.9.49`、补齐 `CHANGELOG.md` / `outputs/v1.0.9.49-更新说明.md` / `HANDOFF.md` 头；产出 `outputs/verify/1.0.9.49/{perf-diff.json,admin-demo.mp4,screenshots/,report.md}`，`verify-mp-record --dry-run` 全就绪。
+- 全量闭环与独立复核（2026-12-14）：`normalize-eol.js` 修正 0，`bash scripts/run_all_gates.sh` **173/0（等价规则 262 / 断言 6,482 / 变异 1,380 / 3.48s）**，`wcsc.exe` 编译 `spring-scroll/index.wxss` 退出码 0，暗卷 1（`scrollSetData:0, timers:0, noLoop:true`）、暗卷 2（`bsResize/bsContentH/noneStyle/zeroRing` 全真）、暗卷 3（零 `cloudfunctions/` 改动、零 9 处调用点改动）全通过。
+- ⏳ 实机录屏卡点（仅本人可恢复）：验收运行 `node scripts/verify-mp-record.js` 时微信开发者工具 CLI 报「服务端口已关闭（port disabled）」，脚本已强关 IDE 并校验 `9420` 端口释放 `[OK]`。代码已提交至 `autoloop/feat-20261214-1530` 并切回干净 `main`，等待本人开启服务端口后补跑实机录屏（或拍板直接同步双仓并推进 4B）。
+- 实机录屏补跑与全项验收通过（2026-12-14 · card#763）：修复 `scripts/verify-mp-record.js`（`miniprogram-automator` 路由方法传字符串参数 + 首屏就绪等待 + ASCII 截图名，`check-verify-mp-record` 15/15 全绿）后完整跑通小程序 5 主页实机录屏（`mp-demo.mp4` + 5 张实机截图 + `mp-report.json`，`finally` 强关 IDE 且 9420 端口释放 `[OK]`），全量门禁与 3 条暗卷全过，自动触发 `miniprogram.sync_main` 双仓同步 1.0.9.49。
