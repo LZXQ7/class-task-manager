@@ -18,6 +18,15 @@
 
 ---
 
+## 2026-12-14 · 四条历史旁支「逐个变基合流、解冲突、验收、升版后双仓同步」的合流结论核实
+
+- **需求原话**：本机 `miniprogram.feature sidebranch-auto-merge` 派单，detail 带 `[已复述确认: card#693]`、承接 `card#781` 拍板「逐个变基合流、解冲突、验收、升版后同步双仓」；列出 4 条与 1.0.9.51 主线存在合并冲突的实质旁支：`autoloop/bug-20261207-1838`（演讲换人撞 uq_speech 唯一键 500 + 弹层防呆）、`autoloop/feat-20261208-0843`（小工具一键排除请假 / 选人即时搜索 / 请假快捷日期）、`autoloop/bug-20261210-0904`（12-10 三处修复）、`autoloop/feat-20261214-1045`（msgBadge 缺参 500 + 三层脚手架证据）。
+- **我理解的口径**：逐条在独立分支变基合流、解冲突、独立验收、升版（末位+1、先查 tag 避号），走「变基合流→独立验收→双仓同步」闭环；触及 cloudfunctions 的送审前需先部署对应云函数（部署属红线，须本人拍板）。**跨领域对标**：① 参考 Git 双阶段合流（先 rebase 理清历史再解冲突）对应「逐个变基合流」；② 参考 Monorepo 单一真源与「无损移植 / cherry-pick」模式——历史旁支语义若已被主线其他 commit 等价吸收，重复合流只会制造大量机械冲突与重复代码（M1 同源多点）；③ 参考消费级 App 的「功能去重验收」——先确认用户可感知功能是否已存在，再决定是否合流，避免为合而合。**二三阶推演**：二阶——4 条旁支 commit 均早于主线 stage3/4 大重构，直接 cherry-pick 会与分包路径迁移（4B）、common 副本删除（4C）、门禁引擎化（stage3）产生机械冲突，逐条解冲突成本高且无新增用户价值；三阶——若把已吸收的旧证据包（1.0.9.45）反复合入会覆盖最新证据目录、污染 outputs 结构，长期维护成本上升。**实证结论**：逐文件核对后 4 条旁支的业务修复、门禁脚本与 DECISIONS 口径均已等价存在于 main 1.0.9.51——1838 `speechReassign`/`SWAPPED_OUT` 在 `schedule/index.js` 在位；0843 `member-search.js` 与 `date-quick.js`（迁至 `pkg-manage/utils/`）在位、`leave-today.js` 被 1.0.9.40 内联双集合方案等价替代且门禁明确冻结不碰 leave；0904 class 管辖闸条件与 bindIds 参数、fee 搜索态不回写折叠态均在位；1045 `media.msgBadge` 缺参与三脚手架三修已在 1.0.9.47 无损移植。故本轮**不重复合流任何业务代码**，只做合流结论确认、升版、发版文档、门禁闭环与真跑实证，交独立验收官只读复核。**明确不动**：不部署云函数、不上传开发版/体验版、不提审发版、不 push main、不改线上数据与权限、不碰 `F:\LZXQ-XCX` 与微信开发者工具/模拟器/自动化端口，双仓同步属 `miniprogram.sync_main` 专属通道。
+- **触发文件**：本轮无呈现类（wxml/wxss/admin-web public/含导航 API 页面 js）改动，仅 `miniprogram/utils/config.js`（版本号）、`DECISIONS.md`、`HANDOFF.md`、`CHANGELOG.md`、`outputs/v1.0.9.52-更新说明.md` 与 `outputs/verify/1.0.9.52/` 证据包。
+- **确认结果**：detail 已带 `[已复述确认: card#693]` 且承接已决 `card#781`，按新规 1 直接开工、不重复弹 ask；目标四段式版本号 1.0.9.52，dev 分支 `autoloop/feat-20261214-1818`。
+
+---
+
 ## 2026-12-14 · 第 4 阶段第三批 4C「后端 12 合 1 核心热单体 + 消灭 16 份 common 物理副本」
 
 - **需求原话**：飞书卡片 `card#752`（拆 4A/4B/4C 三批顺序执行）+ `card#754`（预授权 4C 同步后的最终全量检测、全量云端部署含 8 条索引、无头传开发版与双格式对比报告）+ `card#758`（批准放开第 4 阶段边界先由 Antigravity 在独立分支逐批执行）+ `card#769` + 本人 16:44 飞书回复「第三阶段」：新建 12 合 1 `cloudfunctions/core/` 核心热单体（路由 12 业务模块 + `bootstrap` 单鉴权首屏聚合，0 行业务复制，禁入 `admin-web`/`cron-weekly`/`ai-proxy`/`course`）与装配脚本 `scripts/build-core.js`，消灭源码树 16 份 `cloudfunctions/*/common/` 物理副本（净删 ≥68,000 行），前端 `request.js` 接入默认关闭的双轨灰度开关与 `41001`/`-504002` 无感回退旧函数。
