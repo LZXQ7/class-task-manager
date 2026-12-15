@@ -18,6 +18,15 @@
 
 ---
 
+## 2026-12-15 · 三项纯前端效率增强（请假名单复制+审批快搜 / 通知复制+倒数日胶囊 / 考勤快捷日期+一键还原）
+
+- **需求原话**：本机 `miniprogram.feature idea-20261215-b` 派单，detail 带 `[已复述确认: card#823]`（用户已在飞书卡片 823 拍板「全选（方案1+2+3 分步纯前端一次实装）」并一次性授权直接开工），按新规 1 直接开工、不重复弹 ask。方案1：首页请假名单一键复制 + 审批已处理快搜；方案2：通知卡片一键复制正文 + 倒数日校园快捷节点胶囊；方案3：课堂考勤快捷日期胶囊（今/昨/前）+ 一键还原未保存修改。
+- **我理解的口径**：三项均为纯前端展示层增强，零云函数 / 零接口 / 零数据库 / 零权限变更，严禁碰 `F:\LZXQ-XCX` 与微信开发者工具 / 9420 端口。**跨领域最优解对标**：① 复制类功能对标 iOS / 飞书「只读复制不群发」——请假名单只出「班级+日期+A/B组姓名/事由/时段」脱敏摘要，永不泄完整学号 / 手机号，通知复制拼「标题+发布时间+完整正文+外链」缺段省略无 undefined，均抽单一真源纯函数（M1）、剪贴板失败 toast 不静默（M3）；② 搜索快搜对标 Gmail / Notion 的「本地即时过滤 + 一键清空」——审批「已处理」区按姓名/日期/事由派生 `reviewShown`，不改 `reviewList` 本身与提交流程；③ 快捷胶囊对标 WakeUp / iOS 日历 / 倒数日工具的「高频节点一键回填」——倒数日 6 枚校园节点与考勤今/昨/前三胶囊均只读现算、点击回填，降低手输成本。**二三阶推演**：二阶——所有复制入口必须 `catchtap` 阻冒泡，绝不误触发通知 `onOpen` 消费未读 / resync、绝不误触弹层磁吸手势与 `page-meta` 滚动锁；请假复制随事由筛选联动、仅原可见权人可见；考勤还原仅在 `dirtyCount>0` 显示、经站内 dialog 确认恢复快照并同步关闭 `wx.disableAlertBeforeUnload`，复用现有 `guardShow` 离开防丢确认、禁止绕过丢草稿；`date-quick.js` 扩展须保留原 `quickPills`/`alignRange` 零回归、新函数只读现算不落 storage。三阶——三个新门禁各带 ≥6 组内存变异自证，把脱敏格式 / 防误触 / 脏态防丢 / 快照还原 / 胶囊回填口径钉成反向锁（M2/M5），断言只增不减；全程不新增埋点键，不触发埋点中文全覆盖门禁。**明确不动**：不部署云函数、不上传开发版/体验版、不提审发版、不 `push main`、不改线上数据与权限。
+- **触发文件**：`miniprogram/utils/leave-copy.js`（新建）、`miniprogram/pages/home/index.{wxml,js,wxss}`、`miniprogram/pkg-affairs/leave/index.{wxml,js,wxss}`、`miniprogram/utils/notice-copy.js`（新建）、`miniprogram/pkg-affairs/notice/index.{wxml,js,wxss}`、`miniprogram/pages/classinfo/index.{wxml,js,wxss}`、`miniprogram/pkg-manage/utils/date-quick.js`、`miniprogram/pkg-manage/attendance/index.{wxml,js,wxss}`、`scripts/check-leave-copy-search.js` / `scripts/check-notice-copy-cd-pills.js` / `scripts/check-attendance-quick-revert.js`（新建门禁）、`DECISIONS.md`（本条）。
+- **确认结果**：detail 已带 `[已复述确认: card#823]`、承接本人已拍板全选授权，按新规 1 直接开工、不重复弹 ask；派生自干净 `main = 0bc8247`（`1.0.9.56`）的独立分支 `autoloop/feat-20261215-0945`，目标升版 `1.0.9.57`（本地/远端实号最高均 v1.0.9.56，v1.0.10.x 为 11-15 旧支且是 main 祖先、无撞号），全程零线上写动作。
+
+---
+
 ## 2026-12-15 · 两项纯前端体验优化（名册搜索清空 + 未绑定名单只读复制 / 课次详情一键复制）
 
 - **需求原话**：本机 `miniprogram.feature daily-idea` 派单，detail 带 `[已复述确认: card#812]`（用户已拍板「两项体验优化一起做（推荐，纯前端零后端变动）」），按新规 1 直接开工、不重复弹 ask。方案一：成员名册搜索一键清空 + 未绑定名单一键复制；方案二：课表「课次详情」一键复制上课信息。

@@ -482,6 +482,15 @@
   font-size: 24rpx; color: var(--text-3);
 }
 .lv-goto-t { margin-right: 4rpx; }
+/* 2026-12-15 方案1：弹层底部「复制请假名单」次按钮（catchtap 不触发磁吸 / 滚动锁） */
+.lv-copy {
+  display: flex; align-items: center; justify-content: center;
+  margin-top: 20rpx; padding: 16rpx 0;
+  font-size: 24rpx; color: var(--brand); background: var(--brand-light);
+  border-radius: 999rpx;
+}
+.lv-copy:active { background: var(--brand-light-hover); }
+.lv-copy-t { line-height: 32rpx; }
 .lv-empty {
   padding: 28rpx 0; font-size: 24rpx; color: var(--text-3); text-align: center;
   background: var(--fill-soft); border-radius: 24rpx;

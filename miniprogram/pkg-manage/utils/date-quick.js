@@ -21,10 +21,25 @@ function quickPills(now) {
   ];
 }
 
+/**
+ * 课堂考勤快捷日期「今天 / 昨天 / 前天」（2026-12-15 · card#823 方案3）。
+ * 只读现算、不落 storage（M5 跨日残留）；与 quickPills 共用 ymd，零回归。
+ * @returns {Array<{key,text,date}>}
+ */
+function pastQuickPills(now) {
+  const base = now || new Date();
+  const at = (offset) => ymd(new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset));
+  return [
+    { key: 'today', text: '今天', date: at(0) },
+    { key: 'yesterday', text: '昨天', date: at(-1) },
+    { key: 'dayBefore', text: '前天', date: at(-2) }
+  ];
+}
+
 /** 结束 < 开始时顺延对齐到开始；正常区间原样返回 */
 function alignRange(start, end) {
   if (start && end && end < start) return start;
   return end;
 }
 
-module.exports = { ymd, quickPills, alignRange };
+module.exports = { ymd, quickPills, alignRange, pastQuickPills };

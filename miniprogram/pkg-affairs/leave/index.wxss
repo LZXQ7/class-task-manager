@@ -212,6 +212,17 @@
   margin-bottom: 16rpx;
 }
 .lv-filters .lv-chip { flex: 1; min-width: 0; }
+/* 2026-12-15 方案1：已处理区本地快搜（左侧输入 + 右侧一键清空，catchtap 不误触筛选 chip） */
+.lv-review-search {
+  display: flex; align-items: center;
+  height: 64rpx; margin-bottom: 16rpx; padding: 0 20rpx;
+  background: var(--bg-fill); border-radius: 16rpx;
+}
+.lv-review-search-i { flex: 1; min-width: 0; height: 64rpx; font-size: 24rpx; color: var(--text-1); }
+.lv-review-search-x {
+  flex-shrink: 0; width: 44rpx; height: 44rpx; line-height: 40rpx;
+  text-align: center; font-size: 32rpx; color: var(--text-3);
+}
 .lv-row-head .lv-status { flex-shrink: 0; margin-left: auto; }
 .lv-review-meta {
   margin-top: 10rpx;

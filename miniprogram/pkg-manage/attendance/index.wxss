@@ -20,6 +20,14 @@
   font-size: 26rpx; font-weight: 600;
 }
 .at-date app-icon { margin-left: 8rpx; }
+/* 2026-12-15 方案3：今/昨/前快捷日期胶囊（只读现算，选中态高亮） */
+.at-quick-dates { display: flex; flex-direction: row; gap: 12rpx; margin-top: 14rpx; }
+.at-quick-date {
+  padding: 6rpx 20rpx; border-radius: var(--r-pill);
+  font-size: 22rpx; line-height: 32rpx;
+  color: var(--text-3); background: var(--bg-fill);
+}
+.at-quick-date.on { color: var(--brand); background: var(--brand-light); font-weight: 600; }
 .at-sessions { display: flex; flex-direction: row; flex-wrap: wrap; }
 .at-sess {
   display: flex; flex-direction: column; justify-content: center;
@@ -130,11 +138,20 @@
 /* ---- 底部保存条：固定 + 安全区，不被手势条压住 ---- */
 .at-savebar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: flex; flex-direction: row; align-items: center; gap: 16rpx;
   padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom));
   background: var(--glass-bg-strong);
   border-top: 1rpx solid var(--glass-edge);
 }
+/* 2026-12-15 方案3：脏态轻量「还原」次按钮（catchtap 不误触保存） */
+.at-revert {
+  flex-shrink: 0; height: 88rpx; padding: 0 28rpx;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--r-md); background: var(--bg-fill); color: var(--brand);
+  font-size: 26rpx; font-weight: 600;
+}
 .at-save {
+  flex: 1; min-width: 0;
   height: 88rpx; display: flex; align-items: center; justify-content: center;
   border-radius: var(--r-md); background: var(--brand); color: var(--text-white);
   font-size: 30rpx; font-weight: 600;

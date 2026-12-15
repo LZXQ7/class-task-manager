@@ -141,6 +141,8 @@ Page({
     reviewFilter: 'ALL',
     reviewList: [],
     reviewShown: [],
+    /** 2026-12-15 方案1：已处理区本地快搜关键词（姓名 / 日期 / 事由，不写回原列表） */
+    reviewKw: '',
     busyId: 0,
     /* 图片临时链接缓存：fileID → 临时 URL，避免每次预览都换 */
     _imgUrlCache: {}
@@ -243,12 +245,34 @@ Page({
       .catch((err) => { console.error('[leave] 已处理列表刷新失败', err); });
   },
 
+  /**
+   * 已处理区派生展示列表：结果筛选 + 本地关键词（姓名 / 日期 / 事由）。
+   * 只读派生，不改 reviewList 本身；图片换链回写 reviewList 后同法重算（M1 单一派生口径）。
+   */
   _applyReviewFilter() {
     const f = this.data.reviewFilter;
+    const kw = String(this.data.reviewKw || '').trim().toLowerCase();
     const list = this.data.reviewList || [];
-    this.setData({
-      reviewShown: f === 'ALL' ? list : list.filter((x) => x.status === f)
-    });
+    let shown = f === 'ALL' ? list : list.filter((x) => x.status === f);
+    if (kw) {
+      shown = shown.filter((x) => {
+        const hay = [x.name, x.startDate, x.endDate, x.reasonText]
+          .map((v) => String(v == null ? '' : v).toLowerCase()).join(' ');
+        return hay.indexOf(kw) >= 0;
+      });
+    }
+    this.setData({ reviewShown: shown });
+  },
+
+  /** 2026-12-15 方案1：已处理区关键词输入，即时派生 reviewShown */
+  onReviewKw(e) {
+    const kw = String((e && e.detail && e.detail.value) || '');
+    this.setData({ reviewKw: kw }, () => this._applyReviewFilter());
+  },
+
+  /** 2026-12-15 方案1：一键清空关键词并立即恢复列表 */
+  onReviewKwClear() {
+    this.setData({ reviewKw: '' }, () => this._applyReviewFilter());
   },
 
   onSubTab(e) {
@@ -279,10 +303,8 @@ Page({
       }));
       this.setData({ [listName]: next });
       // 已处理列表的缩略图要同步到筛选后的展示列表，否则点开还是旧的无图对象
-      if (listName === 'reviewList') {
-        const f = this.data.reviewFilter;
-        this.setData({ reviewShown: f === 'ALL' ? next : next.filter((x) => x.status === f) });
-      }
+      // 2026-12-15 方案1：回写 reviewList 后同法重算，关键词 / 结果筛选一并生效（M1 单一派生口径）
+      if (listName === 'reviewList') this._applyReviewFilter();
     };
     if (!ids.length) { apply(); return; }
     request.getTempFileURL(ids)

@@ -185,6 +185,10 @@
       <view class="cd-field">
         <text class="cd-label">事件名称</text>
         <input class="cd-input" placeholder="如：期末考试 / 寒假 / 生日" value="{{cdName}}" bindinput="onCdNameInput" maxlength="20" />
+        <!-- 2026-12-15 方案2：校园高频节点胶囊，点击回填事件名（catchtap 不误触弹层关闭） -->
+        <view class="cd-pills">
+          <view wx:for="{{cdPills}}" wx:key="*this" data-pressable class="cd-pill" data-name="{{item}}" catchtap="onCdPillTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{item}}</view>
+        </view>
       </view>
       <view class="cd-field">
         <text class="cd-label">目标日期</text>

@@ -14,6 +14,8 @@ const theme = require('../../utils/theme');
 const courseInfoText = require('../../utils/course-info-text');
 // 2026-12-12 方案3：倒数日 7 天临近单一真源（首页提醒条与信息页分层同源）
 const countdownProximity = require('../../utils/countdown-proximity');
+// 2026-12-15 方案1：请假名单复制单一真源（脱敏摘要，只读不群发）
+const leaveCopy = require('../../utils/leave-copy');
 
 /* 首页不再消费 remote-config 的 homeBanner：远程配置仍在 app.js 全局拉取，
  * 只是顶部横幅随 2026-11-28 作业功能下线一并移除。 */
@@ -927,6 +929,26 @@ Page({
     this.setData({
       leaveHomeShow: false,
       leaveHomeLoading: false
+    });
+  },
+
+  /**
+   * 2026-12-15 方案1：复制当前筛选下的请假名单。
+   * 名单取弹层已有的 leaveHomeListA/B（随事由筛选联动），经 leave-copy 单一真源脱敏拼装，
+   * 零新增云请求；剪贴板失败 toast 不静默（M3）。
+   */
+  onLeaveHomeCopy() {
+    const text = leaveCopy.buildLeaveCopy(
+      this.data.leaveHomeClassName,
+      this.data.leaveHomeDate,
+      this.data.leaveHomeListA,
+      this.data.leaveHomeListB
+    );
+    if (!text) { util.toast('当前没有可复制的请假名单'); return; }
+    wx.setClipboardData({
+      data: text,
+      success() { util.toast('已复制请假名单'); },
+      fail() { util.toast('复制失败，请重试'); }
     });
   },
 

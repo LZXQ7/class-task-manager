@@ -206,6 +206,11 @@
           <view data-pressable data-filter="APPROVED" class="lv-chip {{reviewFilter === 'APPROVED' ? 'on' : ''}}" bindtap="onReviewFilter" hover-class="press-dim" hover-stay-time="60">已通过</view>
           <view data-pressable data-filter="REJECTED" class="lv-chip {{reviewFilter === 'REJECTED' ? 'on' : ''}}" bindtap="onReviewFilter" hover-class="press-dim" hover-stay-time="60">未通过</view>
         </view>
+        <!-- 2026-12-15 方案1：已处理区本地快搜（姓名 / 日期 / 事由），catchtap 清空不误触筛选 chip -->
+        <view class="lv-review-search">
+          <input class="lv-review-search-i" value="{{reviewKw}}" placeholder="搜姓名 / 日期 / 事由" confirm-type="search" bindinput="onReviewKw" />
+          <view wx:if="{{reviewKw}}" class="lv-review-search-x" catchtap="onReviewKwClear" hover-class="press-dim" hover-stay-time="60">×</view>
+        </view>
         <empty-state
           wx:if="{{!reviewShown.length}}"
           icon="empty-box"

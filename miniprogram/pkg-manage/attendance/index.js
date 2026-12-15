@@ -21,6 +21,8 @@ const util = require('../../utils/util');
 const theme = require('../../utils/theme');
 // 2026-12-09 方案二：课堂情况 / 考勤汇报文本单一真源（首页与考勤页共用）
 const courseInfoText = require('../../utils/course-info-text');
+// 2026-12-15 方案3：今/昨/前快捷日期纯函数（只读现算不落 storage，原 quickPills 零回归）
+const dateQuick = require('../utils/date-quick');
 
 const LEAVE_TYPE = { PUBLIC: '公假', SICK: '病假', PERSONAL: '事假', OTHER: '其他' };
 const FILTERS = [
@@ -69,6 +71,8 @@ Page({
     myGroup: '',
     // 日期 / 课次
     date: '',
+    /** 2026-12-15 方案3：今/昨/前快捷日期胶囊（onLoad 现算只读，不落 storage） */
+    datePills: [],
     weekdayText: '',
     sessionsRaw: [],
     sessions: [],
@@ -147,6 +151,7 @@ Page({
       groupFilter: initGroup,
       className: name,
       date: dateParam,
+      datePills: dateQuick.pastQuickPills(new Date()),
       searchKey: '',
       onlyAbnormal: false,
       statusFilter: '',
@@ -513,6 +518,13 @@ Page({
     this.setData({ guardShow: false }, () => { if (typeof fn === 'function') fn(); });
   },
 
+  /** 2026-12-15 方案3：今/昨/前快捷日期，复用 onDateChange 的 guardShow 脏态防丢确认 */
+  onQuickDate(e) {
+    const d = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.date) || '');
+    if (!d) return;
+    this.onDateChange({ detail: { value: d } });
+  },
+
   onDateChange(e) {
     const d = String((e.detail && e.detail.value) || '');
     if (!d || d === this.data.date) return;
@@ -698,6 +710,26 @@ Page({
     if (!this._explicitIds) this._explicitIds = {};
     this._explicitIds[id] = 1;
     this.setData({ attMap: map, sheetShow: false }, () => this._decorate());
+  },
+
+  /**
+   * 2026-12-15 方案3：一键还原未保存修改。
+   * 仅脏态可见，复用离开守卫的站内 dialog 确认（禁止绕过丢草稿），确认后恢复已保存快照、
+   * 清零 dirtyCount 并同步关闭 wx.disableAlertBeforeUnload（M3 静默失败 / M5 状态语义）。
+   */
+  onRevert() {
+    if (this.data.dirtyCount <= 0) return;
+    this._guardThen(() => this._doRevert());
+  },
+
+  _doRevert() {
+    const base = Object.assign({}, this._savedAtt || {});
+    this._explicitIds = {};
+    this.setData({ attMap: base, dirtyCount: 0 }, () => {
+      this._decorate();
+      this._syncAlert();   // dirtyCount=0 ⇒ 关闭 wx.disableAlertBeforeUnload
+    });
+    util.toast('已还原到上次保存');
   },
 
   /** 保存当前课次适用组的全部在册成员（含未标记者=NORMAL），后端按主键 upsert */

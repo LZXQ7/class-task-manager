@@ -13,6 +13,8 @@ const util = require('../../utils/util');
 const subscribe = require('../../utils/subscribe');
 const notice = require('../../utils/notice');
 const theme = require('../../utils/theme');
+// 2026-12-15 方案2：通知正文复制单一真源（折叠态可读全字段，catchtap 不消费未读）
+const noticeCopy = require('../../utils/notice-copy');
 
 /** 左滑删除区总露出宽度（px，包含删除区本身 + 与卡片的间距；
  *  WXSS 里 .nt-del-zone 实际宽度更小，靠 right 留出间距） */
@@ -351,6 +353,23 @@ Page({
     api.msgRead(this._noticeArg(id), { toast: false })
       .then(() => this._markRead(id))
       .catch(() => {});
+  },
+
+  /**
+   * 2026-12-15 方案2：通知卡一键复制正文。
+   * ⚠️ 只读：从 _all 取全字段（折叠态也能复制完整正文），绝不走 onOpen / msgRead /
+   *    _markRead / resync —— WXML 侧 catchtap 已阻断冒泡，这里再不碰任何写链路（M3）。
+   */
+  onNoticeCopy(e) {
+    const id = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || 0);
+    const item = (this._all || []).find((x) => x.id === id);
+    const text = noticeCopy.buildNoticeCopy(item);
+    if (!text) { util.toast('内容还没准备好'); return; }
+    wx.setClipboardData({
+      data: text,
+      success() { util.toast('已复制通知正文'); },
+      fail() { util.toast('复制失败，请重试'); }
+    });
   },
 
   /** 本地同步一条已读：内存缓存 / 全量视图 / 当前列表三处一起改，角标不回跳 */

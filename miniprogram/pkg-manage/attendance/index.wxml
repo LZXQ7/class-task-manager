@@ -18,6 +18,10 @@
           </view>
         </picker>
       </view>
+      <!-- 2026-12-15 方案3：今/昨/前快捷日期胶囊（复用 onDateChange 的脏态防丢确认） -->
+      <view class="at-quick-dates">
+        <view wx:for="{{datePills}}" wx:key="key" data-pressable class="at-quick-date {{date === item.date ? 'on' : ''}}" data-date="{{item.date}}" catchtap="onQuickDate" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{item.text}}</view>
+      </view>
       <!-- 1.0.9.24：课次只显示所选日期当天；分组筛选默认当前账号所在组 -->
       <view class="at-sec-row">
         <text class="at-sec-t">选择课次</text>
@@ -172,6 +176,8 @@
 
   <!-- 底部固定保存条：留出安全区，不被手势条遮挡 -->
   <view class="at-savebar">
+    <!-- 2026-12-15 方案3：仅脏态显示「还原」，经站内 dialog 确认后恢复快照（catchtap 不误触保存） -->
+    <view wx:if="{{dirtyCount > 0}}" data-pressable class="at-revert" catchtap="onRevert" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">还原</view>
     <view
       class="at-save {{saving ? 'busy' : ''}}"
       hover-class="press-shrink"

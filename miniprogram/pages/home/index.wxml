@@ -474,6 +474,10 @@
       </view>
       <view wx:if="{{leaveHomeLoading}}" class="lv-empty">加载中…</view>
       <view wx:elif="{{!leaveHomeListA.length && !leaveHomeListB.length}}" class="lv-empty">{{leaveHomeType === 'ALL' ? '今天没有人请假' : '今天没有该类型请假'}}</view>
+      <!-- 2026-12-15 方案1：只读复制当前筛选下的脱敏名单（catchtap 防冒泡误触磁吸手势 / 滚动锁） -->
+      <view data-pressable wx:if="{{!leaveHomeLoading && (leaveHomeListA.length || leaveHomeListB.length)}}" class="lv-copy" catchtap="onLeaveHomeCopy" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
+        <text class="lv-copy-t">复制请假名单</text>
+      </view>
       <!-- 撤销的补偿入口：roster 不在 tabBar 里，从首页摸过去要 4 跳，
            没有指路牌等于把撤销藏起来了。仅班委/超管可见（辅导员只读，不改数据）。 -->
       <view data-pressable wx:if="{{leaveHomeCanCancel}}" class="lv-goto" bindtap="onLeaveHomeGotoRoster" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">

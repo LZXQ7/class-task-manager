@@ -92,6 +92,8 @@ Page({
     cdEditId: 0,           // 0=新增，>0=编辑
     cdName: '',
     cdDate: '',
+    /** 2026-12-15 方案2：倒数日校园高频节点胶囊（静态文案，点击回填 cdName） */
+    cdPills: ['期末考试', '教资考试', '四六级', '放假', '答辩', '班会'],
     cdDelShow: false,
     cdDelId: 0,
     cdDelName: ''
@@ -422,6 +424,13 @@ Page({
 
   onCdNameInput(e) {
     this.setData({ cdName: e.detail.value });
+  },
+
+  /** 2026-12-15 方案2：校园节点胶囊一键回填事件名（只读文案，不改保存接口 / 排序 / 档位） */
+  onCdPillTap(e) {
+    const name = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.name) || '');
+    if (!name) return;
+    this.setData({ cdName: name });
   },
 
   onCdDateChange(e) {
