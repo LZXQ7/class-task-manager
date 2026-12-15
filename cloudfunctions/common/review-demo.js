@@ -112,6 +112,7 @@ const DEMO_WRITE_ACTIONS = [
   'bind', 'bindStaff', 'unbind', 'updateAvatar', 'setBindOpen', 'reviewDemoSet',
   /* —— class：班级结构 —— */
   'create', 'update', 'delete', 'setActive',
+  'randomToken',                          // 重置入班口令（UPDATE class SET join_token=写，正则曾漏判）
   /* —— course：课表 / 选修课 / 调课 —— */
   'electiveSave', 'electiveDelete', 'mySave', 'myDelete', 'myClear', 'myImport',
   'upsert', 'sessionAppend', 'sessionAppendRemove', 'sessionBatchMove',

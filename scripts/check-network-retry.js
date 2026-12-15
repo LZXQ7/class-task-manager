@@ -111,6 +111,42 @@ async function testRequest() {
   try { await hm.call('duty', 'today', {}, {}); mutOk = true; } catch (e) { /* 预期 */ }
   check('变异 A：去掉默认重试 → 读类不再自动恢复（断言承重）', !mutOk && hm.calls.length === 1,
     'calls=' + hm.calls.length);
+
+  /* ============ 2026-12-15：WRITE_ACTION 9 个真写接口漏判（M1 同源） ============
+   * 补词元后须证明：9 个写接口超时不重放，且对 api.js 全部接口零误伤读接口。 */
+  const NINE_WRITES = ['msgRestore', 'msgRead', 'leaveHistEdit', 'syncFromClass',
+    'resyncAfterShift', 'remindReopen', 'staffCode', 'testRemind', 'randomToken'];
+  for (const a of NINE_WRITES) {
+    const t = loadRequest(reqSrc);
+    t.setFail(1);
+    let e = null;
+    try { await t.call('probe', a, {}, {}); } catch (er) { e = er; }
+    check('写接口 ' + a + ' 超时绝不重放', t.calls.length === 1 && !!e, 'calls=' + t.calls.length);
+  }
+  const READ_PROBES = ['checkToken', 'staffList', 'msgAckDetail', 'getQrcode', 'countdownList', 'msgList', 'msgRecycleList'];
+  for (const a of READ_PROBES) {
+    const t = loadRequest(reqSrc);
+    t.setFail(1);
+    let e = null;
+    try { await t.call('probe', a, {}, {}); } catch (er) { e = er; }
+    check('读接口 ' + a + ' 仍自动重试（零误伤）', !e && t.calls.length === 2, 'calls=' + t.calls.length);
+  }
+  const apiSrc = fs.readFileSync(path.join(ROOT, 'miniprogram/utils/api.js'), 'utf8');
+  const apiActions = [...apiSrc.matchAll(/C\(\s*'[a-zA-Z]+'\s*,\s*'([a-zA-Z0-9]+)'\s*\)/g)].map(m => m[1]);
+  const reOf = (src) => {
+    const m = src.match(/const WRITE_ACTION = \/(.+)\/i;/);
+    return m ? new RegExp(m[1], 'i') : null;
+  };
+  const reNew = reOf(reqSrc);
+  check('9 个写接口全部被 WRITE_ACTION 命中', !!reNew && NINE_WRITES.every(a => reNew.test(a)));
+  const reBase = new RegExp('(add|save|set|update|remove|delete|clear|publish|unpublish|apply|approve|reject|import|revert|confirm|cancel|bind|unbind|toggle|move|append|copy|submit|upsert|generate|reassign|swap|handle|track|send|create|mark|reset|upload)', 'i');
+  const added = apiActions.filter(a => reNew && reNew.test(a) && !reBase.test(a));
+  check('对 api.js 全部 ' + apiActions.length + ' 个接口零误伤读接口（新增命中恰为 9 个写接口）',
+    added.length === NINE_WRITES.length && added.every(a => NINE_WRITES.includes(a)), added.join(','));
+  const mutW = reqSrc.replace('|edit|restore|sync|reopen|randomToken|staffCode|testRemind|^msgRead$)', ')');
+  check('变异确实改到 WRITE_ACTION 源码', mutW !== reqSrc);
+  const reMut = reOf(mutW);
+  check('变异：删掉新增词元 → randomToken 漏判被抓', !!reMut && !reMut.test('randomToken'));
 }
 
 /* ---------------- ② 后台 api() ---------------- */

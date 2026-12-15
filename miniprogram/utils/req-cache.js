@@ -73,15 +73,17 @@ const NO_INVALIDATE = {
   'stat.track': 1, 'media.msgPopupSeen': 1, 'media.appNoticeSeen': 1
 };
 
-/* 域 → 该域覆盖的缓存接口（精确 name.action） */
+/* 域 → 该域覆盖的缓存接口（精确 name.action）
+ * ⚠️ ALLOW 的每个键都必须至少归属一个域，否则写操作按域失效时永远清不到它
+ *    （2026-12-15：duty.detail 曾漏挂，值日签收/换班后 2 分钟内读旧状态；门禁 check-request-cache 钉死）。 */
 const DOMAINS = {
   countdown: ['adjust.countdownList'],
   fee: ['fee.getSummary'],
   leave: ['adjust.leaveBoard', 'adjust.leaveSummary', 'adjust.leaveMyList',
-    'adjust.leavePendingList', 'duty.today', 'duty.myStats', 'duty.myList'],
+    'adjust.leavePendingList', 'duty.today', 'duty.myStats', 'duty.myList', 'duty.detail'],
   schedule: ['schedule.listWeek', 'schedule.manualBoard', 'schedule.speechBoard',
     'course.listWeek', 'course.allSessions', 'course.calendar',
-    'duty.today', 'duty.myStats', 'duty.myList'],
+    'duty.today', 'duty.myStats', 'duty.myList', 'duty.detail'],
   member: ['member.stats', 'member.list'],
   class: ['class.list', 'class.detail'],
   media: ['media.msgList', 'media.msgRecycleList'],

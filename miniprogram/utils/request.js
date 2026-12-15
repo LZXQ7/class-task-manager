@@ -95,8 +95,11 @@ function call(name, action, payload, opt) {
   /* ⚠️ approve / reject 也是写：名字里没有写关键词，正则曾漏判 ⇒
    * adjust.leaveApprove 被当读请求（超时自动重试 → 重复审批；成功不清缓存 →
    * leavePendingList 命中旧列表 → 通过后的卡片不消失）。
-   * 与 common/review-demo.js 的 DEMO_WRITE_ACTIONS 显式清单保持同口径（M1 同源）。 */
-  const WRITE_ACTION = /(add|save|set|update|remove|delete|clear|publish|unpublish|apply|approve|reject|import|revert|confirm|cancel|bind|unbind|toggle|move|append|copy|submit|upsert|generate|reassign|swap|handle|track|send|create|mark|reset|upload)/i;
+   * 与 common/review-demo.js 的 DEMO_WRITE_ACTIONS 显式清单保持同口径（M1 同源）。
+   * 2026-12-15 补 9 个真实写接口：restore/read(仅 msgRead 全匹配)/edit/sync/reopen/
+   *   randomToken/staffCode/testRemind —— 之前漏判导致恢复通知/标记已读不失效缓存、
+   *   超时被当读请求重放。精确词元避免误伤 checkToken/staffList 等读接口（门禁零误伤）。 */
+  const WRITE_ACTION = /(add|save|set|update|remove|delete|clear|publish|unpublish|apply|approve|reject|import|revert|confirm|cancel|bind|unbind|toggle|move|append|copy|submit|upsert|generate|reassign|swap|handle|track|send|create|mark|reset|upload|edit|restore|sync|reopen|randomToken|staffCode|testRemind|^msgRead$)/i;
   // 只读预览态（**仅演示班级 demo**，2026-11-12 起；2026-11-16 移除 trial 环境兜底）：
   // 写类操作一律拦截，绝不真正上报服务器 —— 演示班是所有体验者共享的一个班，
   // 任一条写入都会被别人看见。

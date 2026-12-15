@@ -39,7 +39,7 @@ const GATED_FNS = ['adjust', 'auth', 'class', 'course', 'duty', 'fee', 'media', 
 const MUST_DENY = [
   'leaveApply', 'leaveImageSet', 'leaveApprove', 'leaveMyCancel',   // 请假（本次漏洞）
   'countdownAdd', 'countdownUpdate',
-  'publish',                                                         // 通用写 action（class/schedule）
+  'publish', 'randomToken',                                          // 通用写（class/schedule）+ 重置入班口令
   'feeAppendImages', 'setTotal', 'addExpense',                       // 班费
   'electiveSave', 'shiftSet', 'saveHoliday',                         // 课表/调课
   'removeMember', 'setRole', 'setPosition', 'staffDelete', 'staffCode', // 成员/教职工
@@ -155,6 +155,9 @@ if (process.argv.includes('--self-test')) {
     }],
     ['名单删掉 leaveApply', (f) => {
       f.reviewDemo = f.reviewDemo.replace("'leaveApply', ", '');
+    }],
+    ['名单删掉 randomToken（重置口令静默穿透）', (f) => {
+      f.reviewDemo = f.reviewDemo.replace("  'randomToken',", '');
     }],
     ['名单误加 login（必须放行）', (f) => {
       f.reviewDemo = f.reviewDemo.replace("const DEMO_WRITE_ACTIONS = [", "const DEMO_WRITE_ACTIONS = [\n  'login',");

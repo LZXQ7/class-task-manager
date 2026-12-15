@@ -116,6 +116,19 @@ check(/NO_INVALIDATE/.test(CACHE) && /domainsFor/.test(CACHE) && /invalidateFor/
 check(/if \(typeof wx\.setStorage === 'function'\)/.test(CACHE),
   'Storage 写优先异步 setStorage，不阻塞主线程（P1-1）');
 
+/* ============ ④b 分域归属（2026-12-15 duty.detail 漏挂） ============
+ * ALLOW 的每个键必须至少落一个 DOMAINS 分域，否则写操作按域失效时永远清不到它。 */
+console.log('\n── ④b 分域归属：ALLOW 全键必须至少落一个 DOMAINS 分域');
+const ALLOW_KEYS = Object.keys(M.api.ALLOW);
+const DOMAIN_KEYS = new Set([].concat(...Object.keys(M.api.DOMAINS).map(d => M.api.DOMAINS[d])));
+const ORPHAN = ALLOW_KEYS.filter(k => !DOMAIN_KEYS.has(k));
+check(ORPHAN.length === 0, 'ALLOW 全键均归属至少一个分域（防漏挂后写操作读旧状态）'
+  + (ORPHAN.length ? '：漏挂 ' + ORPHAN.join(',') : ''));
+check((M.api.DOMAINS.schedule || []).indexOf('duty.detail') >= 0,
+  'duty.detail 挂 schedule 域（值日签收/撤销/换班/改派后失效）');
+check((M.api.DOMAINS.leave || []).indexOf('duty.detail') >= 0,
+  'duty.detail 挂 leave 域（请假审批后失效）');
+
 /* 真跑 request.js 在无 require 沙盒：不得崩 */
 function loadReqSandbox(src) {
   const calls = [];
@@ -153,6 +166,21 @@ sb.call('fee', 'getSummary', { type: 'class' }, { toast: false }).then(() => {
     { name: '写后不清缓存', file: 'req',
       apply: (s) => s.replace('cache.invalidateFor(name, action);', 'void 0;'),
       probe: (s) => /cache\.invalidateFor\(name, action\)/.test(s) },
+    { name: 'duty.detail 从全部分域漏挂（写后读旧状态）', file: 'cache',
+      apply: (s) => {
+        const i = s.indexOf('const DOMAINS = {');
+        const j = s.indexOf('\n};', i);
+        return s.slice(0, i) + s.slice(i, j).replace(/'duty\.detail',?\s*/g, '') + s.slice(j);
+      },
+      probe: (s) => {
+        const mm = loadCache(s);
+        const dk = new Set([].concat(...Object.keys(mm.api.DOMAINS).map(d => mm.api.DOMAINS[d])));
+        return Object.keys(mm.api.ALLOW).every(k => dk.has(k));
+      } },
+    { name: 'duty.detail 从 schedule 域漏挂', file: 'cache',
+      apply: (s) => s.replace("    'duty.today', 'duty.myStats', 'duty.myList', 'duty.detail'],\n  member:",
+        "    'duty.today', 'duty.myStats', 'duty.myList'],\n  member:"),
+      probe: (s) => (loadCache(s).api.DOMAINS.schedule || []).indexOf('duty.detail') >= 0 },
     { name: '命中缓存仍发请求（去掉短路）', file: 'req',
       apply: (s) => s.replace('if (hit !== null && hit !== undefined) return Promise.resolve(hit);', 'if (hit !== null && hit !== undefined) void 0;'),
       probe: (s) => /Promise\.resolve\(hit\)/.test(s) },
