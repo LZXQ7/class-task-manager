@@ -436,6 +436,9 @@
 }
 .tt-dbtn.danger { background: var(--danger-bg); color: var(--danger); }
 .tt-dbtn.primary { flex: 1; background: var(--brand); color: #FFFFFF; font-weight: 600; margin-right: 0; }
+/* 2026-12-15（card#812 方案二）：复制上课信息是全员可见的次按钮，
+   浅底中性色；管理员视图里「删除 / 编辑」仍保留各自警示 / 主蓝语义，主次分明。 */
+.tt-dbtn.copy { flex: 1; background: var(--bg-fill); color: var(--text-2); margin-right: 16rpx; }
 
 .f-row {
   display: flex;

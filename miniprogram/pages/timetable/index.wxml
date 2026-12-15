@@ -305,9 +305,14 @@
           <status-pill status="{{item.status}}" size="sm" />
         </view>
       </view>
-      <view wx:if="{{isAdmin}}" class="tt-detail-actions">
-        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="tt-dbtn danger" bindtap="onDeleteCourse">删除课次</view>
-        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="tt-dbtn primary" bindtap="onEditCourse">编辑</view>
+      <!-- 2026-12-15（card#812 方案二）：复制上课信息——普通同学与管理员全员可见的次按钮；
+           管理员的「删除 / 编辑」仍是主操作，主次分明。用 catchtap 避免误触弹层关闭。 -->
+      <view class="tt-detail-actions">
+        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="tt-dbtn copy" catchtap="onCopyCourse">复制上课信息</view>
+        <block wx:if="{{isAdmin}}">
+          <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="tt-dbtn danger" bindtap="onDeleteCourse">删除课次</view>
+          <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="tt-dbtn primary" bindtap="onEditCourse">编辑</view>
+        </block>
       </view>
     </view>
   </bottom-sheet>

@@ -82,6 +82,11 @@
     <view class="mb-search" style="{{searchCollapsed ? 'top:' + navBottom + 'px' : ''}}" bindtap="onSearchToggle">
       <view class="mb-search-ico"><app-icon name="search" variant="gray" size="{{32}}" /></view>
       <input class="mb-search-input" focus="{{searchFocus}}" value="{{memberKw}}" placeholder="搜索姓名或学号" placeholder-class="f-ph" bindinput="onMemberKw" />
+      <!-- 2026-12-15（card#812 方案一）：搜索栏尾一键清空。catchtap 阻止冒泡到
+           .mb-search 的 onSearchToggle，避免「点清空顺带展开收起的搜索框」。 -->
+      <view wx:if="{{memberKw && !searchCollapsed}}" class="mb-kw-clear" catchtap="onMemberKwClear" aria-role="button" aria-label="清空搜索">
+        <app-icon name="close" variant="gray" size="{{28}}" />
+      </view>
     </view>
   </view>
 
@@ -112,6 +117,16 @@
          id 是 scroll-into-view 的锚点：顶部「已绑定」统计格直切时滚入视野。 -->
     <view wx:if="{{isSuper || isCounselor}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable id="mb-chip-unbound" class="mb-chip chip-motion {{groupFilter === 'UNBOUND' ? 'on' : ''}}" data-scope="UNBOUND" bindtap="onFilterScope">未绑定 {{unboundCount != null ? unboundCount : '—'}}</view>
   </scroll-view>
+
+  <!-- 2026-12-15（card#812 方案一）：未绑定名单只读复制胶囊。
+       仅超管 / 辅导员在 UNBOUND 视图且名单非空时展示；姓名 + 学号后两位脱敏，
+       绝不群发、不写云端。身份降权离开 UNBOUND 时随 groupFilter 自动隐藏。 -->
+  <view wx:if="{{(isSuper || isCounselor) && groupFilter === 'UNBOUND' && viewMembers.length > 0}}"
+    hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
+    class="mb-unbound-copy" catchtap="onCopyUnbound" aria-role="button" aria-label="复制未绑定名单">
+    <app-icon name="copy" variant="gray" size="{{28}}" />
+    <text class="mb-unbound-copy-tx">复制未绑定名单（{{viewMembers.length}} 人）</text>
+  </view>
 
   <!-- 加载骨架（Req 3）：首屏名单异步拉取期间显示，替代原来「没有匹配的成员」的闪现 -->
   <skeleton wx:if="{{!membersLoaded}}" type="list" rows="{{6}}" />

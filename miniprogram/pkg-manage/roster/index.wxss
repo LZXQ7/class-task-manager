@@ -1266,3 +1266,35 @@
 @media (prefers-reduced-motion: reduce) {
   .mb-detail { animation: none; }
 }
+
+/* ===== 2026-12-15（card#812 方案一）：搜索尾清空 + 未绑定名单只读复制 =====
+ * 两枚都走既有令牌，不新增变量；清空按钮用 48rpx 方形热区（触摸友好），
+ * 不占 input 的 flex 空间；复制胶囊是单列轻量入口，不复用 .mb-chip
+ * （那是五选一筛选标签，挂 chip-motion 挤开动画，语义不同）。 */
+.mb-kw-clear {
+  flex: 0 0 auto;
+  width: 48rpx;
+  height: 48rpx;
+  margin-left: 8rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--bg-card);
+}
+.mb-unbound-copy {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin: 4rpx 32rpx 12rpx;
+  padding: 12rpx 20rpx;
+  border-radius: var(--r-pill);
+  background: var(--bg-fill);
+  color: var(--text-2);
+  font-size: 24rpx;
+}
+.mb-unbound-copy-tx {
+  margin-left: 10rpx;
+  line-height: 1;
+}

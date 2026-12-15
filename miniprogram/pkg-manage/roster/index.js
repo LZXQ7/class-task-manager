@@ -24,6 +24,8 @@ const request = require('../../utils/request');
 const shared = require('../utils/shared-element');
 const motion = require('../../utils/motion');
 const dq = require('../utils/date-quick');
+/** 未绑定名单只读复制文案（2026-12-15）：单一真源，页面只传已过滤名单 */
+const rosterCopy = require('../utils/roster-copy');
 
 /**
  * 筛选作用域 → 空态文案（2026-10-24：新增 A/B 组后占位提示要跟着作用域走，
@@ -1549,6 +1551,13 @@ _clockNow() {
 
   _loadMembers() {
     const kw = this.data.memberKw;
+    /**
+     * 2026-12-15（card#812 方案一）：请求代次守卫。
+     * 「快速输入后立即点清空」会让旧关键词的 memberList 仍在途：若不加代次，
+     * 旧回包会晚于清空后的新请求回填，把已清空的搜索态重新盖成旧关键词的结果。
+     * 每次发起自增一代，只有最新一代的回包允许落到 data；过期回包直接丢弃。
+     */
+    const gen = (this._rosterGen = (this._rosterGen || 0) + 1);
     const key = mem.keys.roster(this.data.classId, kw);
     /**
      * 接口档位随身份切换（2026-10-28）：
@@ -1563,6 +1572,8 @@ _clockNow() {
     if (cached && cached.length) this._applyMemberRows(cached, kw);
     api.memberList(this._payload({ public: readOnly ? 'read' : 'manage', kw }), { toast: false })
       .then((list) => {
+        // 2026-12-15：过期代次的回包直接丢弃，绝不覆盖「清空后」的新态
+        if (gen !== this._rosterGen) return;
         // 2026-10-04 需求③：成员与分组**不显示教职工（辅导员）** —— 教职工的账号与绑定
         // 情况只在「班级管理 → 教职工管理」里维护。后端 list 的 manage 分支**不过滤 X**
         // （因为「切换测试账号」要能切到测试辅导员），所以按生效身份在这里过滤。
@@ -1594,7 +1605,11 @@ _clockNow() {
         mem.write(key, rows);
         this._applyMemberRows(rows, kw);
       })
-      .catch(() => { if (!cached) this.setData({ members: [], viewMembers: [], membersLoaded: true }); });
+      .catch(() => {
+        // 与 .then 同源的代次守卫：过期失败也不许把清空态改成空名单
+        if (gen !== this._rosterGen) return;
+        if (!cached) this.setData({ members: [], viewMembers: [], membersLoaded: true });
+      });
   },
 
   /** 把整理好的名单行落到 data（缓存渲染与网络回填共用同一条路径，避免两套写法漂移） */
@@ -1746,6 +1761,32 @@ _clockNow() {
   onMemberKw(e) {
     this.setData({ memberKw: String(e.detail.value || '') });
     this._loadMembers();
+  },
+
+  /**
+   * 2026-12-15（card#812 方案一）：搜索栏尾「清空」。
+   * ⚠️ 用 catchtap 绑定（见 wxml），阻止冒泡到外层 .mb-search 的 onSearchToggle，
+   *    否则点清空会顺带把收起的搜索框再展开一次；清空后立即重刷全班名单。
+   * 代次守卫在 _loadMembers 内，旧关键词的在途回包不会覆盖清空态。
+   */
+  onMemberKwClear() {
+    if (!this.data.memberKw) return;
+    this.setData({ memberKw: '', searchFocus: true });
+    this._loadMembers();
+  },
+
+  /**
+   * 2026-12-15（card#812 方案一）：未绑定名单只读复制。
+   * wxml 已按身份 + 作用域 + 非空名单门控，这里再独立判一次（即使被构造事件绕过也不发名单）。
+   * 文案由 roster-copy 单一真源拼装，只含姓名 + 学号后两位，不群发、不写云端。
+   */
+  onCopyUnbound() {
+    if (!(this.data.isSuper || this.data.isCounselor) || this.data.groupFilter !== 'UNBOUND') return;
+    const list = this.data.viewMembers || [];
+    if (!list.length) return;
+    const name = String(this.data.navTitle || '').replace(/ · 成员$/, '');
+    const className = name === '成员与分组' ? '' : name;
+    rosterCopy.copyUnbound({ className: className, members: list });
   },
 
   onMemberRow(e) {

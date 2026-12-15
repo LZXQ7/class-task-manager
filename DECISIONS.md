@@ -18,6 +18,15 @@
 
 ---
 
+## 2026-12-15 · 两项纯前端体验优化（名册搜索清空 + 未绑定名单只读复制 / 课次详情一键复制）
+
+- **需求原话**：本机 `miniprogram.feature daily-idea` 派单，detail 带 `[已复述确认: card#812]`（用户已拍板「两项体验优化一起做（推荐，纯前端零后端变动）」），按新规 1 直接开工、不重复弹 ask。方案一：成员名册搜索一键清空 + 未绑定名单一键复制；方案二：课表「课次详情」一键复制上课信息。
+- **我理解的口径**：两项均为纯前端展示层增强，零云函数 / 零接口 / 零数据库 / 零权限变更。**跨领域最优解对标**：① 名册搜索尾清空对标 iOS / 企微通讯录的「搜索栏尾 × 一键清空」，用 `catchtap` 阻止冒泡以免误触 `.mb-search` 的 `onSearchToggle`；② 未绑定名单复制对标飞书「只读复制名单（绝不群发消息）」，只出姓名 + 学号后两位，不暴露完整学号 / 手机号、不写云端、不群发，守住个人主体小程序合规边界；③ 课次详情复制对标 WakeUp 课程表 / 飞书日程详情「单键复制摘要」，抽纯函数拼一段式摘要，直接消费弹层已有 `detail`（含回填的 `duties` / `progressText`），零新增云请求。**二三阶推演**：二阶——名册 `_loadMembers()` 必须补请求代次守卫，防止快速输入后立刻点清空时旧关键词在途回包覆盖清空态；未绑定复制按钮的显隐完全由 `(isSuper || isCounselor) && groupFilter === 'UNBOUND' && viewMembers.length > 0` 决定，身份切换 / 模拟态降权离开 UNBOUND 时随 `groupFilter` 自动消失（复用既有降权回落链路），不改 `page-meta` 滚动锁与 5 项筛选 chip 布局；课次详情复制按钮作为次按钮置于管理员「删除 / 编辑」之前或普通同学单独展示，明确主次，不动 `detailShow` 滚动锁与 `onEditCourse` / `onDeleteCourse` 链路。三阶——两份文案各抽一个单一真源纯函数（M1），配确定性行为回放 + 内存变异门禁（M2），未来任何一处回退（清空冒泡、代次保护、权限门控、脱敏格式、省段逻辑）都会被抓；全程不新增埋点键，不触发埋点中文名门禁；不碰 `F:\LZXQ-XCX`、不启微信开发者工具 / 模拟器 / 9420 端口。**明确不动**：不部署云函数、不上传开发版 / 体验版、不提审发版、不 `push main`、不改线上数据与权限。
+- **触发文件**：`miniprogram/pkg-manage/roster/index.wxml`（搜索栏尾清空按钮 + 未绑定名单复制胶囊）、`miniprogram/pkg-manage/roster/index.js`（`onMemberKwClear` / `onCopyUnbound` + `_loadMembers` 代次守卫）、`miniprogram/pkg-manage/roster/index.wxss`（两枚轻量按钮样式）、`miniprogram/pkg-manage/utils/roster-copy.js`（未绑定文案纯函数单一真源，新建）、`miniprogram/pages/timetable/index.wxml`（课次详情「复制上课信息」次按钮）、`miniprogram/pages/timetable/index.js`（`onCopyCourse` 接线）、`miniprogram/pages/timetable/index.wxss`（次按钮样式）、`miniprogram/utils/course-copy.js`（课次摘要纯函数单一真源，新建）、`scripts/check-roster-copy-clear.js` / `scripts/check-course-copy.js`（新建门禁）、`DECISIONS.md`（本条）。
+- **确认结果**：detail 已带 `[已复述确认: card#812]`，按新规 1 直接开工、不重复弹 ask；派生自干净 `main = a01b97e`（`1.0.9.55`）的独立分支 `autoloop/feat-20261215-0904`，目标升版 `1.0.9.56`（本地 / 远端实号最高均 v1.0.9.55，v1.0.10.x 为 11-15 旧支且是 main 祖先、无撞号），全程零线上写动作。
+
+---
+
 ## 2026-12-15 · 全项目「助教室」误写修正为「主教室」并全量用户可见文案巡检
 
 - **需求原话**：本机 `miniprogram.bug feishu-mp-typo-fix` 派单，detail 带 `[已复述确认: card#805]`（用户飞书反馈附「后台管理页面，这里为什么是助教室而不是主教室，修复，并检查所有内容，修复所有文字错误」），按新规 1 直接开工、不重复弹 ask。

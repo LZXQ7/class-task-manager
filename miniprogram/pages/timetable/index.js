@@ -31,6 +31,8 @@ const listTransition = require('../../utils/list-transition');
 const shiftConflict = require('../../utils/shift-conflict');
 /** 2026-12-12 方案2：全学期课程总览单一真源（纯函数，切班/切组后按新真源重算） */
 const courseOverview = require('../../utils/course-overview');
+/** 课次详情「复制上课信息」文案单一真源（2026-12-15） */
+const courseCopy = require('../../utils/course-copy');
 
 const WEEK_RULES = [
   { key: 'ALL', text: '全周' },
@@ -2014,6 +2016,17 @@ Page({
   },
 
   onDetailClose() { this.setData({ detailShow: false }); },
+
+  /**
+   * 2026-12-15（card#812 方案二）：课次详情一键复制上课信息。
+   * 普通同学与管理员全员可见；直接消费弹层已有 detail（含 duties / progressText），
+   * 零新增云函数请求，不动 onEditCourse / onDeleteCourse 链路。
+   */
+  onCopyCourse() {
+    const d = this.data.detail;
+    if (!d || !d.name) return;
+    courseCopy.copyCourse(d);
+  },
 
   onEditCourse() {
     const d = this.data.detail;
