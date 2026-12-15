@@ -283,7 +283,7 @@ async function pushNoticeMsg(pool, title, content, scope, memberIds, classIds, e
       await cloud.openapi.subscribeMessage.send({
         touser: r.openid,
         templateId,
-        page: process.env.TEMPLATE_NOTICE_PAGE || 'pages/notice/index',
+        page: process.env.TEMPLATE_NOTICE_PAGE || 'pkg-affairs/notice/index',
         miniprogramState: process.env.TEMPLATE_NOTICE_STATE || 'formal',
         lang: 'zh_CN',
         data

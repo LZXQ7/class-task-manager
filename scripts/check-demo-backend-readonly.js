@@ -44,6 +44,7 @@ const MUST_DENY = [
   'electiveSave', 'shiftSet', 'saveHoliday',                         // 课表/调课
   'removeMember', 'setRole', 'setPosition', 'staffDelete', 'staffCode', // 成员/教职工
   'msgPublish', 'publishNotice',                                     // 通知
+  'msgPopupSeen', 'appNoticeSeen',                                   // 弹窗已看标记（真实写库 notice_popup_seen / member.app_notice_seen）
   'generate', 'reassign', 'addManual'                                // 排班
 ];
 
@@ -158,6 +159,9 @@ if (process.argv.includes('--self-test')) {
     }],
     ['名单删掉 randomToken（重置口令静默穿透）', (f) => {
       f.reviewDemo = f.reviewDemo.replace("  'randomToken',", '');
+    }],
+    ['名单删掉 msgPopupSeen / appNoticeSeen（演示班弹窗写库穿透）', (f) => {
+      f.reviewDemo = f.reviewDemo.replace("  'msgPopupSeen', 'appNoticeSeen',", '');
     }],
     ['名单误加 login（必须放行）', (f) => {
       f.reviewDemo = f.reviewDemo.replace("const DEMO_WRITE_ACTIONS = [", "const DEMO_WRITE_ACTIONS = [\n  'login',");

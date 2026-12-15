@@ -138,15 +138,71 @@ async function testRequest() {
     return m ? new RegExp(m[1], 'i') : null;
   };
   const reNew = reOf(reqSrc);
-  check('9 个写接口全部被 WRITE_ACTION 命中', !!reNew && NINE_WRITES.every(a => reNew.test(a)));
+  check('全部写接口（9+2）被 WRITE_ACTION 命中', !!reNew
+    && NINE_WRITES.every(a => reNew.test(a))
+    && ['msgPopupSeen', 'appNoticeSeen'].every(a => reNew.test(a)));
   const reBase = new RegExp('(add|save|set|update|remove|delete|clear|publish|unpublish|apply|approve|reject|import|revert|confirm|cancel|bind|unbind|toggle|move|append|copy|submit|upsert|generate|reassign|swap|handle|track|send|create|mark|reset|upload)', 'i');
   const added = apiActions.filter(a => reNew && reNew.test(a) && !reBase.test(a));
-  check('对 api.js 全部 ' + apiActions.length + ' 个接口零误伤读接口（新增命中恰为 9 个写接口）',
-    added.length === NINE_WRITES.length && added.every(a => NINE_WRITES.includes(a)), added.join(','));
-  const mutW = reqSrc.replace('|edit|restore|sync|reopen|randomToken|staffCode|testRemind|^msgRead$)', ')');
+  check('对 api.js 全部 ' + apiActions.length + ' 个接口零误伤读接口（新增命中恰为 9+2 个写接口）',
+    added.length === NINE_WRITES.length + 2
+      && [...NINE_WRITES, 'msgPopupSeen', 'appNoticeSeen'].every(a => added.includes(a)), added.join(','));
+  const mutW = reqSrc.replace('|randomToken|staffCode|testRemind|^msgRead$', '');
   check('变异确实改到 WRITE_ACTION 源码', mutW !== reqSrc);
   const reMut = reOf(mutW);
   check('变异：删掉新增词元 → randomToken 漏判被抓', !!reMut && !reMut.test('randomToken'));
+
+  /* ============ 2026-12-15 B1/B2：READ_ONLY_ACTIONS 白名单 + Seen 写接口 ============
+   * B1：5 个纯读接口（swapCandidates/aiSettingGet/aiSettingModels/getApplyList/downloadApply）
+   *   被子串正则误判为写 → 超时不重试、读成功误清缓存、演示班误拦。
+   *   须证明它们超时自动重试（不判写），且删白名单后翻红。
+   * B2：msgPopupSeen/appNoticeSeen 真实写库 → 绝不重放，删 Seen 词元后翻红。 */
+  const READ_ONLY_ACTIONS = ['swapCandidates', 'aiSettingGet',
+    'aiSettingModels', 'getApplyList', 'downloadApply'];
+  for (const a of READ_ONLY_ACTIONS) {
+    const t = loadRequest(reqSrc);
+    t.setFail(1);
+    let e = null;
+    try { await t.call('probe', a, {}, {}); } catch (er) { e = er; }
+    check('纯读接口 ' + a + ' 超时自动重试（不被误判为写）', !e && t.calls.length === 2, 'calls=' + t.calls.length);
+  }
+  const SEEN_WRITES = ['msgPopupSeen', 'appNoticeSeen'];
+  for (const a of SEEN_WRITES) {
+    const t = loadRequest(reqSrc);
+    t.setFail(1);
+    let e = null;
+    try { await t.call('media', a, {}, {}); } catch (er) { e = er; }
+    check('写接口 ' + a + ' 超时绝不重放', t.calls.length === 1 && !!e, 'calls=' + t.calls.length);
+  }
+  const reReadOnly = (src) => {
+    const m = src.match(/const READ_ONLY_ACTIONS = new Set\(\[([^\]]+)\]\)/);
+    return m ? m[1] : null;
+  };
+  check('READ_ONLY_ACTIONS 白名单含全部 5 个读接口',
+    !!reReadOnly(reqSrc) && READ_ONLY_ACTIONS.every(a => reReadOnly(reqSrc).includes("'" + a + "'")),
+    reReadOnly(reqSrc));
+  // 变异 C：删掉白名单 → 5 个读接口被正则误判为写，超时不再重试
+  const mutC = reqSrc.replace(
+    'const isWrite = !READ_ONLY_ACTIONS.has(String(action)) && WRITE_ACTION.test(String(action));',
+    'const isWrite = WRITE_ACTION.test(String(action));');
+  check('变异 C 确实改到了源码', mutC !== reqSrc);
+  const hc = loadRequest(mutC);
+  hc.setFail(1);
+  let cOk = false;
+  try { await hc.call('probe', 'swapCandidates', {}, {}); cOk = true; } catch (e) { /* 预期失败 */ }
+  check('变异 C：删白名单 → swapCandidates 被误判为写、超时不重试（断言承重）',
+    !cOk && hc.calls.length === 1, 'calls=' + hc.calls.length);
+  // 变异 D：删掉 Seen 词元 → msgPopupSeen 被当读请求重放
+  const mutD = reqSrc.replace('|^msgPopupSeen$|^appNoticeSeen$)', ')');
+  check('变异 D 确实改到了源码', mutD !== reqSrc);
+  const reMutD = reOf(mutD);
+  check('变异 D：删 Seen 词元 → msgPopupSeen 漏判被抓（可被当读重放）',
+    !!reMutD && !reMutD.test('msgPopupSeen') && !reMutD.test('appNoticeSeen'));
+  // 交叉回归：api.js 全量 181 接口，读接口仍零误伤（新增命中恰为 9+2 写 + 5 白名单排除）
+  const addedAfter = apiActions.filter(a => reNew && reNew.test(a) && !reBase.test(a));
+  const expectAdded = NINE_WRITES.concat(SEEN_WRITES);
+  check('B1/B2 后 api.js 全量零误伤（新增命中恰为 9+2 写接口）',
+    addedAfter.length === expectAdded.length && addedAfter.every(a => expectAdded.includes(a)),
+    addedAfter.join(','));
 }
 
 /* ---------------- ② 后台 api() ---------------- */

@@ -99,7 +99,15 @@ function call(name, action, payload, opt) {
    * 2026-12-15 补 9 个真实写接口：restore/read(仅 msgRead 全匹配)/edit/sync/reopen/
    *   randomToken/staffCode/testRemind —— 之前漏判导致恢复通知/标记已读不失效缓存、
    *   超时被当读请求重放。精确词元避免误伤 checkToken/staffList 等读接口（门禁零误伤）。 */
-  const WRITE_ACTION = /(add|save|set|update|remove|delete|clear|publish|unpublish|apply|approve|reject|import|revert|confirm|cancel|bind|unbind|toggle|move|append|copy|submit|upsert|generate|reassign|swap|handle|track|send|create|mark|reset|upload|edit|restore|sync|reopen|randomToken|staffCode|testRemind|^msgRead$)/i;
+  const WRITE_ACTION = /(add|save|set|update|remove|delete|clear|publish|unpublish|apply|approve|reject|import|revert|confirm|cancel|bind|unbind|toggle|move|append|copy|submit|upsert|generate|reassign|swap|handle|track|send|create|mark|reset|upload|edit|restore|sync|reopen|randomToken|staffCode|testRemind|^msgRead$|^msgPopupSeen$|^appNoticeSeen$)/i;
+  /* 2026-12-15 补：5 个纯读接口被上面的子串正则误判（swapCandidates 命中 swap、
+   * aiSettingGet / aiSettingModels 命中 set、getApplyList / downloadApply 命中 apply），
+   * 造成演示班打不开换班候选 / AI 设置、弱网不自动重试、读成功误清缓存。
+   * 显式白名单排除，与后端 check-demo-backend-readonly.js 的 READ_FALSE_POSITIVE
+   * 保持同源（M1 单一真源）；isWrite 是本文件唯一的写判定，下方拦写/重试/缓存共用。 */
+  const READ_ONLY_ACTIONS = new Set(['swapCandidates', 'aiSettingGet',
+    'aiSettingModels', 'getApplyList', 'downloadApply']);
+  const isWrite = !READ_ONLY_ACTIONS.has(String(action)) && WRITE_ACTION.test(String(action));
   // 只读预览态（**仅演示班级 demo**，2026-11-12 起；2026-11-16 移除 trial 环境兜底）：
   // 写类操作一律拦截，绝不真正上报服务器 —— 演示班是所有体验者共享的一个班，
   // 任一条写入都会被别人看见。
@@ -107,7 +115,7 @@ function call(name, action, payload, opt) {
   //   真实身份在体验版里操作真实班级必须放行（否则改值日 / 手动排班全被拦，见 util.isReadonly 注释）。
   // 统一回 40099（静默，不弹 toast：自动埋点等后台调用不该打扰用户），
   // 用户主动点击的入口由各 handler 顶部的 util.readonlyBlocked() 弹提示。
-  if (util && util.isReadonly() && WRITE_ACTION.test(String(action))) {
+  if (util && util.isReadonly() && isWrite) {
     // opt.toast !== false ⇒ 用户主动发起的操作（排班生成、发通知、课次增删等
     // 没在 handler 顶部加守卫的入口）→ 补一次提示，避免「点了没反应」。
     // 后台自动调用（埋点 / 预热 / 切身份恢复）都传 toast:false ⇒ 静默，不打扰。
@@ -116,7 +124,6 @@ function call(name, action, payload, opt) {
     if (needToast) util.toast(hint);
     return Promise.reject(mkErr(40099, hint));
   }
-  const isWrite = WRITE_ACTION.test(String(action));
   const defaultRetry = isWrite ? 0 : 1;
   const maxRetry = opt.retry === undefined
     ? defaultRetry

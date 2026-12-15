@@ -254,6 +254,17 @@ console.log('  分包体积明细: main=' + (R.pkgBytes.main / 1024).toFixed(1) 
   S.subRoots.map((r) => r + '=' + ((R.pkgBytes[r] || 0) / 1024).toFixed(1) + 'KB').join(', ') +
   ' (totalSrc=' + (R.totalSrc / 1024).toFixed(1) + 'KB)');
 
+// B3：cloudfunctions/media/index.js 订阅消息默认落地页必须指向已迁移的分包通知页（2026-12-15）
+const MEDIA_FILE = path.join(ROOT, 'cloudfunctions/media/index.js');
+const mediaSrc = fs.readFileSync(MEDIA_FILE, 'utf8');
+const noticePageLine = (mediaSrc.match(/TEMPLATE_NOTICE_PAGE \|\| '([^']+)'/) || [])[1] || '';
+chk(noticePageLine === 'pkg-affairs/notice/index',
+  'media 订阅默认落地页指向 pkg-affairs/notice/index（Stage 4B 已迁移）',
+  '实际=' + noticePageLine);
+chk(!/'pages\/notice\/index'/.test(mediaSrc),
+  'media 订阅默认页无旧路径 pages/notice/index 残留',
+  mediaSrc.match(/'pages\/notice\/index'/g) ? '发现旧路径' : '');
+
 // 5 组内存变异自证（改坏必翻红，M2）
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const MUTANTS = [
@@ -293,6 +304,17 @@ for (const mu of MUTANTS) {
   const caught = res.errs.some((e) => mu.expect.test(e));
   chk(caught, mu.name, caught ? '' : '未捕获，errs=' + JSON.stringify(res.errs));
 }
+
+// B3 变异自证：把 media 默认页改回旧路径，两条断言必须翻红
+(function mediaMutationSelfTest() {
+  const bad = mediaSrc.replace("TEMPLATE_NOTICE_PAGE || 'pkg-affairs/notice/index'",
+    "TEMPLATE_NOTICE_PAGE || 'pages/notice/index'");
+  const badLine = (bad.match(/TEMPLATE_NOTICE_PAGE \|\| '([^']+)'/) || [])[1] || '';
+  const hitDefault = badLine !== 'pkg-affairs/notice/index';
+  const hitResidue = /'pages\/notice\/index'/.test(bad);
+  chk(bad !== mediaSrc && hitDefault && hitResidue,
+    'B3 变异：默认页改回 pages/notice/index → 新路径断言与旧路径残留断言均翻红');
+})();
 
 console.log('===================================================');
 console.log('门禁结果 通过=' + pass + ' 失败=' + fail);

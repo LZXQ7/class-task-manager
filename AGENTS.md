@@ -2,22 +2,13 @@
 > 状态真源 `HANDOFF.md`【主线状态】；复发规则 `RULES-RECURRENCE.md`（M1~M6 六节齐全，严禁删节）；逐条口径 `DECISIONS.md`（需求原话/我理解的口径/触发文件/确认结果）；过程细节 `.workbuddy/memory/DETAILS.md`、`MEMORY-DETAIL.md`。换会话先读本文件 + `PROGRESS.md` 续做。
 > 冷备份 `.workbuddy/archive-ai-templates-20261213/`（旧编辑器模板、旧 CODEBUDDY.md 等 648 文件 + 4 空目录，含 MANIFEST；git 忽略，禁当真源）。本文件取代旧 CODEBUDDY.md 的导航职能。
 
-## 场景路由（先读技能再动手）
+## 场景路由（仅本小程序+CloudBase；多余模板不铺）
 | 场景 | 先读 | 再读 | 禁止先读 |
 |---|---|---|---|
-| 最小 Web BaaS（Todo/留言） | minimal-web-baas-demo | web-development + no-sql-web-sdk 或 postgresql-development | cloud-functions / cloudrun / spec / ui-design |
-| Web 登录注册 | auth-tool | auth-web + web-development | cloud-functions / http-api |
 | 小程序 + CloudBase | miniprogram-development | auth-wechat + no-sql-wx-mp-sdk | auth-web / web-development |
-| 原生 App / HTTP | http-api | auth-tool + relational-database-tool | auth-web / no-sql-web-sdk |
-| Web + NoSQL | web-development | no-sql-web-sdk + auth-web | relational-database-tool / http-api |
-| PostgreSQL / PG | postgresql-development | auth-tool + auth-web + web-development | relational-database-tool / no-sql-web-sdk |
-| MySQL（存量） | relational-database-tool | relational-database-web + http-api | no-sql-web-sdk |
 | 云函数 | cloud-functions | 领域技能 | cloudrun-development |
-| CloudRun | cloudrun-development | 领域技能 | cloud-functions |
-| AI Agent | cloudbase-agent | cloud-functions / cloudrun-development | — |
-| AI 模型 | ai-model-web（node/wechat 同族） | 同族 AI 技能 | cloudbase-agent 先读 |
+| 数据库 / 排障 / 运维 | ops-inspector | cloud-functions（后端资源先于前端） | ui-design / spec-workflow |
 | UI 生成 | ui-design | 平台技能 | 后端技能 |
-| 排障 / 运维 | ops-inspector | cloud-functions / cloudrun-development | ui-design / spec-workflow |
 | 规格 / 架构 | spec-workflow | 平台指南 | 直接写码 |
 
 ## 开工与工程纪律

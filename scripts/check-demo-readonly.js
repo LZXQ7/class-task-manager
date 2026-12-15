@@ -90,8 +90,10 @@ function judge(f) {
   push(/if \(util && util\.isReadonly\(\)\)\s*\{?\s*\n?\s*return Promise\.reject\(mkErr\(40099/.test(f.request)
     || /if \(util && util\.isReadonly\(\)\) return Promise\.reject\(mkErr\(40099/.test(f.request),
     'request.uploadFile 只读态 reject(40099)，文件不真正上传');
-  push(/if \(util && util\.isReadonly\(\) && WRITE_ACTION\.test\(/.test(f.request),
-    'request.call 只读态写类 action reject，写操作不上报');
+  // 2026-12-15：拦写闸改用 M1 单一真源 isWrite（= !READ_ONLY_ACTIONS.has(action) && WRITE_ACTION.test(action)），
+  // 判据绑「util.isReadonly() && isWrite」形态；isWrite 自身的正确性由 check-network-retry 承重。
+  push(/if \(util && util\.isReadonly\(\) && isWrite\)/.test(f.request),
+    'request.call 只读态写类 action reject，写操作不上报（拦写复用单一真源 isWrite）');
   push(/util\.readonlyHint\s*\(\)/.test(f.request) && !/util\.toast\('演示班级/.test(f.request),
     'request 写类闸的提示文案走 util.readonlyHint()，不写死「演示班级」');
 
@@ -126,8 +128,8 @@ function selfTest() {
   const muts = [
     ['去掉 uploadFile 只读闸', 'request',
       (s) => s.replace(/if \(util && util\.isReadonly\(\)\)\s*\{?\s*\n?\s*return Promise\.reject\(mkErr\(40099/, 'if (false) return Promise.reject(mkErr(40099')],
-    ['去掉 call 写类闸', 'request',
-      (s) => s.replace(/if \(util && util\.isReadonly\(\) && WRITE_ACTION\.test\(/, 'if (false && WRITE_ACTION.test(')],
+    ['去掉 call 写类闸（拦写不再复用 isWrite）', 'request',
+      (s) => s.replace(/if \(util && util\.isReadonly\(\) && isWrite\)/, 'if (false && isWrite)')],
     ['isReadonly 退化成只看 trial（核心回归）', 'util',
       (s) => s.replace(/return isDemo\(\);/, 'return isTrial();')],
     ['isReadonly 把 trial 环境兜底加回来（体验版又被拦死）', 'util',

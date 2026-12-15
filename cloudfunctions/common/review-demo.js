@@ -125,6 +125,7 @@ const DEMO_WRITE_ACTIONS = [
   /* —— media：通知 / 附件 —— */
   'msgPublish', 'msgDelete', 'msgRecycleClear', 'publishNotice', 'clearNotices',
   'appNoticePublish', 'deleteAttachment', 'markNoticeRead', 'msgRead', 'msgRestore', 'testRemind',
+  'msgPopupSeen', 'appNoticeSeen',
   /* —— member：成员 / 权限 / 教职工 —— */
   'addMember', 'addStaff', 'staffCode', 'staffBindClasses', 'staffUnbind', 'staffDelete',
   'removeMember', 'setRole', 'setPosition', 'setStatus', 'updateGroup', 'unbind',
