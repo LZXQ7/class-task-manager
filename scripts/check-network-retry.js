@@ -60,6 +60,33 @@ function loadRequest(src) {
 }
 const reqSrc = fs.readFileSync(FILE_REQ, 'utf8');
 
+/* 注入带 identity() 的 cache 桩，真跑 request.js 的在途去重键（vm 沙盒默认 cache=null 测不到身份维度）。
+   cacheable 恒 false ⇒ 不走缓存读写，只验 dedupeKey；identity 可变以模拟切账号 / 切班 / 切身份。 */
+function loadRequestWithCache(src) {
+  let id = { mid: 1, cid: 7, demo: 0, switched: 0 };
+  const calls = [];
+  const cacheStub = { cacheable: () => false, identity: () => id };
+  const utilStub = { isReadonly: () => false, toast() {}, readonlyHint: () => '' };
+  const sandbox = {
+    module: { exports: {} }, exports: {},
+    console: { error() {} },
+    setTimeout, clearTimeout,
+    require: (p) => (p === './req-cache' ? cacheStub : (p === './util' ? utilStub : null)),
+    wx: {
+      cloud: {
+        init() {},
+        callFunction(o) {
+          calls.push({ name: o.name, action: o.data && o.data.action });
+          o.success({ result: { errCode: 0, data: { ok: 1 } } });
+        }
+      },
+      showToast() {}, showLoading() {}, hideLoading() {}
+    }
+  };
+  vm.runInNewContext(src, sandbox, { filename: FILE_REQ });
+  return { call: sandbox.module.exports.call, calls, setIdentity: (v) => { id = v; } };
+}
+
 async function testRequest() {
   console.log('\n=== ① 小程序 request.js ===');
   // 读类：第一次网络失败 → 自动重试 → 成功，且全程不弹错误提示
@@ -95,6 +122,40 @@ async function testRequest() {
   try { await h.call('member', 'list', {}, {}); } catch (e) { err = e; }
   check('业务错误 40003 不重试', h.calls.length === 1 && err && err.errCode === 40003, 'calls=' + h.calls.length);
   check('业务错误提示保留原文', h.toasts.length === 1 && h.toasts[0] === '无权操作', h.toasts.join('|'));
+
+  /* ============ 2026-12-16：50003 最终失败静默无提示（M3） ============
+   * success 分支刻意跳过 50003 的即时 toast 交由 run() 统一提示；须证明
+   * 写请求（maxRetry=0）首次遇 50003、读请求（maxRetry>0）重试耗尽遇 50003
+   * 都会弹一次友好中文提示，且 opt.toast=false 的后台调用仍静默。 */
+  h = loadRequest(reqSrc);
+  h.setBiz({ errCode: 50003, errMsg: undefined });
+  err = null;
+  try { await h.call('member', 'updateGroup', {}, {}); } catch (e) { err = e; }
+  check('写请求 50003（maxRetry=0）不重放且弹友好提示', h.calls.length === 1 && h.toasts.length === 1
+    && /服务连接繁忙/.test(h.toasts[0]) && /请稍后重试/.test(h.toasts[0]), h.toasts.join('|'));
+  check('写请求 50003 仍透传 errCode/errMsg 给页面', !!err && err.errCode === 50003, String(err && err.errCode));
+
+  h = loadRequest(reqSrc);
+  h.setBiz({ errCode: 50003, errMsg: undefined });
+  err = null;
+  try { await h.call('member', 'list', {}, {}); } catch (e) { err = e; }
+  check('读请求重试耗尽遇 50003 弹提示并说明重试次数', h.calls.length === 2 && h.toasts.length === 1
+    && /服务连接繁忙/.test(h.toasts[0]) && /已自动重试 1 次/.test(h.toasts[0]), h.toasts.join('|'));
+
+  h = loadRequest(reqSrc);
+  h.setBiz({ errCode: 50003, errMsg: undefined });
+  try { await h.call('stat', 'track', {}, { toast: false }); } catch (e) { /* 预期 */ }
+  check('后台自动调用（toast:false）遇 50003 仍静默不打扰', h.toasts.length === 0, h.toasts.join('|'));
+
+  const mut50003 = reqSrc.replace(
+    'if (needToast && err && (err.errCode === -1 || err.errCode === 50003)) {',
+    'if (needToast && err && err.errCode === -1) {');
+  check('变异 50003 确实改到了最终提示判据', mut50003 !== reqSrc);
+  const h500 = loadRequest(mut50003);
+  h500.setBiz({ errCode: 50003, errMsg: undefined });
+  try { await h500.call('member', 'updateGroup', {}, {}); } catch (e) { /* 预期 */ }
+  check('变异：删 50003 最终提示 → 写请求静默（断言承重）', h500.toasts.length === 0,
+    'toasts=' + h500.toasts.length);
 
   // 显式关闭
   h = loadRequest(reqSrc);
@@ -157,7 +218,7 @@ async function testRequest() {
    *   须证明它们超时自动重试（不判写），且删白名单后翻红。
    * B2：msgPopupSeen/appNoticeSeen 真实写库 → 绝不重放，删 Seen 词元后翻红。 */
   const READ_ONLY_ACTIONS = ['swapCandidates', 'aiSettingGet',
-    'aiSettingModels', 'getApplyList', 'downloadApply'];
+    'aiSettingModels', 'getApplyList', 'downloadApply', 'importBatches'];
   for (const a of READ_ONLY_ACTIONS) {
     const t = loadRequest(reqSrc);
     t.setFail(1);
@@ -177,7 +238,7 @@ async function testRequest() {
     const m = src.match(/const READ_ONLY_ACTIONS = new Set\(\[([^\]]+)\]\)/);
     return m ? m[1] : null;
   };
-  check('READ_ONLY_ACTIONS 白名单含全部 5 个读接口',
+  check('READ_ONLY_ACTIONS 白名单含全部 6 个读接口（含 importBatches）',
     !!reReadOnly(reqSrc) && READ_ONLY_ACTIONS.every(a => reReadOnly(reqSrc).includes("'" + a + "'")),
     reReadOnly(reqSrc));
   // 变异 C：删掉白名单 → 5 个读接口被正则误判为写，超时不再重试
@@ -203,6 +264,41 @@ async function testRequest() {
   check('B1/B2 后 api.js 全量零误伤（新增命中恰为 9+2 写接口）',
     addedAfter.length === expectAdded.length && addedAfter.every(a => expectAdded.includes(a)),
     addedAfter.join(','));
+
+  /* ============ 2026-12-16 C：在途去重键 dedupeKey 缺身份维度（M1/M5） ============
+   * req-cache.makeKey 已含身份四元组，dedupeKey 必须同源；否则慢网切班 / 切号 /
+   * 退演示班时并发同参读请求会复用旧身份的在途 Promise，把 A 的数据串给 B。 */
+  const hd = loadRequestWithCache(reqSrc);
+  const same1 = hd.call('duty', 'today', {}, { toast: false });
+  const same2 = hd.call('duty', 'today', {}, { toast: false });
+  await Promise.all([same1, same2]);
+  check('同身份并发同参读请求合并为 1 次云调用', hd.calls.length === 1, 'calls=' + hd.calls.length);
+
+  const DIMS = [
+    { dim: 'mid', next: { mid: 2, cid: 7, demo: 0, switched: 0 } },
+    { dim: 'cid', next: { mid: 1, cid: 8, demo: 0, switched: 0 } },
+    { dim: 'demo', next: { mid: 1, cid: 7, demo: 1, switched: 0 } },
+    { dim: 'switched', next: { mid: 1, cid: 7, demo: 0, switched: 1 } }
+  ];
+  for (const d of DIMS) {
+    const h2 = loadRequestWithCache(reqSrc);
+    const p1 = h2.call('duty', 'today', {}, { toast: false });
+    h2.setIdentity(d.next);
+    const p2 = h2.call('duty', 'today', {}, { toast: false });
+    await Promise.all([p1, p2]);
+    check('身份维度 ' + d.dim + ' 变化 → 不复用旧身份在途 Promise（零串数据）',
+      h2.calls.length === 2, 'calls=' + h2.calls.length);
+  }
+  const mutDedupe = reqSrc.replace(
+    "dedupeKey += '|' + [id.mid, id.cid, id.demo, id.switched].join('|');", '');
+  check('变异 dedupeKey 确实改到了源码', mutDedupe !== reqSrc);
+  const hm2 = loadRequestWithCache(mutDedupe);
+  const m1 = hm2.call('duty', 'today', {}, { toast: false });
+  hm2.setIdentity({ mid: 2, cid: 7, demo: 0, switched: 0 });
+  const m2 = hm2.call('duty', 'today', {}, { toast: false });
+  await Promise.all([m1, m2]);
+  check('变异：dedupeKey 去掉身份维度 → 跨账号串数据被抓（断言承重）',
+    hm2.calls.length === 1, 'calls=' + hm2.calls.length);
 }
 
 /* ---------------- ② 后台 api() ---------------- */

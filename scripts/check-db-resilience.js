@@ -92,6 +92,8 @@ async function main() {
     'A9 四次指数退避 [300,800,1800,3500]（P1-2）');
   assert(/rebuilding/.test(code) && /dropAndRebuild\(\)/.test(code), 'A10 singleflight 合并建连（P1-2）');
   assert(/e\.errCode = 50003/.test(code), 'A11 瞬时错耗尽附 errCode=50003（保留原生 code）');
+  assert(/if \(!e\.errMsg\) e\.errMsg = '[^']+'/.test(code),
+    'A13 瞬时错耗尽同时补默认友好 errMsg（云函数回传不再 errMsg=undefined）');
   assert(/CONNECT_PHASE_ERRORS/.test(code) && /MID_SQL_ERRORS/.test(code),
     'A12 区分建连错与中途断连：非 SELECT 绝不重放中途断连');
 
@@ -150,6 +152,21 @@ async function main() {
     assert(threw, 'B4 连接 3 次全死 → 最终抛出（不吞错）');
   }
 
+  /* ---------- B5. 行为：markTransient 补默认 errMsg（2026-12-16 M3） ----------
+   * 云函数顶层 fail(e.errCode, e.errMsg) 直接回传，原先只挂 errCode ⇒ 前端拿到
+   * errMsg=undefined。须证明补了非空中文 errMsg、保留原生 code、已有 errMsg 不被覆盖。 */
+  {
+    const db = loadDb(src, { createPool: () => flakyPool({}, []) });
+    const e = Object.assign(new Error('Connection lost'), { code: 'ECONNRESET' });
+    const marked = db.markTransient(e);
+    assert(marked === e && e.errCode === 50003 && e.code === 'ECONNRESET'
+      && typeof e.errMsg === 'string' && e.errMsg.length > 0,
+    'B5 markTransient 补非空中文 errMsg 且保留原生 code（errMsg=' + e.errMsg + '）');
+    const e2 = Object.assign(new Error('已有说明'), { code: 'EPIPE', errMsg: '自定义说明' });
+    db.markTransient(e2);
+    assert(e2.errMsg === '自定义说明', 'B5 已有 errMsg 不被默认文案覆盖');
+  }
+
   /* ---------- C. 变异自证：删掉重试逻辑 → 门禁必须能识别「无韧性」 ---------- */
   {
     const mutated = src.replace('await dropAndRebuild();', 'throw e;');
@@ -162,6 +179,15 @@ async function main() {
     try { await db.getPool().query('SELECT 1'); } catch (err) { threw = err.code === 'ECONNRESET'; }
     assert(threw && pools[0].queryCount === 1,
       'C2 变异后（无重试）第一次连接错误即抛出 —— 门禁对「无韧性」实现不误报为绿');
+  }
+  {
+    /* C3/C4：删掉默认 errMsg → 回到「只挂 errCode、errMsg 为空」的静默态，门禁必须翻红 */
+    const mutated = src.replace("if (!e.errMsg) e.errMsg = '数据库连接繁忙，请稍后重试';", '');
+    assert(mutated !== src, 'C3 变异可用（删掉默认 errMsg）');
+    const db = loadDb(mutated, { createPool: () => flakyPool({}, []) });
+    const e = Object.assign(new Error('Connection lost'), { code: 'ECONNRESET' });
+    db.markTransient(e);
+    assert(!e.errMsg, 'C4 变异后 errMsg 仍为空 —— 门禁对「只挂 errCode」不误报为绿');
   }
 
   console.log('\n' + (failed === 0

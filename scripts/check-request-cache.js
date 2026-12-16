@@ -129,6 +129,18 @@ check((M.api.DOMAINS.schedule || []).indexOf('duty.detail') >= 0,
 check((M.api.DOMAINS.leave || []).indexOf('duty.detail') >= 0,
   'duty.detail 挂 leave 域（请假审批后失效）');
 
+/* ============ ④c 2026-12-16：写操作跨域失效钉死（member / class / config） ============
+ * 改分组 / 停用 / 移出 / 设班委、改主教室 / 班级名、改开学日都会影响排班 / 课表 / 请假视图，
+ * 只清本域会让首页 / 排班 / 课表 / 请假在 120s 内继续读旧缓存。 */
+console.log('\n── ④c 写操作跨域失效：member / class / config 写后清相关域');
+const domainEq = (name, action, expect) => JSON.stringify(M.api.domainsFor(name, action)) === JSON.stringify(expect);
+check(domainEq('member', 'updateGroup', ['member', 'schedule', 'leave']),
+  'member.* 写失效 member + schedule + leave 域');
+check(domainEq('class', 'setInfo', ['class', 'config', 'schedule']),
+  'class.* 写失效 class + config + schedule 域');
+check(domainEq('config', 'setTermStart', ['config', 'schedule']),
+  'config.* 写失效 config + schedule 域');
+
 /* 真跑 request.js 在无 require 沙盒：不得崩 */
 function loadReqSandbox(src) {
   const calls = [];
@@ -186,7 +198,16 @@ sb.call('fee', 'getSummary', { type: 'class' }, { toast: false }).then(() => {
       probe: (s) => /Promise\.resolve\(hit\)/.test(s) },
     { name: '去掉 require 守卫（沙盒崩）', file: 'req',
       apply: (s) => s.replace("const cache = (typeof require === 'function') ? require('./req-cache') : null;", "const cache = require('./req-cache');"),
-      probe: (s) => /typeof require === 'function'.*req-cache/.test(s) }
+      probe: (s) => /typeof require === 'function'.*req-cache/.test(s) },
+    { name: 'member 写漏清 schedule/leave（脏缓存）', file: 'cache',
+      apply: (s) => s.replace("if (k.indexOf('member.') === 0) return ['member', 'schedule', 'leave'];", "if (k.indexOf('member.') === 0) return ['member'];"),
+      probe: (s) => { const d = loadCache(s).api.domainsFor('member', 'updateGroup'); return d.indexOf('schedule') >= 0 && d.indexOf('leave') >= 0; } },
+    { name: 'class 写漏清 schedule（脏缓存）', file: 'cache',
+      apply: (s) => s.replace("if (k.indexOf('class.') === 0) return ['class', 'config', 'schedule'];", "if (k.indexOf('class.') === 0) return ['class', 'config'];"),
+      probe: (s) => loadCache(s).api.domainsFor('class', 'setInfo').indexOf('schedule') >= 0 },
+    { name: 'config 写漏清 schedule（脏缓存）', file: 'cache',
+      apply: (s) => s.replace("if (k.indexOf('config.') === 0) return ['config', 'schedule'];", "if (k.indexOf('config.') === 0) return ['config'];"),
+      probe: (s) => loadCache(s).api.domainsFor('config', 'setTermStart').indexOf('schedule') >= 0 }
   ];
   MUTS.forEach((m) => {
     const src = m.file === 'req' ? REQ : CACHE;

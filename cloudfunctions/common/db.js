@@ -111,7 +111,13 @@ function replayable(sql, e) {
 /** 瞬时连接错耗尽 ⇒ 附 errCode=50003（前端读取可重试一次），保留原生 code 供诊断 */
 function markTransient(e) {
   if (e && isTransientConnError(e) && e.errCode === undefined) {
-    try { e.errCode = 50003; } catch (err) { console.error('[db] 冻结 Error 无法附加 errCode', err); }
+    try {
+      e.errCode = 50003;
+      /* 2026-12-16：补默认友好 errMsg。各云函数顶层 fail(e.errCode, e.errMsg) 直接回传，
+       * 原先只挂 errCode 不挂 errMsg ⇒ 前端收到 errMsg=undefined（M3 静默/无解释）。
+       * 保留原生 code 供诊断；已有 errMsg 不覆盖。 */
+      if (!e.errMsg) e.errMsg = '数据库连接繁忙，请稍后重试';
+    } catch (err) { console.error('[db] 冻结 Error 无法附加 errCode', err); }
   }
   return e;
 }

@@ -102,11 +102,13 @@ function call(name, action, payload, opt) {
   const WRITE_ACTION = /(add|save|set|update|remove|delete|clear|publish|unpublish|apply|approve|reject|import|revert|confirm|cancel|bind|unbind|toggle|move|append|copy|submit|upsert|generate|reassign|swap|handle|track|send|create|mark|reset|upload|edit|restore|sync|reopen|randomToken|staffCode|testRemind|^msgRead$|^msgPopupSeen$|^appNoticeSeen$)/i;
   /* 2026-12-15 补：5 个纯读接口被上面的子串正则误判（swapCandidates 命中 swap、
    * aiSettingGet / aiSettingModels 命中 set、getApplyList / downloadApply 命中 apply），
-   * 造成演示班打不开换班候选 / AI 设置、弱网不自动重试、读成功误清缓存。
+   * 2026-12-16 再补 member.importBatches（命中 import，实为纯 SELECT 查询最近导入批次）：
+   * 误判会让名册页每次拉完导入记录就清掉刚缓存的名单、演示班被双重拦截、弱网不重试。
    * 显式白名单排除，与后端 check-demo-backend-readonly.js 的 READ_FALSE_POSITIVE
-   * 保持同源（M1 单一真源）；isWrite 是本文件唯一的写判定，下方拦写/重试/缓存共用。 */
+   * 及 common/review-demo.js 的 DEMO_WRITE_ACTIONS 保持同源（M1 单一真源）；
+   * isWrite 是本文件唯一的写判定，下方拦写/重试/缓存共用。 */
   const READ_ONLY_ACTIONS = new Set(['swapCandidates', 'aiSettingGet',
-    'aiSettingModels', 'getApplyList', 'downloadApply']);
+    'aiSettingModels', 'getApplyList', 'downloadApply', 'importBatches']);
   const isWrite = !READ_ONLY_ACTIONS.has(String(action)) && WRITE_ACTION.test(String(action));
   // 只读预览态（**仅演示班级 demo**，2026-11-12 起；2026-11-16 移除 trial 环境兜底）：
   // 写类操作一律拦截，绝不真正上报服务器 —— 演示班是所有体验者共享的一个班，
@@ -144,7 +146,22 @@ function call(name, action, payload, opt) {
 
   /* in-flight 去重（仅读）：完全相同的读请求在飞时共享同一个 Promise。
      放在缓存之后 —— 已缓存命中的直接返回，不必进索引；写请求跳过。 */
-  const dedupeKey = isWrite ? '' : (name + '|' + action + '|' + stableKey(payload));
+  /* 2026-12-16（M1/M5）：在途去重键补身份维度，与 req-cache.makeKey 的
+   * mid|cid|demo|switched 四元组同源。慢网卡在切换班级 / 切账号 / 退演示班时，
+   * 并发的同参读请求原本会复用旧身份的在途 Promise，把 A 班数据串给 B 班。
+   * 无 require 的 vm 沙盒里 cache=null，安全回退旧 key，绝不抛错。 */
+  let dedupeKey = '';
+  if (!isWrite) {
+    dedupeKey = name + '|' + action + '|' + stableKey(payload);
+    if (cache && typeof cache.identity === 'function') {
+      try {
+        const id = cache.identity() || {};
+        dedupeKey += '|' + [id.mid, id.cid, id.demo, id.switched].join('|');
+      } catch (e) {
+        console.error('[request] identity 读取失败，去重键回退旧值', e);
+      }
+    }
+  }
   if (dedupeKey) {
     const pending = inflight.get(dedupeKey);
     if (pending) return pending;
@@ -230,12 +247,16 @@ function call(name, action, payload, opt) {
       }
       // 最后一次仍失败：给用户一句能看懂的话 + 说明已经重试过，
       // 别再把 `cloud.callFunction:fail …` 这类原始串直接甩到 toast 上。
-      if (needToast && err && err.errCode === -1) {
+      /* 2026-12-16（M3）：50003 = 云端瞬时 DB 不可用，success 分支刻意跳过即时 toast
+       * 交给这里统一提示；但旧判据只覆盖 -1，导致写请求（maxRetry=0）遇 50003、
+       * 读请求重试耗尽遇 50003 都彻底静默。两类都必须在这里弹一次友好中文提示。
+       * 仍 throw 原 err，页面 _errText 可见真因。 */
+      if (needToast && err && (err.errCode === -1 || err.errCode === 50003)) {
         const tried = maxRetry > 0 ? '（已自动重试 ' + Math.min(attempt - 1, maxRetry) + ' 次）' : '';
-        wx.showToast({
-          title: '连接服务器失败' + tried + '，请检查网络后重试',
-          icon: 'none', duration: 3000
-        });
+        const title = err.errCode === 50003
+          ? '服务连接繁忙' + tried + '，请稍后重试'
+          : '连接服务器失败' + tried + '，请检查网络后重试';
+        wx.showToast({ title, icon: 'none', duration: 3000 });
       }
       throw err;
     });

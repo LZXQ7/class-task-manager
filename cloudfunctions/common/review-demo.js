@@ -129,7 +129,9 @@ const DEMO_WRITE_ACTIONS = [
   /* —— member：成员 / 权限 / 教职工 —— */
   'addMember', 'addStaff', 'staffCode', 'staffBindClasses', 'staffUnbind', 'staffDelete',
   'removeMember', 'setRole', 'setPosition', 'setStatus', 'updateGroup', 'unbind',
-  'noteSave', 'noteDelete', 'pinToggle', 'importCsv', 'importExcel', 'importBatches',
+  'noteSave', 'noteDelete', 'pinToggle', 'importCsv', 'importExcel',
+  // 2026-12-16：importBatches 是 member 域纯 SELECT（查最近导入批次），非写操作，
+  // 从写名单移除，避免演示班被双重拦截；与前端 READ_ONLY_ACTIONS 同源（M1）。
   'revertImport', 'remindReopen',
   /* —— schedule：排班生成 / 发布 / 换人 / 双向对调 —— */
   'generate', 'publish', 'unpublish', 'clear', 'addManual', 'remove', 'reassign', 'reassignUndo', 'dutySwap',

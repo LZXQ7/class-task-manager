@@ -57,7 +57,8 @@ const READ_FALSE_POSITIVE = [
   'getApplyList',     // 调课申请列表
   'downloadApply',    // 下载申请表
   'aiSettingGet',     // 读 AI 排班设置（被 /set/ 误命中）
-  'aiSettingModels'   // 读 AI 模型清单
+  'aiSettingModels',  // 读 AI 模型清单
+  'importBatches'     // 名册最近导入批次（member 域纯 SELECT，被 /import/ 误命中；2026-12-16）
 ];
 
 const WRITE_ACTION = /(add|save|set|update|remove|delete|clear|publish|unpublish|apply|import|revert|confirm|cancel|bind|unbind|toggle|move|append|copy|submit|upsert|generate|reassign|swap|handle|track|send|create|mark|reset|upload)/i;
@@ -103,6 +104,11 @@ function judge(f) {
     const inList = new RegExp(`'${a}'\\s*,?\\s*(?:\\/\\/.*)?\\n`).test(rd.split('const DEMO_WRITE_SET')[0]);
     push(!inList, `名单误含必须放行的 action: ${a}（会导致演示班进不去/出不来）`);
   });
+
+  /* ④b 2026-12-16：importBatches 是 member 域纯 SELECT（查最近导入批次），
+   *   不得进写名单，否则演示班进名册页拉导入记录被双重拦截、读成功误清名单缓存。 */
+  push(!/'importBatches'/.test(rd.split('const DEMO_WRITE_SET')[0]),
+    '写名单误含 importBatches（名册纯读接口，不应被演示班拦截）');
 
   /* ⑤ 每个业务云函数都要 require + 调用 */
   GATED_FNS.forEach(fn => {
@@ -165,6 +171,9 @@ if (process.argv.includes('--self-test')) {
     }],
     ['名单误加 login（必须放行）', (f) => {
       f.reviewDemo = f.reviewDemo.replace("const DEMO_WRITE_ACTIONS = [", "const DEMO_WRITE_ACTIONS = [\n  'login',");
+    }],
+    ['名单误加 importBatches（名册纯读被演示班拦截）', (f) => {
+      f.reviewDemo = f.reviewDemo.replace("const DEMO_WRITE_ACTIONS = [", "const DEMO_WRITE_ACTIONS = [\n  'importBatches',");
     }],
     ['早退挪到查库之后（读也要查库）', (f) => {
       const early = "  if (!DEMO_WRITE_SET.has(a)) return false;\n";

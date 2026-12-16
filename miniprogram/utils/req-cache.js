@@ -98,10 +98,13 @@ function domainsFor(name, action) {
   if (k.indexOf('fee.') === 0) return ['fee'];
   if (k.indexOf('adjust.leave') === 0 || k.indexOf('adjust.swap') === 0) return ['leave', 'schedule'];
   if (k.indexOf('schedule.') === 0 || k.indexOf('course.') === 0 || k.indexOf('duty.') === 0) return ['schedule'];
-  if (k.indexOf('member.') === 0) return ['member'];
-  if (k.indexOf('class.') === 0) return ['class', 'config'];
+  /* 2026-12-16（M1 跨域脏缓存）：member.* 改分组/停用/移出/设班委会影响排班与请假视图；
+   * class.* 改主教室/班级名、config.* 改开学日会影响课表周次与排班。原仅清本域导致
+   * 操作后 120s 内首页/排班/课表/请假仍读旧缓存，现一并失效相关域。 */
+  if (k.indexOf('member.') === 0) return ['member', 'schedule', 'leave'];
+  if (k.indexOf('class.') === 0) return ['class', 'config', 'schedule'];
   if (k.indexOf('media.') === 0) return ['media'];
-  if (k.indexOf('config.') === 0) return ['config'];
+  if (k.indexOf('config.') === 0) return ['config', 'schedule'];
   return null;
 }
 
