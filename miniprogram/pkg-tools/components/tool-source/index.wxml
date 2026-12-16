@@ -69,6 +69,8 @@
       placeholder="一行一个，例如：张三 李四 王五"
       placeholder-class="ts-ph"
     />
+    <!-- 2026-12-16 方案3：非空才显示一键清空（catchtap 不触发 textarea 输入） -->
+    <view wx:if="{{customText}}" data-pressable class="ts-custom-clear" catchtap="onCustomClear" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">清空</view>
     <view class="ts-tpls">
       <view
         wx:for="{{templates}}"

@@ -171,6 +171,37 @@
   color: var(--text-2);
 }
 .fee-preview.over { color: var(--warning); }
+/* 2026-12-16 方案3：凭证快筛胶囊 + 只读对账汇总（主题令牌深浅色自适应） */
+.fee-vouchers { display: flex; flex-direction: row; gap: 12rpx; margin-top: 16rpx; }
+.fee-voucher {
+  padding: 8rpx 22rpx;
+  border: 1rpx solid var(--line-1);
+  border-radius: 28rpx;
+  background: var(--fill-soft);
+  color: var(--text-2);
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
+.fee-voucher.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
+.fee-summary {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 16rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 20rpx;
+  background: var(--fill-soft);
+}
+.fee-summary-t { flex: 1; min-width: 0; font-size: 22rpx; line-height: 32rpx; color: var(--text-2); }
+.fee-summary-copy {
+  flex: 0 0 auto;
+  padding: 8rpx 18rpx;
+  border: 1rpx solid var(--brand-disable);
+  border-radius: 24rpx;
+  color: var(--brand);
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
 /* 搜索框一键清空（非空才出现，catchtap 不触发输入） */
 .fee-search-wrap { position: relative; }
 .fee-search { padding-right: 64rpx; }

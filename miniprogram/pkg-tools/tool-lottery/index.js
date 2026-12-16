@@ -76,7 +76,8 @@ Page({
       this.setData({ rolling: false });
     }
     this.setData({ sourceItems: d.items || [], sourceLabel: d.label || '' });
-    const key = String(d.mode || '') + '|' + String(d.label || '');
+    // 2026-12-16：自定义区清空后 mode|label 不变，须靠 empty 标志判源失效（M5）
+    const key = String(d.mode || '') + '|' + String(d.label || '') + '|' + (d.empty ? '0' : '1');
     // 数据源一变，上一份奖池/中奖记录立即失效：不让 A 班的已抽名单串到 B 班（M5）。
     // 首次 change 还要与 onLoad 恢复的缓存 sourceLabel 核对——此时 _sourceKey 还是空的，
     // 旧逻辑只比 _sourceKey 会放过缓存，导致别的数据源恢复的旧结果串进本源。

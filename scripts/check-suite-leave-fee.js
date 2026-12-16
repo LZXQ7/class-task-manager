@@ -117,7 +117,7 @@ const MUT = [ ['updateRecord 去掉 feeManager 权限', 'cf', "      if (!feeMan
 "      console.log(JSON.stringify({ fn: 'fee', action: 'updateRecord', by: me.id, recId, classId, type, amount }));",
 "      await notifyFeeExpense(pool, ctx, type, amount, note);\n      console.log(JSON.stringify({ fn: 'fee', action: 'updateRecord', by: me.id, recId, classId, type, amount }));"],
 ['真源写名单删掉 updateRecord', 'rdCommon', "'updateRecord', ", ''], ['api.js 去掉 feeUpdateRecord 封装', 'api', "  feeUpdateRecord: C('fee', 'updateRecord'),\n", ''], ['搜索不再按经手人过滤', 'pageJs',
-"      String(r.operatorName || '').toLowerCase().indexOf(kw) >= 0\n    ) : list;", '      false\n    ) : list;'], ['_refreshGroups 篡改底层 feeClass', 'pageJs', '      feeGroups: view,\n      feeMatchCount: count,',
+"      String(r.operatorName || '').toLowerCase().indexOf(kw) >= 0\n    ) : byVoucher;", '      false\n    ) : byVoucher;'], ['_refreshGroups 篡改底层 feeClass', 'pageJs', '      feeGroups: view,\n      feeMatchCount: count,',
 '      feeGroups: view,\n      feeMatchCount: count,\n      feeClass: {},'], ['编辑态误走图片上传', 'pageJs', "      api.feeUpdateRecord({ type: this.data.feeType, id: editId, amount, note: this.data.feeNote.trim() })",
 "      request.uploadFile('x', 'y');\n      api.feeUpdateRecord({ type: this.data.feeType, id: editId, amount, note: this.data.feeNote.trim() })"], ['记录卡去掉「编辑」入口', 'pageWxml',
 '<view data-pressable class="fee-rec-edit" data-id="{{rec.id}}" bindtap="onFeeEditTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">编辑</view>', ''], ['列表退回平铺（不经分组）', 'pageWxml',

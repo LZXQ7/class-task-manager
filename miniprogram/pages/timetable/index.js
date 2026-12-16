@@ -213,6 +213,14 @@ Page({
     /** 2026-12-12 方案2：全学期课程总览抽屉（纯展示，筛选只在内存里做，不写回真源） */
     courseShow: false,
     courseQuery: '',
+    /* 2026-12-16 方案2：快筛作用域（all/current/active/elective），与关键词叠加、纯展示派生 */
+    courseScope: 'all',
+    courseScopeItems: [
+      { key: 'all', text: '全部' },
+      { key: 'current', text: '本周有课' },
+      { key: 'active', text: '未结课' },
+      { key: 'elective', text: '选修' }
+    ],
     courseAll: [],
     courseRows: [],
 
@@ -488,8 +496,9 @@ Page({
     this._bootedClassId = Number(this.data.viewClassId);
     this._bootedIsCounselor = this.data.isCounselor;
     this._bootedIsSuper = this.data.isSuper;
-    // 2026-12-12：切班/切号重进时清空总览筛选，下一轮 load() 按新班真源重算
-    this.setData({ loading: true, failed: false, failMsg: '', courseQuery: '' });
+    // 2026-12-12：切班/切号重进时清空总览筛选，下一轮 load() 按新班真源重算；
+    // 2026-12-16：scope 同步复位，杜绝跨班快筛残留
+    this.setData({ loading: true, failed: false, failMsg: '', courseQuery: '', courseScope: 'all' });
     this._recomputeFab();
     this._syncFromCloud({ classId: this.data.viewClassId });
     this._loadPersonal();
@@ -672,21 +681,39 @@ Page({
       console.error('[timetable] course overview failed', e);
       rows = [];
     }
-    this.setData({ courseAll: rows, courseRows: courseOverview.filterOverview(rows, this.data.courseQuery) });
+    this.setData({
+      courseAll: rows,
+      courseRows: courseOverview.filterOverview(rows, this.data.courseQuery, this.data.courseScope)
+    });
   },
   onCourseOpen() {
     if (!this.data.hasTimetable) return;
     // 每次打开都按当下真源重算，并清空上次筛选（切号/切班/模拟态不串课）
-    this.setData({ courseQuery: '', courseShow: true });
+    this.setData({ courseQuery: '', courseScope: 'all', courseShow: true });
     this._rebuildCourseOverview();
   },
-  onCourseClose() { this.setData({ courseShow: false }); },
+  onCourseClose() { this.setData({ courseShow: false, courseScope: 'all' }); },
+  /** 快筛胶囊：只改展示派生，不动 courseAll 真源；与关键词搜索叠加生效 */
+  onCourseScope(e) {
+    const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'all');
+    if (key !== 'all' && key !== 'current' && key !== 'active' && key !== 'elective') return;
+    this.setData({
+      courseScope: key,
+      courseRows: courseOverview.filterOverview(this.data.courseAll, this.data.courseQuery, key)
+    });
+  },
   onCourseInput(e) {
     const q = String((e && e.detail && e.detail.value) || '');
-    this.setData({ courseQuery: q, courseRows: courseOverview.filterOverview(this.data.courseAll, q) });
+    this.setData({
+      courseQuery: q,
+      courseRows: courseOverview.filterOverview(this.data.courseAll, q, this.data.courseScope)
+    });
   },
   onCourseClear() {
-    this.setData({ courseQuery: '', courseRows: this.data.courseAll });
+    this.setData({
+      courseQuery: '',
+      courseRows: courseOverview.filterOverview(this.data.courseAll, '', this.data.courseScope)
+    });
   },
   /** 点总览里的周次：先关抽屉（fixed 层挡着看不到切周动画），再复用既有切周链 */
   onCourseWeekTap(e) {
@@ -862,8 +889,9 @@ Page({
       this.setData({ fabMenuOpen: false });
     if (key === this.data.viewGroup) return;
       this._groupPicked = true;
-      // 2026-12-12：切组后清空总览筛选并按新分组重算，杜绝 A/B 串课残留
-      this.setData({ viewGroup: key, courseQuery: '' });
+      // 2026-12-12：切组后清空总览筛选并按新分组重算，杜绝 A/B 串课残留；
+      // 2026-12-16：scope 一并复位 'all'，防上一组的「本周有课」空态误导
+      this.setData({ viewGroup: key, courseQuery: '', courseScope: 'all' });
       // 换组带过渡（需求⑤）：_build 收到 animate=true 时走 FLIP
       this._build(this._mergePersonal(tt.sessionsOfWeek(this.data.week)), true);
       this._rebuildCourseOverview();

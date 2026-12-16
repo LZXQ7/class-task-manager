@@ -246,7 +246,8 @@ Component({
         items, label, rangeError, selectedCount: items.length,
         displayMembers, excluded: ex, excludedCount
       });
-      this.triggerEvent('change', { items, label, mode: d.mode, count: items.length });
+      // 2026-12-16：补 empty 标志——自定义清空后 mode|label 仍相同，父页据此判源失效（M5）
+      this.triggerEvent('change', { items, label, mode: d.mode, count: items.length, empty: !items.length });
     },
 
     onModeChange(e) {
@@ -288,6 +289,11 @@ Component({
     onCustomInput(e) {
       const text = (e && e.detail && e.detail.value) || '';
       this.setData({ customText: text }, () => { rt.saveCustom(text); this._emit(); });
+    },
+
+    /** 2026-12-16 方案3：自定义区一键清空——同步清内存、本地缓存与候选，父页靠 empty 清旧结果 */
+    onCustomClear() {
+      this.setData({ customText: '' }, () => { rt.saveCustom(''); this._emit(); });
     },
 
     onTemplateTap(e) {

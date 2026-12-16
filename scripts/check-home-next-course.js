@@ -122,7 +122,11 @@ function judge(src) {
   if (brief) {
     ['courseBrief.name', 'courseBrief.periodText', 'courseBrief.teacher', 'courseBrief.room', 'courseBrief.groupScope']
       .forEach((k) => p(brief[0].indexOf(k) >= 0, '只读课次信息缺字段 ' + k));
-    p(!/复制|考勤|navigateTo|bindtap/.test(brief[0]), '只读弹层出现写操作 / 跳转按钮');
+    p(!/考勤|navigateTo|bindtap/.test(brief[0]), '只读弹层出现写操作 / 跳转按钮');
+    /* 2026-12-16 方案2：唯一获准的「复制上课信息」本地次按钮（catchtap），
+       仍禁其它复制入口、考勤与跳转；删掉获准按钮必须翻红（下方变异自证）。 */
+    p((brief[0].match(/catchtap="onCourseBriefCopy"/g) || []).length === 1, '只读弹层缺获准的复制上课信息次按钮');
+    p(!/复制/.test(brief[0].replace(/复制上课信息/g, '')), '只读弹层出现未获准的复制入口');
     p(/bind:close="onCourseBriefClose"/.test(brief[0]), '只读弹层未接关闭事件');
   }
 
@@ -230,6 +234,7 @@ const MUT = [
   { name: 'page-meta 漏 courseBriefShow', file: 'wxml', from: 'courseBriefShow || pinDetailShow', to: 'pinDetailShow' },
   { name: '删掉下一节角标', file: 'wxml', from: 'class="tag next"', to: 'class="tag next-unused"' },
   { name: '只读弹层塞进复制按钮', file: 'wxml', from: '<view class="cb-name">{{courseBrief.name}}</view>', to: '<view class="cb-name">{{courseBrief.name}}</view><view bindtap="onCopy">复制</view>' },
+  { name: '获准的复制上课信息次按钮被移除', file: 'wxml', from: 'catchtap="onCourseBriefCopy"', to: 'catchtap="onCourseBriefCopyGone"' },
   { name: '只读弹层写死浅色字色', file: 'wxss', from: '.cb-v {\n  flex: 1;', to: '.cb-v {\n  color: #1D2129;\n  flex: 1;' }
 ];
 MUT.forEach((mu) => {

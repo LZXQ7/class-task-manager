@@ -13,8 +13,19 @@
         <segmented items="{{groupByItems}}" value="{{groupBy}}" width="{{480}}" bind:change="onGroupByChange" />
         <view class="sh-value-row">
           <text class="sh-value-t">{{groupBy === 'count' ? '分成' : '每组'}}</text>
+          <view data-pressable class="sh-step" data-delta="-1" catchtap="onGroupValueStep" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">−</view>
           <input class="sh-value-input" type="number" value="{{groupValue}}" bindinput="onGroupValueInput" maxlength="3" />
+          <view data-pressable class="sh-step" data-delta="1" catchtap="onGroupValueStep" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">＋</view>
           <text class="sh-value-t">{{groupBy === 'count' ? '组' : '人'}}</text>
+        </view>
+        <!-- 2026-12-16 方案3：常用预设胶囊（点中立即写值并清旧结果） -->
+        <view class="sh-presets">
+          <block wx:if="{{groupBy === 'count'}}">
+            <text wx:for="{{groupCountPresets}}" wx:key="key" class="sh-preset {{groupValue === item.key ? 'on' : ''}}" data-key="{{item.key}}" catchtap="onGroupPresetTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{item.text}}</text>
+          </block>
+          <block wx:else>
+            <text wx:for="{{groupSizePresets}}" wx:key="key" class="sh-preset {{groupValue === item.key ? 'on' : ''}}" data-key="{{item.key}}" catchtap="onGroupPresetTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{item.text}}</text>
+          </block>
         </view>
         <view class="sh-hint">余数均匀摊到前几组，不会留下 1 人孤组</view>
       </block>

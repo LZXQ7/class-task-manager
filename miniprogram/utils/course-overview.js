@@ -164,12 +164,25 @@ function aggregateOverview(sessions, personal, shifts, totalWeeks, currentWeek, 
   return rows;
 }
 
-/** 展示层筛选：课名 / 教师 / 教室，大小写不敏感；不改原数组 */
-function filterOverview(rows, query) {
-  const q = String(query == null ? '' : query).trim().toLowerCase();
+/**
+ * 展示层筛选：课名 / 教师 / 教室，大小写不敏感；不改原数组。
+ * 2026-12-16 方案2：新增第三参 scope（默认 'all' 保持旧二参签名 100% 兼容）：
+ *   'all'      全部
+ *   'current'  本周有课（复用 aggregateOverview 已算好的 currentOn）
+ *   'active'   未结课（attended < total）
+ *   'elective' 个人选修（row.personal）
+ * 与关键词叠加生效：先按 scope 筛，再按 query 筛。
+ */
+function filterOverview(rows, query, scope) {
   const all = Array.isArray(rows) ? rows : [];
-  if (!q) return all;
-  return all.filter(r => [r.name, r.teacher, r.room]
+  const s = String(scope == null ? 'all' : scope);
+  let list = all;
+  if (s === 'current') list = list.filter(r => !!(r && r.currentOn));
+  else if (s === 'active') list = list.filter(r => !!(r) && (Number(r.attended) || 0) < (Number(r.total) || 0));
+  else if (s === 'elective') list = list.filter(r => !!(r && r.personal));
+  const q = String(query == null ? '' : query).trim().toLowerCase();
+  if (!q) return list;
+  return list.filter(r => [r && r.name, r && r.teacher, r && r.room]
     .some(v => String(v == null ? '' : v).toLowerCase().indexOf(q) >= 0));
 }
 

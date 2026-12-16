@@ -179,6 +179,18 @@
 .ts-ph {
   color: var(--text-4);
 }
+/* 2026-12-16 方案3：自定义文本一键清空（非空才渲染，主题令牌深浅色一致） */
+.ts-custom-clear {
+  display: inline-block;
+  margin-top: 12rpx;
+  padding: 8rpx 24rpx;
+  border: 1rpx solid var(--line-1);
+  border-radius: 999rpx;
+  background: var(--fill-soft);
+  color: var(--text-2);
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
 .ts-tpls {
   display: flex;
   flex-wrap: wrap;

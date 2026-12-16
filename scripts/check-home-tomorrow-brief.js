@@ -80,7 +80,9 @@ function judge(S) {
   const brief = /<bottom-sheet show="\{\{courseBriefShow\}\}"[\s\S]*?<\/bottom-sheet>/.exec(wxml);
   need(!!brief, '缺只读课次信息弹层');
   if (brief) {
-    need(!/复制|考勤|navigateTo|bindtap/.test(brief[0]), '只读弹层出现写操作 / 跳转按钮');
+    need(!/考勤|navigateTo|bindtap/.test(brief[0]), '只读弹层出现写操作 / 跳转按钮');
+    /* 2026-12-16 方案2：唯一获准的「复制上课信息」本地次按钮（catchtap），其余复制/跳转仍禁 */
+    need((brief[0].match(/catchtap="onCourseBriefCopy"/g) || []).length === 1, '只读弹层缺获准的复制上课信息次按钮');
   }
   return out;
 }

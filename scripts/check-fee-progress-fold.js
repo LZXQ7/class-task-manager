@@ -61,8 +61,8 @@ function fails(S) {
 
   /* ---- 折叠：静态 ---- */
   ck(/open: opened/.test(S.js) && /feeGroups: view/.test(S.js), 'feeGroups 带 open 展示态且不落底层记录');
-  ck(/const opened = kw \? true : \(Object\.prototype\.hasOwnProperty\.call\(stored, k\) \? !!stored\[k\] : \(i === 0\)\);/.test(S.js),
-    '搜索全展、清空恢复已存折叠态、默认仅展最近 1 月');
+  ck(/const opened = filtered \? true : \(Object\.prototype\.hasOwnProperty\.call\(stored, k\) \? !!stored\[k\] : \(i === 0\)\);/.test(S.js),
+    '搜索/凭证筛选全展、清空恢复已存折叠态、默认仅展最近 1 月');
   ck(/onFeeMonthTap/.test(S.js) && /catchtap="onFeeMonthTap"/.test(S.wxml), '月头点击折叠 handler 接线');
   ck(/wx:if="\{\{grp\.open\}\}"/.test(S.wxml), '折叠时隐藏明细但保留月头');
   ck(/fee-month-sum/.test(S.wxml) && /小计 ¥\{\{grp\.amountText\}\} · \{\{grp\.count\}\} 笔/.test(S.wxml),
@@ -75,8 +75,9 @@ function fails(S) {
   const refreshBody = methodBody(S.js, '_refreshGroups') || '';
   ck(!/feeClass:|feeLeague:|feeActive:/.test(refreshBody), '_refreshGroups 不篡改底层 funds（M5）');
   // 2026-12-10：搜索态只算展示层 view，绝不回写 feeMonthOpen
-  ck(/if \(!kw\) patch\.feeMonthOpen = nextOpen;/.test(refreshBody),
-    '搜索态不回写 feeMonthOpen（清空搜索恢复原折叠态，未命中月不丢）');
+  ck(/const filtered = !!kw \|\| voucher !== 'all';/.test(refreshBody)
+    && /if \(!filtered\) patch\.feeMonthOpen = nextOpen;/.test(refreshBody),
+    '搜索/凭证筛选态不回写 feeMonthOpen（清空恢复原折叠态，未命中月不丢）');
   const wxmlCode = S.wxml.replace(/<!--[\s\S]*?-->/g, '');
   ck(!/bottom-sheet/.test(wxmlCode) && !/st-item/.test(wxmlCode), '二级页规范：不引入 bottom-sheet / st-item 入场');
 
@@ -135,8 +136,15 @@ function fails(S) {
   const foldBody2 = methodBody(S.js, 'onFeeMonthTap');
   ck(!!refresh2 && !!deriveBody && !!foldBody2, '能抽到 _refreshGroups / _deriveGroups / onFeeMonthTap 方法体');
   if (refresh2 && deriveBody && foldBody2) {
-    const derive = new Function('return function(records, keyword){' + deriveBody + '\n};')();
-    const runRefresh = new Function('return function(){' + refresh2 + '\n};')();
+    // 2026-12-16 方案3：_deriveGroups 新增第三参 voucher（默认 all），回放签名同步
+    const derive = new Function('return function(records, keyword, voucher){' + deriveBody + '\n};')();
+    // 2026-12-16 方案3：_refreshGroups 同步刷新只读汇总摘要，回放注入 feeMoney 单一真源替身
+    const feeMoneyStub = {
+      reconcileSummary: () => ({ text: '' }),
+      voucherSummary: () => ({ text: '' }),
+      hasVoucher: (r) => Array.isArray(r && r.images) && r.images.length > 0
+    };
+    const runRefresh = new Function('feeMoney', 'return function(){' + refresh2 + '\n};')(feeMoneyStub);
     const runFold = new Function('return function(e){' + foldBody2 + '\n};')();
     const mkSelf = (search, monthOpen) => ({
       data: {
@@ -247,10 +255,13 @@ variant('复制本月改读未搜索过滤的 feeActive', (V) => {
 variant('复制本月按钮冒泡误触折叠', (V) => {
   V.wxml = V.wxml.replace('catchtap="onFeeCopyMonth"', 'bindtap="onFeeCopyMonth"');
 });
-variant('搜索态也回写 feeMonthOpen（破坏折叠态）', (V) => {
-  V.js = V.js.replace('if (!kw) patch.feeMonthOpen = nextOpen;', 'patch.feeMonthOpen = nextOpen;');
+variant('搜索/筛选态也回写 feeMonthOpen（破坏折叠态）', (V) => {
+  V.js = V.js.replace('if (!filtered) patch.feeMonthOpen = nextOpen;', 'patch.feeMonthOpen = nextOpen;');
+});
+variant('凭证筛选态被当成非筛选态', (V) => {
+  V.js = V.js.replace("const filtered = !!kw || voucher !== 'all';", "const filtered = !!kw;");
 });
 
-console.log('变异自证：' + caught + '/7 抓到');
-if (base.length || caught !== 7) { console.log('[FAIL] 班费进度条与折叠门禁未通过'); process.exit(1); }
+console.log('变异自证：' + caught + '/8 抓到');
+if (base.length || caught !== 8) { console.log('[FAIL] 班费进度条与折叠门禁未通过'); process.exit(1); }
 console.log('[PASS] 班费进度条与折叠门禁 静态 + 行为回放 + 变异自证 全部通过');

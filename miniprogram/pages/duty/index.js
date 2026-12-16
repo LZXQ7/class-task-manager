@@ -7,6 +7,7 @@
 const api = require('../../utils/api');
 const util = require('../../utils/util');
 const dutyCopy = require('../../utils/duty-copy');
+const weekScheduleCopy = require('../../utils/week-schedule-copy');
 const pageAnim = require('../../utils/page-anim');
 const mem = require('../../utils/mem');
 const swipe = require('../../utils/swipe');
@@ -1420,6 +1421,24 @@ Page({
         util.toast('复制失败，请重试');
         this.setData({ groupCopyBusy: false });
       });
+  },
+
+  /**
+   * 2026-12-16 方案1：整周值日 / 课前演讲一键复制。
+   * 只读已加载的整周真源（days / speechDays），切周切班切 mode 后由既有链重建，不会串数据；
+   * onlyMine 只在纯函数里过滤 isMine，不改底层数组与 hidden 渲染口径。
+   */
+  onCopyWeek() {
+    weekScheduleCopy.copyWeekSchedule({
+      viewMode: this.data.viewMode,
+      onlyMine: !!this.data.onlyMine,
+      dutyDays: this.data.days || [],
+      speechDays: this.data.speechDays || [],
+      status: this.data.status,
+      speechStatus: this.data.speechStatus,
+      archived: !!this.data.archived,
+      week: this.data.week
+    });
   },
 
   /* ---------------- 「已结束」（2026-10-04 需求，2026-12-11 演讲同款） ----------------

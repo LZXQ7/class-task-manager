@@ -100,6 +100,24 @@
           <input class="fee-search" value="{{feeSearch}}" placeholder="搜索备注或经手人" placeholder-class="f-ph" bindinput="onFeeSearchInput" />
           <view wx:if="{{feeSearch}}" data-pressable class="fee-search-clear" catchtap="onFeeSearchClear" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">×</view>
         </view>
+        <!-- 2026-12-16 方案3：凭证快筛胶囊（与搜索叠加、只派发展示） -->
+        <view class="fee-vouchers">
+          <view
+            wx:for="{{feeVoucherItems}}"
+            wx:key="key"
+            data-key="{{item.key}}"
+            class="fee-voucher {{feeVoucher === item.key ? 'on' : ''}}"
+            catchtap="onFeeVoucher"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >{{item.text}}</view>
+        </view>
+        <!-- 整数分只读对账汇总：全期 + 当前筛选态，catchtap 不误触月头折叠 -->
+        <view class="fee-summary">
+          <text class="fee-summary-t">{{feeSummaryText}}</text>
+          <view data-pressable class="fee-summary-copy" catchtap="onFeeCopySummary" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制汇总</view>
+        </view>
         <view class="fee-month" wx:for="{{feeGroups}}" wx:for-item="grp" wx:for-index="monthIdx" wx:key="key">
           <!-- 2026-12-09 方案三：月头可点折叠/展开（纯展示层）；「复制本月」catchtap 阻断冒泡不误折叠 -->
           <view

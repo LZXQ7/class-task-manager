@@ -137,6 +137,12 @@
 .dt-admin-btn.primary { color: var(--brand); font-weight: 600; border-color: var(--brand-disable); }
 .dt-admin-btn.danger { color: var(--danger); border-color: var(--danger); }
 .dt-admin-btn:active { opacity: 0.85; }
+/* 2026-12-16 方案1：整周复制次按钮——弱于发布主蓝，收窄给同排按钮留位，深浅色由令牌自适应 */
+.dt-copy-week-btn {
+  max-width: 180rpx;
+  color: var(--text-2);
+  font-size: 24rpx;
+}
 
 /* 普通管理员提示：值日表的生成/发布仅超级管理员可操作 */
 /* v0.7.18 需求④：解释性文字一律**不带背景底色**，只作纯文字（用户口径「仅显示文字解释」）。

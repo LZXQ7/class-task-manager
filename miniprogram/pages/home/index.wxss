@@ -780,6 +780,18 @@
   line-height: 40rpx;
   color: var(--text-1);
 }
+/* 2026-12-16 方案2：复制上课信息次按钮（纯本地，主题令牌深浅色自适应） */
+.cb-copy {
+  margin: 24rpx 32rpx 0;
+  padding: 18rpx 0;
+  border: 1rpx solid var(--line-1);
+  border-radius: 24rpx;
+  background: var(--fill-soft);
+  color: var(--brand);
+  font-size: 28rpx;
+  line-height: 40rpx;
+  text-align: center;
+}
 
 /* 2026-12-06 未来最近值日预告（.hero.next）：继续走 plain 玻璃底 + 主题令牌字色，
    不新增卡片、不改 st 档位；副文案信息量更大（日期/星期/天数/课次），字号略收避免换行拥挤。

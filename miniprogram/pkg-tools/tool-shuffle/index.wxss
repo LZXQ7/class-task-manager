@@ -41,6 +41,30 @@
   font-size: 30rpx;
   color: var(--text-1);
 }
+/* 2026-12-16 方案3：分组预设胶囊 + 步进器（主题令牌，深浅色一致） */
+.sh-step {
+  flex: 0 0 auto;
+  width: 56rpx;
+  height: 64rpx;
+  line-height: 60rpx;
+  text-align: center;
+  border: 1rpx solid var(--line-1);
+  border-radius: 16rpx;
+  background: var(--fill-soft);
+  color: var(--text-2);
+  font-size: 34rpx;
+}
+.sh-presets { display: flex; flex-direction: row; flex-wrap: wrap; gap: 12rpx; margin-top: 16rpx; }
+.sh-preset {
+  padding: 8rpx 20rpx;
+  border: 1rpx solid var(--line-1);
+  border-radius: 28rpx;
+  background: var(--fill-soft);
+  color: var(--text-2);
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
+.sh-preset.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
 .sh-hint {
   margin-top: 14rpx;
   font-size: 22rpx;

@@ -28,6 +28,15 @@ Page({
     groupByItems: GROUP_BY,
     groupBy: 'count',
     groupValue: '4',
+    /* 2026-12-16 方案3：均衡分组常用预设胶囊（分成 N 组 / 每组 N 人） */
+    groupCountPresets: [
+      { key: '2', text: '2 组' }, { key: '3', text: '3 组' }, { key: '4', text: '4 组' },
+      { key: '6', text: '6 组' }, { key: '8', text: '8 组' }
+    ],
+    groupSizePresets: [
+      { key: '2', text: '2 人' }, { key: '3', text: '3 人' }, { key: '4', text: '4 人' },
+      { key: '5', text: '5 人' }
+    ],
     rows: [],
     groups: [],
     stampText: '',
@@ -73,7 +82,8 @@ Page({
   onSourceChange(e) {
     const d = e && e.detail ? e.detail : {};
     this.setData({ sourceItems: d.items || [], sourceLabel: d.label || '' });
-    const key = String(d.mode || '') + '|' + String(d.label || '');
+    // 2026-12-16：自定义区清空后 mode|label 不变，须靠 empty 标志判源失效（M5）
+    const key = String(d.mode || '') + '|' + String(d.label || '') + '|' + (d.empty ? '0' : '1');
     if (this._sourceKey && this._sourceKey !== key) {
       // 切班/切组/切数据源：结果与过滤态一并复位，杜绝旧结果串到新名单（M5）
       this.setData({
@@ -156,6 +166,32 @@ Page({
 
   onGroupValueInput(e) {
     this.setData({ groupValue: (e && e.detail && e.detail.value) || '' });
+  },
+
+  /** 2026-12-16 方案3：预设胶囊一键写入 N（边界兜底正整数 2..60） */
+  onGroupPresetTap(e) {
+    const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '');
+    const n = Number(key);
+    if (!/^\d+$/.test(key) || !Number.isInteger(n) || n < 2 || n > 60) return;
+    this.setData({ groupValue: key }, () => this._clearResultForParamChange());
+  },
+
+  /** +/- 步进器：越界夹到 [2,60]，空值按当前分组方式回落默认值 */
+  onGroupValueStep(e) {
+    const delta = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.delta) || 0);
+    if (delta !== 1 && delta !== -1) return;
+    const cur = Number(this.data.groupValue);
+    const base = Number.isInteger(cur) && cur >= 2 ? cur : (this.data.groupBy === 'size' ? 3 : 4);
+    const next = Math.max(2, Math.min(60, base + delta));
+    this.setData({ groupValue: String(next) }, () => this._clearResultForParamChange());
+  },
+
+  /** 分组参数变化即清旧结果与过滤态，杜绝拿旧序号冒充新分组（M5） */
+  _clearResultForParamChange() {
+    this.setData({
+      rows: [], groups: [], rowsShown: [], groupsShown: [],
+      doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false
+    });
   },
 
   onShuffle() {

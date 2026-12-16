@@ -16,6 +16,7 @@ const courseInfoText = require('../../utils/course-info-text');
 const countdownProximity = require('../../utils/countdown-proximity');
 // 2026-12-15 方案1：请假名单复制单一真源（脱敏摘要，只读不群发）
 const leaveCopy = require('../../utils/leave-copy');
+const courseCopy = require('../../utils/course-copy');
 
 /* 首页不再消费 remote-config 的 homeBanner：远程配置仍在 app.js 全局拉取，
  * 只是顶部横幅随 2026-11-28 作业功能下线一并移除。 */
@@ -993,7 +994,12 @@ Page({
           periodText: s.periodTime ? (s.periodTime.start + '-' + s.periodTime.end) : ('第' + s.period + '节'),
           teacher: s.teacher || '',
           room: s.room || '',
-          groupScope: s.groupScope || ''
+          groupScope: s.groupScope || '',
+          /* 2026-12-16 方案2：补复制真源所需字段，缺段自动省去，不出现 undefined */
+          period: Number(s.period) || 0,
+          dayOfWeek: Number(s.dayOfWeek) || 0,
+          startTime: (s.periodTime && s.periodTime.start) || '',
+          endTime: (s.periodTime && s.periodTime.end) || ''
         }
       });
       return;
@@ -1106,6 +1112,11 @@ Page({
     this.setData({ courseBriefShow: false });
   },
 
+  /** 2026-12-16 方案2：只读课次弹层「复制上课信息」——与课表页共用 course-copy 单一真源 */
+  onCourseBriefCopy() {
+    courseCopy.copyCourse(this.data.courseBrief || {});
+  },
+
   /**
    * 2026-12-11 方案2：明日课次只读详情。
    * 🔴 所有身份（含班委/超管）一律只读 —— 明日课次还没到，绝不能进「课堂情况」或去考勤；
@@ -1118,12 +1129,17 @@ Page({
     if (!s || s.isPersonal) return;
     this.setData({
       courseBriefShow: true,
-      courseBrief: {
+        courseBrief: {
         name: s.name || '',
         periodText: s.periodTime ? (s.periodTime.start + '-' + s.periodTime.end) : ('第' + s.period + '节'),
         teacher: s.teacher || '',
         room: s.room || '',
-        groupScope: s.groupScope || ''
+        groupScope: s.groupScope || '',
+        /* 2026-12-16 方案2：补复制真源所需字段（两处入口同口径） */
+        period: Number(s.period) || 0,
+        dayOfWeek: Number(s.dayOfWeek) || 0,
+        startTime: (s.periodTime && s.periodTime.start) || '',
+        endTime: (s.periodTime && s.periodTime.end) || ''
       }
     });
   },

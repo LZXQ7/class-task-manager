@@ -531,6 +531,8 @@
       <view class="cb-row"><text class="cb-k">任课教师</text><text class="cb-v">{{courseBrief.teacher || '未填'}}</text></view>
       <view class="cb-row"><text class="cb-k">教室</text><text class="cb-v">{{courseBrief.room || '未填教室'}}</text></view>
       <view class="cb-row"><text class="cb-k">分组</text><text class="cb-v">{{courseBrief.groupScope ? courseBrief.groupScope + ' 组' : '全体'}}</text></view>
+      <!-- 2026-12-16 方案2：全员可见的纯本地复制次按钮（catchtap 不误关弹层、不发请求、不写库） -->
+      <view data-pressable class="cb-copy" catchtap="onCourseBriefCopy" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制上课信息</view>
     </view>
   </bottom-sheet>
 

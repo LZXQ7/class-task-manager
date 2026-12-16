@@ -919,6 +919,18 @@
 .co-search { display: flex; flex-direction: row; align-items: center; border-bottom: 2rpx solid var(--bg-fill); }
 .co-search .f-input { text-align: left; height: 88rpx; }
 .co-clear { padding: 0 8rpx 0 20rpx; font-size: 26rpx; color: var(--brand); flex-shrink: 0; }
+/* 2026-12-16 方案2：快筛胶囊（选中用品牌色，未选中走弱底，深浅色由令牌自适应） */
+.co-scopes { display: flex; flex-direction: row; flex-wrap: wrap; gap: 12rpx; margin: 16rpx 0 8rpx; }
+.co-scope {
+  padding: 8rpx 20rpx;
+  border: 1rpx solid var(--line-1);
+  border-radius: 28rpx;
+  background: var(--fill-soft);
+  color: var(--text-2);
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
+.co-scope.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
 .co-empty { padding: 48rpx 0; text-align: center; font-size: 28rpx; color: var(--text-3); }
 .co-item { padding: 24rpx 0; border-bottom: 2rpx solid var(--bg-fill); }
 .co-head { display: flex; flex-direction: row; align-items: center; }

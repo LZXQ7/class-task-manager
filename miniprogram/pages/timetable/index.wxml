@@ -324,6 +324,19 @@
         <input class="f-input" value="{{courseQuery}}" placeholder="搜课名 / 教师 / 教室" placeholder-class="f-ph" bindinput="onCourseInput" confirm-type="search" />
         <text wx:if="{{courseQuery}}" class="co-clear" catchtap="onCourseClear">清空</text>
       </view>
+      <!-- 2026-12-16 方案2：4 枚快筛胶囊，与关键词叠加、只派生 courseRows 不改 courseAll -->
+      <view class="co-scopes">
+        <view
+          wx:for="{{courseScopeItems}}"
+          wx:key="key"
+          data-key="{{item.key}}"
+          class="co-scope {{courseScope === item.key ? 'on' : ''}}"
+          catchtap="onCourseScope"
+          hover-class="press-dim"
+          hover-start-time="0"
+          hover-stay-time="60"
+        >{{item.text}}</view>
+      </view>
       <view wx:if="{{!courseRows.length}}" class="co-empty">{{courseAll.length ? '没有匹配的课程' : '本学期暂无课程'}}</view>
       <view wx:for="{{courseRows}}" wx:key="key" class="co-item">
         <view class="co-head">

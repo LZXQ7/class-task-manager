@@ -79,7 +79,15 @@ Page({
     feeMonthOpen: {},
     /* 2026-12-14 三项体验优化：整数分预扣余额预览 + 常用备注胶囊 */
     feePreview: null,
-    feeNoteCaps: []
+    feeNoteCaps: [],
+    /* 2026-12-16 方案3：凭证快筛（'all' / 'with' / 'without'），与 feeSearch 叠加、只派发展示 */
+    feeVoucher: 'all',
+    feeVoucherItems: [
+      { key: 'all', text: '全部' },
+      { key: 'with', text: '有凭证' },
+      { key: 'without', text: '无凭证' }
+    ],
+    feeSummaryText: ''
   },
 
   onLoad(options) {
@@ -221,13 +229,17 @@ Page({
    *    `total - SUM(amount)` 决定，这里的 group.amount 只是该月记录的展示小计。
    * 后端已按 created_at DESC 返回，分组按首次出现顺序即倒序，无需再排。
    */
-  _deriveGroups(records, keyword) {
+  _deriveGroups(records, keyword, voucher) {
     const list = Array.isArray(records) ? records : [];
+    /* 2026-12-16 方案3：第三参默认 'all' 保持旧二参签名兼容（门禁回放用二参）；
+       凭证筛选与关键词叠加，只筛展示分组，不改 feeClass/feeLeague 真源。 */
+    const v = String(voucher == null ? 'all' : voucher);
+    const byVoucher = v === 'all' ? list : list.filter(r => v === 'with' ? feeMoney.hasVoucher(r) : !feeMoney.hasVoucher(r));
     const kw = String(keyword || '').trim().toLowerCase();
-    const matched = kw ? list.filter((r) =>
+    const matched = kw ? byVoucher.filter((r) =>
       String(r.note || '').toLowerCase().indexOf(kw) >= 0 ||
       String(r.operatorName || '').toLowerCase().indexOf(kw) >= 0
-    ) : list;
+    ) : byVoucher;
     const map = {};
     const groups = [];
     matched.forEach((r) => {
@@ -252,32 +264,37 @@ Page({
    *  折叠态仅存页内 data 不落 storage。 */
   _refreshGroups() {
     const fund = this.data.feeActive || EMPTY_FUND;
-    const groups = this._deriveGroups(fund.records, this.data.feeSearch);
+    const voucher = String(this.data.feeVoucher || 'all');
+    const groups = this._deriveGroups(fund.records, this.data.feeSearch, voucher);
     let count = 0;
     groups.forEach((g) => { count += g.count; });
     const kw = String(this.data.feeSearch || '').trim();
+    /* 2026-12-16：搜索态或凭证筛选态只算展示层 view，绝不回写折叠态（与搜索态同口径 M5） */
+    const filtered = !!kw || voucher !== 'all';
     const stored = this.data.feeMonthOpen || {};
     const nextOpen = {};
     const view = groups.map((g, i) => {
       const k = g.key || ('__i' + i);
-      // 搜索时命中月临时全展（仅展示层），清空后恢复每个 key 已存的折叠态
-      const opened = kw ? true : (Object.prototype.hasOwnProperty.call(stored, k) ? !!stored[k] : (i === 0));
+      // 搜索 / 凭证筛选时命中月临时全展（仅展示层），清空后恢复每个 key 已存的折叠态
+      const opened = filtered ? true : (Object.prototype.hasOwnProperty.call(stored, k) ? !!stored[k] : (i === 0));
       nextOpen[k] = opened;
       return Object.assign({}, g, { open: opened });
     });
     const patch = {
       feeGroups: view,
       feeMatchCount: count,
-      feeProgress: this._deriveProgress(fund)
+      feeProgress: this._deriveProgress(fund),
+      /* 只读摘要：全期对账 + 当前凭证筛选态，随每次重算同步刷新 */
+      feeSummaryText: feeMoney.reconcileSummary(fund).text + ' ｜ ' + feeMoney.voucherSummary(fund.records, voucher).text
     };
-    // 搜索态绝不回写折叠态：否则命中月被永久写成展开、未命中月折叠态丢失（M5）
-    if (!kw) patch.feeMonthOpen = nextOpen;
+    if (!filtered) patch.feeMonthOpen = nextOpen;
     this.setData(patch);
   },
 
   /** 2026-12-09 方案三：月度头点击折叠/展开（只改展示层 feeGroups，不碰底层记录与余额口径） */
   onFeeMonthTap(e) {
-    if (this.data.feeSearch) return;   // 搜索态全展，点月头不误折叠
+    // 搜索 / 凭证筛选态全展，点月头不误折叠、不回写折叠态（M5）
+    if (this.data.feeSearch || String(this.data.feeVoucher || 'all') !== 'all') return;
     const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
     const i = Number(ds.i) || 0;
     const g = this.data.feeGroups[i];
@@ -381,7 +398,7 @@ Page({
       (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id)) || 0;
     if (!id || id === Number(this.data.feeViewClassId)) return;
     // 2026-12-09：切班复位月度折叠态（默认只展最近 1 月）
-    this.setData({ feeViewClassId: id, feeMonthOpen: {} });
+    this.setData({ feeViewClassId: id, feeMonthOpen: {}, feeVoucher: 'all' });
     this._loadFee(true);
   },
   /** 顶端 segmented 切换 班费/团费：仅换展示对象，不重拉（数据已在 _loadFee 一次性拿回） */
@@ -391,7 +408,7 @@ Page({
     const type = e.detail.key;
     if (type !== 'class' && type !== 'league') return;
     if (type === this.data.feeType) return;
-    this.setData({ feeType: type, feeView: 'list', feeViewAnim: 'vp-anim', feeAmount: '', feeNote: '', feeImages: [], feeMonthOpen: {} });
+    this.setData({ feeType: type, feeView: 'list', feeViewAnim: 'vp-anim', feeAmount: '', feeNote: '', feeImages: [], feeMonthOpen: {}, feeVoucher: 'all' });
     this._syncActive();
     if (getApp().track) getApp().track.action('fee_open', type);
   },
@@ -477,6 +494,28 @@ Page({
   /** 搜索框一键清空：清词后由 _refreshGroups 恢复用户此前的月度折叠态 */
   onFeeSearchClear() {
     this.setData({ feeSearch: '' }, () => this._refreshGroups());
+  },
+
+  /** 2026-12-16 方案3：凭证快筛胶囊，与关键词叠加、只派发展示，绝不回写折叠态 */
+  onFeeVoucher(e) {
+    const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'all');
+    if (key !== 'all' && key !== 'with' && key !== 'without') return;
+    this.setData({ feeVoucher: key }, () => this._refreshGroups());
+  },
+
+  /** 2026-12-16 方案3：复制当前对账汇总（全期 + 当前凭证筛选态），整数分口径、不写云端 */
+  onFeeCopySummary() {
+    const fund = this.data.feeActive || EMPTY_FUND;
+    const text = feeMoney.reconcileSummary(fund).text + '\n'
+      + feeMoney.voucherSummary(fund.records, this.data.feeVoucher).text;
+    wx.setClipboardData({
+      data: text,
+      success: () => util.toast('汇总已复制'),
+      fail: (e) => {
+        console.error('[fee] 复制汇总失败', e && (e.errMsg || e.stack) ? (e.errMsg || e.stack) : e);
+        util.toast('复制失败，请重试');
+      }
+    });
   },
   /** 常用备注胶囊：点一下回填备注（仅表单态可见） */
   onFeeNoteTap(e) {
