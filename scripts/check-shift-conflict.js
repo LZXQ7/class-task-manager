@@ -63,7 +63,8 @@ function fails(S) {
   const formSync = (S.js.match(/_syncFormHint\(\)/g) || []).length;
   const shiftSync = (S.js.match(/_syncShiftHint\(\)/g) || []).length;
   ck(formSync === 7, '表单打开/分组/分组切换/周次/快捷各处都重算提示（含定义共 7 处）');
-  ck(shiftSync === 12, '调课打开/切页签/选课/方式/日子/节次/周次/分组/长按/快捷都重算提示（含定义共 12 处）');
+  // 2026-12-17：临时教室输入 / 仅换教室开关也即时重算提示，12 → 14 处
+  ck(shiftSync === 14, '调课打开/切页签/选课/方式/日子/节次/周次/分组/长按/快捷/教室/仅换教室都重算提示（含定义共 14 处）');
   ck((S.js.match(/shiftConflict\.shiftConflictHint\(\{/g) || []).length === 2, '调课与建课都调用同一纯函数');
   ck((S.js.match(/coursesByWeek\[wk\] = tt\.sessionsOfWeek\(wk\)/g) || []).length === 2,
     '两处都消费 sessionsOfWeek 同源数据');
@@ -75,8 +76,8 @@ function fails(S) {
   ck(!/onSwipeStart/.test(S.wxml), '课表页不挂切周手势');
   ck(/<view wx:if="\{\{formHint && formHint\.text\}\}" class="cf-hint \{\{formHint\.level\}\}">/.test(S.wxml)
     && /\{\{formHint\.label\}\}/.test(S.wxml), '表单就地提示条接线');
-  ck(/wx:if="\{\{shiftKind === 'MOVE' && shiftHint && shiftHint\.text\}\}" class="cf-hint \{\{shiftHint\.level\}\}"/.test(S.wxml)
-    && /\{\{shiftHint\.label\}\}/.test(S.wxml), '调课就地提示条接线（仅 MOVE）');
+  ck(/wx:if="\{\{shiftKind === 'MOVE' && !shiftRoomOnly && shiftHint && shiftHint\.text\}\}" class="cf-hint \{\{shiftHint\.level\}\}"/.test(S.wxml)
+    && /\{\{shiftHint\.label\}\}/.test(S.wxml), '调课就地提示条接线（仅 MOVE 且非仅换教室）');
   ck(/\.cf-hint\.hard/.test(S.wxss) && /\.cf-hint\.stagger/.test(S.wxss)
     && /var\(--warning-bg\)/.test(S.wxss) && /var\(--danger-bg\)/.test(S.wxss),
     '提示条语义色走主题令牌（深浅色可读）');
@@ -245,7 +246,7 @@ const M = [
   { name: '选修周次不再解析区间', patch: { util: (s) => s.replace("if (typeof o.matchesWeeks === 'function' && !o.matchesWeeks(e.weeks || '', wk)) return;", '') }, judge: /区间周次|matchesWeeks/ },
   { name: '周次文案不再显示周号', patch: { util: (s) => s.replace("('第' + n + '周')", "('周' + n)") }, judge: /第3周|第4周|周次/ },
   { name: '表单提示条文案源被改', patch: { wxml: (s) => s.replace('{{formHint.label}}', '{{formHint.text}}') }, judge: /就地提示条|label|文案/ },
-  { name: '少一处调课重算入口', patch: { js: (s) => s.replace('this.setData({ shiftToPeriod: Number(e.currentTarget.dataset.value) }, () => this._syncShiftHint());', 'this.setData({ shiftToPeriod: Number(e.currentTarget.dataset.value) });') }, judge: /12 处|重算提示/ },
+  { name: '少一处调课重算入口', patch: { js: (s) => s.replace('this.setData({ shiftToPeriod: Number(e.currentTarget.dataset.value) }, () => this._syncShiftHint());', 'this.setData({ shiftToPeriod: Number(e.currentTarget.dataset.value) });') }, judge: /14 处|重算提示/ },
   { name: '选修表单组别又写死 A', patch: { js: (s) => s.replace('groupScope: this._electiveGroupOf(p),', "groupScope: 'A',") }, judge: /写死 A|真实 B 组|表单初值/ },
   { name: '选修实时提示不走同源组别兜底', patch: { js: (s) => s.replace('this._electiveGroupOf((this._personal || []).find(x => Number(x.id) === Number(f.electiveId)) || null)', 'f.groupScope') }, judge: /同源|真实 B 组|错峰/ },
   { name: '切调课页签漏刷提示', patch: { js: (s) => s.replace("this.setData({ shiftTab: key }, () => {\n      if (key === 'week' || key === 'multi') this._syncShiftHint();\n    });", 'this.setData({ shiftTab: key });') }, judge: /页签|重算提示/ },

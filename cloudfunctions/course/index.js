@@ -607,7 +607,10 @@ const routes = {
           courseId: r.course_id,
           name: r.name,
           teacher: r.teacher || '',
-          room: r.room || '',
+          // 2026-12-17：本周临时教室优先（仅换教室时 toDay/toPeriod 为空、日期不变）
+          room: slot.roomChanged ? slot.toRoom : (r.room || ''),
+          originRoom: r.room || '',
+          roomChanged: !!slot.roomChanged,
           weekRule: r.week_rule,
           weeks: r.weeks || '',
           dayOfWeek: slot.day,
@@ -639,6 +642,8 @@ const routes = {
           kind: ov.kind,
           toDay: ov.toDay,
           toPeriod: ov.toPeriod,
+          toWeek: ov.toWeek || null,
+          toRoom: ov.toRoom || null,
           note: ov.note || ''
         });
       });
@@ -713,6 +718,7 @@ const routes = {
             toDay: ov.toDay,
             toPeriod: ov.toPeriod,
             toWeek: ov.toWeek || null,
+            toRoom: ov.toRoom || null,
             note: ov.note || ''
           };
         })
@@ -751,7 +757,10 @@ const routes = {
         items.push({
           sessionId: Number(r.id),
           name: r.name,
-          room: r.room || '',
+          // 临时教室优先（2026-12-17）：结果列表也显示本周实际教室
+          room: ov.toRoom || r.room || '',
+          originRoom: r.room || '',
+          roomChanged: !!ov.toRoom,
           teacher: r.teacher || '',
           dayOfWeek: Number(r.day_of_week),
           period: Number(r.period),
@@ -760,6 +769,7 @@ const routes = {
           toDay: ov.toDay,
           toPeriod: ov.toPeriod,
           toWeek: crossOut ? Number(ov.toWeek) : null,
+          toRoom: ov.toRoom || null,
           fromWeek: null,
           crossOut: crossOut,
           crossIn: false,
@@ -775,7 +785,9 @@ const routes = {
         items.push({
           sessionId: Number(r.id),
           name: r.name,
-          room: r.room || '',
+          room: ov.toRoom || r.room || '',
+          originRoom: r.room || '',
+          roomChanged: !!ov.toRoom,
           teacher: r.teacher || '',
           dayOfWeek: Number(r.day_of_week),
           period: Number(r.period),
@@ -784,6 +796,7 @@ const routes = {
           toDay: ov.toDay,
           toPeriod: ov.toPeriod,
           toWeek: Number(wk),
+          toRoom: ov.toRoom || null,
           fromWeek: Number(ov.fromWeek),
           crossOut: false,
           crossIn: true,
@@ -806,7 +819,9 @@ const routes = {
    * 同时把已排的值日跟着挪（或删掉），并让已发布的周退回草稿。
    */
   shiftSet: {
-    auth: { needShiftAuth: true },
+    // 2026-12-17：改在 handler 内按「仅换教室 / 调时间」分别鉴权（见 roomOnly 分支），
+    // 不再统一挂 needShiftAuth —— 否则只有改课表权的人连换教室都被拦。
+    auth: { needBind: true },
     handler: async (payload, ctx) => {
       const kind = payload.kind === 'MOVE' ? 'MOVE' : 'OFF';
       const note = String(payload.note || '').slice(0, 64);
@@ -818,6 +833,21 @@ const routes = {
       //   所以该课次在目标周原有的常规课不受影响（补课是「多一次」）。
       const rawToWeek = (payload.toWeek === undefined || payload.toWeek === null || payload.toWeek === '')
         ? null : Number(payload.toWeek);
+      /* 2026-12-17 按周单节临时换教室：to_room 为可选列。
+       * roomOnly = 只给了教室、没给星期/节次、也没跨周 ⇒ 时间完全不变。
+       *   · 权限：只需「修改课表」（canEditTimetable），不要求整表调课权（canShift）；
+       *   · 校验：跳过星期/节次必填、撞车预检与值日日期挪动，避免「换个教室」被误判；
+       *   · 安全：备注 + 教室仍必须走 msgSecCheck，绝不静默跳过（M3）。 */
+      const toRoom = String(payload.toRoom || '').trim().slice(0, 32) || null;
+      const hasTimeInput = (payload.toDay !== undefined && payload.toDay !== null && payload.toDay !== '')
+        || (payload.toPeriod !== undefined && payload.toPeriod !== null && payload.toPeriod !== '');
+      const roomOnly = !!(toRoom && kind === 'MOVE' && !hasTimeInput && rawToWeek === null);
+      if (roomOnly) guard.requireTimetableEdit(ctx);
+      else guard.requireShiftAuth(ctx);
+      if (note || toRoom) {
+        const sec = await audit.msgSecCheck(ctx.openid, [note, toRoom].filter(Boolean).join(' '));
+        if (!sec || sec.pass !== true) throw new BizError(40001, '教室或备注含敏感内容，请修改后重试');
+      }
       //🔴 「按日期定位」（dates 有值）= 「整天挪到另一天」，节次不变。
       //   这种调用**本就不带 toDay/toPeriod**：前端界面（index.wxml 的
       //   shiftMode==='date' 分支）根本不渲染星期 / 节次选择器，只有
@@ -834,7 +864,8 @@ const routes = {
       //     那三种方式界面上都渲染了星期 + 节次选择器，缺了就是用户漏填，
       //     静默当「保留原值」会把人调了个寂寞。靠 byDates 区分这两类调用。
       const byDates = Array.isArray(payload.dates) && payload.dates.length > 0;
-      if (kind === 'MOVE') {
+      // 仅换教室：星期/节次本就不传，跳过「必填 + 合法区间」校验（时间不变）。
+      if (kind === 'MOVE' && !roomOnly) {
         if (payload.toDay !== undefined && payload.toDay !== null && payload.toDay !== ''
           && !(toDay >= 1 && toDay <= 7)) {
           throw new BizError(41001, '请选择改到星期几');
@@ -881,14 +912,15 @@ const routes = {
       targets.forEach(t => {
         merged[week.shiftKey(t.sessionId, t.week)] = {
           sessionId: t.sessionId, fromWeek: Number(t.week),
-          kind, toDay, toPeriod, toWeek: writeToWeek, note
+          kind, toDay, toPeriod, toWeek: writeToWeek, toRoom, note
         };
       });
       // 源周（这节课没了）和目标周（多出一次补课）都要查撞车
       const weeks = Array.from(new Set(
         targets.map(t => Number(t.week)).concat(writeToWeek ? [writeToWeek] : [])
       )).sort((a, b) => a - b);
-      for (const wk of weeks) {
+      // 仅换教室不改变落位，跳过撞车预检（否则「同一格还是那门课」会误报两门课撞车）
+      if (!roomOnly) for (const wk of weeks) {
         const occ = await weekOccupants(pool, wk, merged, cfg.classId || 1);
         const seen = {};
         occ.forEach(o => {
@@ -915,20 +947,39 @@ const routes = {
           //   若统一拿toDay=null 去算，getDateOfWeekDay 会拿到空日期，
           //   值日就会停在旧日期上变成孤儿（课已挪走、值日没跟）。
           const effDay = (toDay >= 1 && toDay <= 7) ? toDay : Number(t.dayOfWeek);
-          await conn.query(
-            `INSERT INTO session_shift (class_id, session_id, week, kind, to_day, to_period, to_week, note, created_by)
-             VALUES (?,?,?,?,?,?,?,?,?)
-             ON DUPLICATE KEY UPDATE kind = VALUES(kind), to_day = VALUES(to_day),
-                                     to_period = VALUES(to_period), to_week = VALUES(to_week),
-                                     note = VALUES(note)`,
-            [classId, t.sessionId, t.week, kind, toDay, toPeriod, writeToWeek, note, ctx.member.id]
-          );
+          // 2026-12-17 整改（P1）：老库未跑 migrate-shift-room.sql（无 to_room 列）且
+          // 本次没有临时教室时，回退到不含 to_room 的 INSERT，防止「先更新云端、后跑迁移」
+          // 的误序把常规调课整批打挂（M3）。带 toRoom 时缺列属真实故障，照常抛错提醒补迁移。
+          try {
+            await conn.query(
+              `INSERT INTO session_shift (class_id, session_id, week, kind, to_day, to_period, to_week, to_room, note, created_by)
+               VALUES (?,?,?,?,?,?,?,?,?,?)
+               ON DUPLICATE KEY UPDATE kind = VALUES(kind), to_day = VALUES(to_day),
+                                       to_period = VALUES(to_period), to_week = VALUES(to_week),
+                                       to_room = VALUES(to_room), note = VALUES(note)`,
+              [classId, t.sessionId, t.week, kind, toDay, toPeriod, writeToWeek, toRoom, note, ctx.member.id]
+            );
+          } catch (e) {
+            const msg = String((e && (e.message || e.errMsg)) || '');
+            if (toRoom === null && /to_room/.test(msg)) {
+              await conn.query(
+                `INSERT INTO session_shift (class_id, session_id, week, kind, to_day, to_period, to_week, note, created_by)
+                 VALUES (?,?,?,?,?,?,?,?,?)
+                 ON DUPLICATE KEY UPDATE kind = VALUES(kind), to_day = VALUES(to_day),
+                                         to_period = VALUES(to_period), to_week = VALUES(to_week), note = VALUES(note)`,
+                [classId, t.sessionId, t.week, kind, toDay, toPeriod, writeToWeek, note, ctx.member.id]
+              );
+            } else throw e;
+          }
           // 2026-11-11 用户口径：跨周 MOVE 的值日**随课整批搬到目标周目标格**（人不变）。
           // 第 8 参 writeToWeek 让 syncDutyForShift 连 week / class_date 一起改，
           // 并把行标成 MANUAL 以免下次一键生成抹掉；只动 PENDING / ONGOING，
           // 已过日期且带 duty_log 的历史值日保留不动（用户明确要求）。
-          await syncDutyForShift(conn, cfg, t.sessionId, t.week,
-            kind, effDay, stats, writeToWeek);
+          // 仅换教室：时间 / 日期完全不变，绝不能挪动值日日期或清空已有值日（2026-12-17）。
+          if (!roomOnly) {
+            await syncDutyForShift(conn, cfg, t.sessionId, t.week,
+              kind, effDay, stats, writeToWeek);
+          }
         }
         await conn.commit();
       } catch (e) {
@@ -942,10 +993,15 @@ const routes = {
           + ' 周移到第 ' + toWeek + ' 周周' + (DAY_TEXT[toDay - 1] || '?')
           + '第 ' + toPeriod + ' 节（名单不变）');
       }
-      const resetPublish = await toDraftWeeks(pool, weeks, classId);
-      const noticeIds = await notifyShiftChange(pool, ctx, cfg, {
-        weeks, kind, toWeek: writeToWeek, srcWeek: srcWeeks[0] || weeks[0] || 0
-      });
+      // 2026-12-17 整改（P0）：仅换教室时间完全不变，绝不能把已发布值日打回草稿、
+      // 更不能向值日/演讲排班员发「调课重排」提醒（M1 状态语义 / M3 静默副作用）。
+      // 调时间路径（OFF/MOVE/crossWeek）仍原样执行，两者严格分流。
+      const resetPublish = roomOnly ? false : await toDraftWeeks(pool, weeks, classId);
+      const noticeIds = roomOnly
+        ? { dutyNoticeId: null, speechNoticeId: null }
+        : await notifyShiftChange(pool, ctx, cfg, {
+          weeks, kind, toWeek: writeToWeek, srcWeek: srcWeeks[0] || weeks[0] || 0
+        });
       console.log(JSON.stringify({
         fn: 'course', action: 'shiftSet', member: ctx.member.id, classId, kind,
         count: targets.length, weeks, moved: stats.moved, removed: stats.removed
@@ -955,6 +1011,8 @@ const routes = {
         weeks,
         kind,
         toWeek: writeToWeek,
+        toRoom,
+        roomOnly,
         crossWeek: !!writeToWeek,
         moved: stats.moved,
         removed: stats.removed,
@@ -977,8 +1035,13 @@ const routes = {
    * 否则课表已经复原、值日却还留在被挪到的那一天上。
    */
   shiftRemove: {
-    auth: { needShiftAuth: true },
+    // 撤销既可能是「整表调时间」（canShift），也可能是「仅换教室」（canEditTimetable），
+    // 两者任一即可撤销自己那条例外；在 handler 内做并集校验（2026-12-17）。
+    auth: { needBind: true },
     handler: async (payload, ctx) => {
+      if (!(guard.hasPerm(ctx.member, 'course.shift') || guard.hasPerm(ctx.member, 'course.edit'))) {
+        throw new BizError(40003, '仅班委、超管或经后台授权的成员可撤销临时调课');
+      }
       const pool = getPool();
       const classId = guard.classIdOf(ctx);
       const cfg = await week.getConfig(pool, classId);
@@ -997,11 +1060,38 @@ const routes = {
       const selPh = ids.length
         ? ` AND session_id IN (${ids.map(() => '?').join(',')})`
         : '';
-      const [victims] = await pool.query(
-        `SELECT session_id, week, kind, to_day, to_period, to_week FROM session_shift
-          WHERE class_id = ? AND week IN (${phWk})` + selPh,
-        [classId].concat(weeks).concat(ids)
-      );
+      // 2026-12-17 整改（P0）：一并查出 to_room 用于判定「纯换教室」；老库未跑
+      // migrate-shift-room.sql（无该列）时降级为不含 to_room 的查询，to_room 视为 undefined
+      // ⇒ 不会被误判成纯换教室，撤销照旧走完整值日复位（行为与升级前一致）。
+      const victimArgs = [classId].concat(weeks).concat(ids);
+      let victims;
+      try {
+        [victims] = await pool.query(
+          `SELECT session_id, week, kind, to_day, to_period, to_week, to_room FROM session_shift
+            WHERE class_id = ? AND week IN (${phWk})` + selPh,
+          victimArgs
+        );
+      } catch (e) {
+        const msg = String((e && (e.message || e.errMsg)) || '');
+        if (!/to_room/.test(msg)) throw e;
+        [victims] = await pool.query(
+          `SELECT session_id, week, kind, to_day, to_period, to_week FROM session_shift
+            WHERE class_id = ? AND week IN (${phWk})` + selPh,
+          victimArgs
+        );
+      }
+      // 纯换教室 = 只给了教室、时间/跨周/停课都没动（与 shiftSet 的 roomOnly 同口径，M5）。
+      // 注意老库降级后 to_room 恒为 undefined ⇒ 一律不是纯换教室，撤销照旧复位值日。
+      const isRoomOnly = (v) => v && String(v.kind) === 'MOVE'
+        && !v.to_day && !v.to_period && !v.to_week && !!v.to_room;
+      const allRoomOnly = victims.length > 0 && victims.every(isRoomOnly);
+      const canShift = guard.hasPerm(ctx.member, 'course.shift');
+      // 仅具「改课表」权（无整表调课权）者只能撤销自己那类纯换教室例外：
+      //  victims 里只要有一条含时间/停课变动（OFF 或带 to_day/to_period/to_week），
+      //  或「整周清空」（ids 为空）会连带抹掉别人的调时间记录，一律 40003 拦截、零删除。
+      if (!canShift && victims.some(v => !isRoomOnly(v))) {
+        throw new BizError(40003, '你没有整表调课权限，只能撤销纯换教室记录');
+      }
       const touchedIds = Array.from(new Set(
         (ids.length ? ids : victims.map(v => Number(v.session_id)))
       ));
@@ -1022,9 +1112,11 @@ const routes = {
       }
 
       // 复位值日日期：课次原星期 → 该周的实际日期（仍会尊重「按天调课」）
+      // 2026-12-17 整改（P0）：撤销的全是纯换教室记录时，课次时间与值日日期本就未动，
+      // 跳过整段复位，保证「撤销换教室真正不动值日」（M1 状态语义）。
       let restored = 0;
       const sessById = {};
-      if (touchedIds.length) {
+      if (touchedIds.length && !allRoomOnly) {
         const phId = touchedIds.map(() => '?').join(',');
         const [sess] = await pool.query(
           `SELECT id, day_of_week FROM session WHERE class_id = ? AND id IN (${phId})`, [classId].concat(touchedIds)
@@ -1068,7 +1160,8 @@ const routes = {
       const draftWeeks = Array.from(new Set(
         weeks.concat(victims.map(v => Number(v.to_week)).filter(n => n && Number.isInteger(n)))
       )).sort((a, b) => a - b);
-      const resetPublish = await toDraftWeeks(pool, draftWeeks, classId);
+      // 同上：整批都是纯换教室时不打回草稿，前端 toast 也不会误显「需重新发布值日」。
+      const resetPublish = allRoomOnly ? false : await toDraftWeeks(pool, draftWeeks, classId);
       console.log(JSON.stringify({
         fn: 'course', action: 'shiftRemove', member: ctx.member.id, classId, deleted, restored, weeks: draftWeeks
       }));
@@ -1418,9 +1511,11 @@ const routes = {
     }
   },
 
-  /** 新增/编辑课次；冲突返回 50010（force=true 覆盖） */
+  /** 新增/编辑课次；冲突返回 50010（force=true 覆盖）
+   *  2026-12-17：权限统一收口到「修改课表」能力（超管/班长/副班长/后台单授），
+   *  与小程序课次编辑/删除入口同源（M1）。 */
   upsert: {
-    auth: { needAdmin: true },
+    auth: { needTimetableEdit: true },
     handler: async (payload, ctx) => {
       const c = payload.course || {};
       const name = String(c.name || '').trim();
@@ -1515,9 +1610,9 @@ const routes = {
     }
   },
 
-  /** 批量删除课次（连同未开始值日与孤立课程） */
+  /** 批量删除课次（连同未开始值日与孤立课程）：同 upsert，走「修改课表」能力 */
   delete: {
-    auth: { needAdmin: true },
+    auth: { needTimetableEdit: true },
     handler: async (payload, ctx) => {
       const ids = (payload.sessionIds || []).map(Number).filter(Boolean);
       if (!ids.length) throw new BizError(41001, '参数错误');
@@ -2368,6 +2463,7 @@ exports.main = async (event) => {
     if (route.auth && route.auth.needAdmin) guard.requireAdmin(ctx);
     if (route.auth && route.auth.needScheduleAuth) guard.requireScheduleAuth(ctx);
     if (route.auth && route.auth.needTimetablePublish) guard.requireTimetablePublish(ctx);
+    if (route.auth && route.auth.needTimetableEdit) guard.requireTimetableEdit(ctx);
     if (route.auth && route.auth.needCommittee) guard.requireCommittee(ctx);
     if (route.auth && route.auth.needShiftAuth) guard.requireShiftAuth(ctx);
     if (route.auth && route.auth.needSuper) guard.requireSuper(ctx);

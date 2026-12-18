@@ -109,7 +109,8 @@ function audit(X) {
   /* 2026-11-17：member 新增 speech_perm（课前演讲单独授予），列清单随之变化；
      2026-12-02：再加 approve_perm（请假审批单独授予），占位符 10 → 11。
      本条只钉「fee_perms 仍在 INSERT 里且值走 stringifyFeePerms」。 */
-  need(has(X.mod, 'fee_perms, speech_perm, shift_perm, approve_perm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  // 2026-12-17：新增 timetable_perm（占位符 11 → 12，追加末尾），与另两份 INSERT 门禁同步。
+  need(has(X.mod, 'fee_perms, speech_perm, shift_perm, approve_perm, timetable_perm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     && has(X.mod, 'stringifyFeePerms(data.feePerms)'), 'modInsert');
   need(has(X.app, "key: 'fee.manage_class'") && has(X.app, "value: 'class'")
     && has(X.app, "key: 'fee.manage_league'") && has(X.app, "value: 'league'"), 'appCheckbox');

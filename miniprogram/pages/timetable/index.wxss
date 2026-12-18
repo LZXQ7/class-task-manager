@@ -618,6 +618,9 @@
 }
 .tt-cell-shift.out { background: var(--warning-bg); color: var(--warning); }
 .tt-cell-shift.in { background: var(--brand-light); color: var(--brand); }
+.tt-cell-shift.room { background: var(--purple-bg); color: var(--purple); }
+.tt-room-tmp { color: var(--purple); font-size: 18rpx; margin-left: 4rpx; }
+.tmp-room-hint { color: var(--warning); font-size: 24rpx; }
 /* 放假也照常显示课次，仅打「假期」标记（见 timetable.js sessionsOfWeek 的 isHoliday） */
 .tt-cell.holiday {
   box-shadow: inset 0 0 0 200rpx rgba(134, 144, 156, 0.16);
@@ -916,6 +919,19 @@
 
 /* 2026-12-12 方案2：全学期课程总览抽屉。颜色全走主题令牌，深浅色一致。 */
 .co-wrap { padding: 8rpx 32rpx 48rpx; }
+.co-tabs { display: flex; flex-direction: row; border-bottom: 2rpx solid var(--bg-fill); }
+.co-tab {
+  flex: 1;
+  padding: 20rpx 0 18rpx;
+  text-align: center;
+  font-size: 28rpx;
+  color: var(--text-2);
+  border-bottom: 4rpx solid transparent;
+}
+.co-tab.on { color: var(--brand); font-weight: 600; border-bottom-color: var(--brand); }
+.co-free-item { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+.co-free-label { font-size: 28rpx; color: var(--text-1); }
+.co-free-copy { padding: 10rpx 24rpx; font-size: 24rpx; color: var(--brand); }
 .co-search { display: flex; flex-direction: row; align-items: center; border-bottom: 2rpx solid var(--bg-fill); }
 .co-search .f-input { text-align: left; height: 88rpx; }
 .co-clear { padding: 0 8rpx 0 20rpx; font-size: 26rpx; color: var(--brand); flex-shrink: 0; }

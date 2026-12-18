@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS member (
   -- 微信提醒额度疑似耗尽（v0.7.15）：cron-weekly 发订阅消息吃到 43101 时置 1，
   -- 发成功或学生重新授权（member.remindReopen）时清 0。前端首页据此弹「重新开启」入口。
   remind_block  TINYINT      NOT NULL DEFAULT 0,
+  -- 单独授予类权限列（fee_perms / speech_perm / shift_perm / approve_perm /
+  -- timetable_perm）由 scripts/migrate-*.sql 追加，本表刻意不内置，避免与迁移重复加列。
   created_at    DATETIME     DEFAULT CURRENT_TIMESTAMP,
   KEY idx_group_status (group_tag, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -236,11 +238,14 @@ CREATE TABLE IF NOT EXISTS schedule_publish (
 --   kind=MOVE → 该课次本周改到 to_day / to_period（同周内，不跨周）
 CREATE TABLE IF NOT EXISTS session_shift (
   id            INT AUTO_INCREMENT PRIMARY KEY,
+  class_id      INT          NOT NULL DEFAULT 1 COMMENT '多班级隔离（§43）',
   session_id    INT          NOT NULL COMMENT 'session.id',
   week          TINYINT      NOT NULL COMMENT '生效的那一周',
   kind          ENUM('OFF','MOVE') NOT NULL COMMENT 'OFF=本周不上；MOVE=换到 to_day/to_period',
   to_day        TINYINT      DEFAULT NULL COMMENT '1=周一 … 7=周日',
   to_period     TINYINT      DEFAULT NULL COMMENT '1-5',
+  to_week       TINYINT      DEFAULT NULL COMMENT '跨周调课目标周；NULL=同周（2026-11-09 迁移列）',
+  to_room       VARCHAR(32)  DEFAULT NULL COMMENT '本周临时教室；NULL=沿用原课表教室（2026-12-17 迁移列）',
   note          VARCHAR(64)  DEFAULT '' COMMENT '备注 / 来源标记（如 AI、按日期调课）',
   created_by    INT          DEFAULT NULL,
   created_at    DATETIME     DEFAULT CURRENT_TIMESTAMP,

@@ -46,6 +46,8 @@ function maskMember(r) {
     shiftPerm: Number(r.shift_perm) === 1,
     // 后台单独授予的请假审批权（2026-12-02）：auth.login 下 canApprove，小程序实时生效
     approvePerm: Number(r.approve_perm) === 1,
+    // 后台单独授予的修改课表权（2026-12-17）：auth.login 下 canEditTimetable，小程序实时生效
+    timetablePerm: Number(r.timetable_perm) === 1,
     bound: !!r.openid,
     lastDutyAt: typeof r.last_duty_at === 'string' ? r.last_duty_at.slice(0, 10) : r.last_duty_at
   };
@@ -197,6 +199,10 @@ function validate(patch) {
   if (patch.approvePerm !== undefined) {
     if (typeof patch.approvePerm !== 'boolean') throw new BizError(40001, '权限格式不合法');
   }
+  /* 修改课表权（2026-12-17）：布尔开关，与其余单独授予项同口径 */
+  if (patch.timetablePerm !== undefined) {
+    if (typeof patch.timetablePerm !== 'boolean') throw new BizError(40001, '权限格式不合法');
+  }
   return patch;
 }
 
@@ -224,6 +230,7 @@ async function updateMember(id, patch, session, req) {
     delete patch.speechPerm;
     delete patch.shiftPerm;
     delete patch.approvePerm;
+    delete patch.timetablePerm;
   }
 
   const sets = [];
@@ -242,6 +249,7 @@ async function updateMember(id, patch, session, req) {
   if (patch.speechPerm !== undefined) put('speech_perm', patch.speechPerm ? 1 : 0);
   if (patch.shiftPerm !== undefined) put('shift_perm', patch.shiftPerm ? 1 : 0);
   if (patch.approvePerm !== undefined) put('approve_perm', patch.approvePerm ? 1 : 0);
+  if (patch.timetablePerm !== undefined) put('timetable_perm', patch.timetablePerm ? 1 : 0);
 
   // is_super 一律走单独的 grant 接口，不在通用 patch 里顺手改 ——
   // 超级管理员是整个后台的权限根，不能当普通字段随手保存。
@@ -323,6 +331,7 @@ async function addMember(data, session, req) {
     // 与 updateMember 同源：漏掉这一项，无单独授权权的后台账号可借「新增成员」
     // 顺手写入 approve_perm（等价于给自己塞一个审批人），是真实越权口。
     delete data.approvePerm;
+    delete data.timetablePerm;
   }
   const classId = Number(data.classId);
   if (!classId) throw new BizError(40001, '请选择班级');
@@ -332,7 +341,7 @@ async function addMember(data, session, req) {
   if (dup.length) throw new BizError(40001, '学号已存在');
 
   const [r] = await pool.query(
-    'INSERT INTO member (class_id, name, student_no, group_tag, role, position, status, fee_perms, speech_perm, shift_perm, approve_perm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO member (class_id, name, student_no, group_tag, role, position, status, fee_perms, speech_perm, shift_perm, approve_perm, timetable_perm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
       classId,
       data.name,
@@ -344,7 +353,8 @@ async function addMember(data, session, req) {
       stringifyFeePerms(data.feePerms),
       data.speechPerm ? 1 : 0,
       data.shiftPerm ? 1 : 0,
-      data.approvePerm ? 1 : 0
+      data.approvePerm ? 1 : 0,
+      data.timetablePerm ? 1 : 0
     ]
   );
   await logAction(session, {

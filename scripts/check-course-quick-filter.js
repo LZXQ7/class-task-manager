@@ -43,8 +43,9 @@ check(/courseScope:\s*'all'/.test(TIM_JS) && /courseScopeItems:/.test(TIM_JS), '
 check(/onCourseScope\(e\)/.test(TIM_JS) && /catchtap="onCourseScope"/.test(TIM_WXML), '快筛 handler 与 WXML 接线');
 check(/courseOverview\.filterOverview\(this\.data\.courseAll, (this\.data\.courseQuery|q), this\.data\.courseScope\)/.test(TIM_JS),
   '搜索/快筛统一走共享筛选真源并传 scope');
-check(/onCourseClose\(\)\s*\{\s*this\.setData\(\{ courseShow: false, courseScope: 'all' \}\);/
-  .test(TIM_JS), '关抽屉复位 scope');
+/* 2026-12-17 方案1：关抽屉在复位 scope 的同时复位空课双段/分组，断言随实现同步、语义不缩水 */
+check(/onCourseClose\(\)\s*\{\s*this\.setData\(\{ courseShow: false, courseScope: 'all', courseTab: 'list', freeGroup: 'ALL' \}\);/
+  .test(TIM_JS), '关抽屉复位 scope（含空课双段/分组）');
 check(/viewGroup: key, courseQuery: '', courseScope: 'all'/.test(TIM_JS), '切 A/B 组复位 scope');
 check(/courseQuery: '', courseScope: 'all'/.test(TIM_JS), '切班复位 scope');
 check(/require\('\.\.\/\.\.\/utils\/course-copy'\)/.test(HOME_JS) && /onCourseBriefCopy\(\)/.test(HOME_JS),
@@ -85,8 +86,10 @@ mutate('current 退化为返回全部',
   OVERVIEW.replace("if (s === 'current') list = list.filter(r => !!(r && r.currentOn));", "if (s === 'current') list = list;"),
   (v) => load(v).filterOverview(rows, '', 'current').length === 3);
 mutate('关抽屉不再复位 scope',
-  TIM_JS.replace("onCourseClose() { this.setData({ courseShow: false, courseScope: 'all' }); }", "onCourseClose() { this.setData({ courseShow: false }); }"),
-  (v) => !/onCourseClose\(\)\s*\{\s*this\.setData\(\{ courseShow: false, courseScope: 'all' \}\);/.test(v));
+  TIM_JS.replace(
+    "onCourseClose() {\n    this.setData({ courseShow: false, courseScope: 'all', courseTab: 'list', freeGroup: 'ALL' });\n  }",
+    "onCourseClose() {\n    this.setData({ courseShow: false });\n  }"),
+  (v) => !/courseShow: false, courseScope: 'all', courseTab: 'list', freeGroup: 'ALL'/.test(v));
 mutate('首页复制次按钮被删',
   HOME_WXML.replace('catchtap="onCourseBriefCopy"', 'catchtap="onCourseBriefCopyGone"'),
   (v) => !/catchtap="onCourseBriefCopy"/.test(v));

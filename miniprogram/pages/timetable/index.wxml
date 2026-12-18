@@ -191,7 +191,9 @@
                   <view wx:elif="{{co.personal}}" class="tt-cell-tag personal-tag">个</view>
                   <text class="tt-cell-name">{{co.name}}</text>
                   <text class="tt-cell-room">{{co.room}}</text>
-                  <view wx:if="{{co.movedIn}}" class="tt-cell-shift in">自{{co.shiftFromText}}调入</view>
+                  <text wx:if="{{co.roomChanged}}" class="tt-room-tmp">临时</text>
+                  <view wx:if="{{co.roomChanged}}" class="tt-cell-shift room">换教室</view>
+                  <view wx:elif="{{co.movedIn}}" class="tt-cell-shift in">自{{co.shiftFromText}}调入</view>
                   <view wx:elif="{{co.shifted}}" class="tt-cell-shift">调课</view>
                   <view wx:if="{{co.isHoliday}}" class="tt-cell-holiday">假期</view>
                 </view>
@@ -204,7 +206,7 @@
     </view>
 
     <view wx:if="{{showScrollHint}}" class="tt-scroll-hint">← 左右滑动可查看周六 / 周日 →</view>
-    <view wx:if="{{canShift && hasTimetable}}" class="tt-scroll-hint">长按某个格子可以快速临时调课</view>
+    <view wx:if="{{(canShift || canEditTimetable) && hasTimetable}}" class="tt-scroll-hint">长按某个格子可以临时换教室 / 调课</view>
 
     <!-- 分组课提示 -->
     <view wx:if="{{tip}}" class="tt-wrap">
@@ -280,7 +282,9 @@
         <text class="k">教师</text><text class="v">{{detail.teacher || '未填写'}}</text>
       </view>
       <view class="tt-detail-row">
-        <text class="k">教室</text><text class="v">{{detail.room || '未填写'}}</text>
+        <text class="k">教室</text>
+        <text class="v">{{detail.room || '未填写'}}</text>
+        <text wx:if="{{detail.roomChanged}}" class="v tmp-room-hint">（临时换教室，原：{{detail.originRoom || '未填写'}}）</text>
       </view>
       <view class="tt-detail-row">
         <text class="k">时间</text><text class="v">周{{detail.dowText}} 第 {{detail.period}} 节</text>
@@ -309,7 +313,7 @@
            管理员的「删除 / 编辑」仍是主操作，主次分明。用 catchtap 避免误触弹层关闭。 -->
       <view class="tt-detail-actions">
         <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="tt-dbtn copy" catchtap="onCopyCourse">复制上课信息</view>
-        <block wx:if="{{isAdmin}}">
+        <block wx:if="{{canEditTimetable}}">
           <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="tt-dbtn danger" bindtap="onDeleteCourse">删除课次</view>
           <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="tt-dbtn primary" bindtap="onEditCourse">编辑</view>
         </block>
@@ -320,6 +324,11 @@
   <!-- 全学期课程总览（2026-12-12 方案2）：纯本地抽屉，筛选只在内存里做，点周次复用切周链 -->
   <bottom-sheet show="{{courseShow}}" title="课程总览" height="{{1120}}" bind:close="onCourseClose">
     <view class="co-wrap">
+      <view class="co-tabs">
+        <view data-pressable data-tab="list" catchtap="onCourseTab" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" class="co-tab {{courseTab === 'list' ? 'on' : ''}}">课程列表</view>
+        <view data-pressable data-tab="free" catchtap="onCourseTab" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" class="co-tab {{courseTab === 'free' ? 'on' : ''}}">本周空课</view>
+      </view>
+      <block wx:if="{{courseTab === 'list'}}">
       <view class="co-search">
         <input class="f-input" value="{{courseQuery}}" placeholder="搜课名 / 教师 / 教室" placeholder-class="f-ph" bindinput="onCourseInput" confirm-type="search" />
         <text wx:if="{{courseQuery}}" class="co-clear" catchtap="onCourseClear">清空</text>
@@ -351,6 +360,26 @@
             data-week="{{w}}" catchtap="onCourseWeekTap">第{{w}}周</text>
         </view>
       </view>
+      </block>
+      <block wx:else>
+        <view class="co-scopes">
+          <view
+            wx:for="{{freeGroupItems}}"
+            wx:key="key"
+            data-key="{{item.key}}"
+            class="co-scope {{freeGroup === item.key ? 'on' : ''}}"
+            catchtap="onFreeGroup"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >{{item.text}}</view>
+        </view>
+        <view wx:if="{{!freeSlots.length}}" class="co-empty">本周没有空课节次</view>
+        <view wx:for="{{freeSlots}}" wx:key="key" class="co-item co-free-item">
+          <text class="co-free-label">{{item.label}}</text>
+          <text data-pressable data-id="{{item.key}}" catchtap="onCopyFreeSlot" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" class="co-free-copy">复制</text>
+        </view>
+      </block>
     </view>
   </bottom-sheet>
 
@@ -499,7 +528,7 @@
           <text class="f-tip">也可以直接在课表上长按某一格，自动选中那节课</text>
         </view>
 
-        <view class="f-block">
+        <view class="f-block" wx:if="{{canShift}}">
           <text class="f-label">怎么调</text>
           <segmented
             items="{{[{key:'OFF',text:'这一周不上'},{key:'MOVE',text:'改到别的格子'}]}}"
@@ -509,7 +538,7 @@
           />
         </view>
 
-        <view wx:if="{{shiftKind === 'MOVE' && shiftTab === 'week'}}" class="f-block">
+        <view wx:if="{{shiftKind === 'MOVE' && !shiftRoomOnly && shiftTab === 'week'}}" class="f-block">
           <text class="f-label">调到哪一周</text>
           <picker mode="selector" range="{{shiftToWeekLabels}}" value="{{shiftToWeekIndex}}" bindchange="onShiftToWeek">
             <view class="ts-pick">{{shiftToWeekLabels[shiftToWeekIndex] || '本周'}}</view>
@@ -517,7 +546,7 @@
           <text class="f-tip">留「本周」＝同一周里换个格子；选别的周＝这一周不上、这次课补到那一周的这一天</text>
         </view>
 
-        <view wx:if="{{shiftKind === 'MOVE'}}" class="f-block">
+        <view wx:if="{{shiftKind === 'MOVE' && !shiftRoomOnly}}" class="f-block">
           <text class="f-label">改到</text>
           <view class="f-chips">
             <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
@@ -539,8 +568,21 @@
           </view>
         </view>
 
+        <view class="f-block">
+          <text class="f-label">临时教室</text>
+          <input class="f-input" type="text" maxlength="32" placeholder="留空＝沿用原教室"
+            value="{{shiftRoom}}" bindinput="onShiftRoomInput" />
+          <view wx:if="{{canEditTimetable && canShift}}" class="f-chips">
+            <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
+              class="f-chip chip-motion {{shiftRoomOnly ? 'on' : ''}}"
+              data-on="{{shiftRoomOnly ? '0' : '1'}}"
+              bindtap="onShiftRoomOnlyToggle">仅换教室（时间不变）</view>
+          </view>
+          <text class="f-tip">只换教室不勾星期/节次＝时间不变、不挪值日；调时间时填教室则一并生效</text>
+        </view>
+
         <!-- 2026-12-10：调课就地软提示（单周 / 多周 / 跨周 MOVE 同源，绝不阻断保存） -->
-        <view wx:if="{{shiftKind === 'MOVE' && shiftHint && shiftHint.text}}" class="cf-hint {{shiftHint.level}}">
+        <view wx:if="{{shiftKind === 'MOVE' && !shiftRoomOnly && shiftHint && shiftHint.text}}" class="cf-hint {{shiftHint.level}}">
           <text class="cf-hint-t">{{shiftHint.label}}</text>
           <text class="cf-hint-x">{{shiftHint.text}}</text>
         </view>
@@ -694,9 +736,9 @@
               <text class="ts-item-name">{{item.name}}</text>
               <text class="ts-item-eff">{{item.effText}}</text>
             </view>
-            <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ts-del" data-id="{{item.sessionId}}" data-week="{{item.undoWeek}}" catchtap="onShiftUndo">撤销</text>
+            <text wx:if="{{canShift || item.roomChangedOnly}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ts-del" data-id="{{item.sessionId}}" data-week="{{item.undoWeek}}" catchtap="onShiftUndo">撤销</text>
           </view>
-          <view wx:if="{{shiftItems.length}}" class="ts-row">
+          <view wx:if="{{canShift && shiftItems.length}}" class="ts-row">
             <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ts-btn ghost danger" bindtap="onShiftClearWeek">撤销本周全部临时调课</view>
           </view>
           <text class="f-tip">调课会改变上课日期与值日日期；本周若已发布，调课后退回草稿，需要重新发布。跨周调课在「调出周」与「调入周」两边各显示一条，点任一条的撤销都会整笔撤销。</text>
@@ -799,19 +841,27 @@
   <!-- 课程长按四项动作弹层：白底改玻璃面板，长按直接进，不再先弹弧形菜单 -->
   <bottom-sheet show="{{cellActionShow}}" title="调整课程" height="{{900}}" detents="{{cellActionDetents}}" bind:close="onCellActionClose">
     <view class="cell-act-list">
-      <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cell-act-item" data-key="week" bindtap="onCellAction">
+      <view wx:if="{{canEditTimetable}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cell-act-item" data-key="room" bindtap="onCellAction">
+        <text class="cell-act-title">临时换教室</text>
+        <text class="cell-act-sub">只换当前周这一节的教室，时间不变、不动值日</text>
+      </view>
+      <view wx:if="{{canEditTimetable}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cell-act-item" data-key="list" bindtap="onCellAction">
+        <text class="cell-act-title">查看/撤销临时换教室</text>
+        <text class="cell-act-sub">浮条消失后进调课结果撤销</text>
+      </view>
+      <view wx:if="{{canShift}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cell-act-item" data-key="week" bindtap="onCellAction">
         <text class="cell-act-title">仅本周调</text>
         <text class="cell-act-sub">只改当前周，直接选 1~5 节落位</text>
       </view>
-      <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cell-act-item" data-key="multi" bindtap="onCellAction">
+      <view wx:if="{{canShift}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cell-act-item" data-key="multi" bindtap="onCellAction">
         <text class="cell-act-title">多个周次</text>
         <text class="cell-act-sub">一次勾选要调整的周次</text>
       </view>
-      <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cell-act-item" data-key="off" bindtap="onCellAction">
+      <view wx:if="{{canShift}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cell-act-item" data-key="off" bindtap="onCellAction">
         <text class="cell-act-title">本周不上</text>
         <text class="cell-act-sub">只取消这一周这一节</text>
       </view>
-      <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cell-act-item" data-key="edit" bindtap="onCellAction">
+      <view wx:if="{{canEditTimetable}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="cell-act-item" data-key="edit" bindtap="onCellAction">
         <text class="cell-act-title">编辑课程</text>
         <text class="cell-act-sub">改课程名、教室、周次等信息</text>
       </view>

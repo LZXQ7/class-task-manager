@@ -71,7 +71,7 @@ function audit(s) {
   if (!has(s.mod, 'if (patch.approvePerm !== undefined)') || !has(s.mod, "typeof patch.approvePerm !== 'boolean'")) out.push('后台未校验 approvePerm 布尔');
   if (!has(s.mod, 'delete patch.approvePerm;')) out.push('无 members.grant 未剥离 approvePerm');
   if (!has(s.mod, "put('approve_perm', patch.approvePerm ? 1 : 0)")) out.push('后台 UPDATE 未写 approve_perm');
-  if (!/INSERT INTO member[^;]*shift_perm, approve_perm\) VALUES \(\?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?\)/.test(s.mod)) out.push('后台 INSERT 未带 approve_perm');
+  if (!/INSERT INTO member[^;]*shift_perm, approve_perm, timetable_perm\) VALUES \(\?(, \?){11}\)/.test(s.mod)) out.push('后台 INSERT 未带 approve_perm / timetable_perm');
 
   // ⑤ 后台 UI
   if (!has(s.app, "key: 'leave.approve'") || !has(s.app, "field: 'approvePerm'")) out.push('后台能力清单缺「可审批请假」单独授权项');

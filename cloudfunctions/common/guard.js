@@ -342,6 +342,36 @@ function requireShiftAuth(ctx) {
   throw new BizError(40003, '仅班委或经后台授权的成员可临时调课');
 }
 
+/* ---------------- 后台单独授予的「修改课表」权（2026-12-17） ----------------
+ *
+ * 用户口径：「某节课老师换了教室，小程序要能单独改这一节」+「有改课程表权限的人才可以，
+ * 例如超管、班长副班长；后台成员权限也可单独添加是否允许修改课表」。
+ *
+ * 与 canShift（临时调课/整表挪时间）**刻意分离**：
+ *   · 只有 canEditTimetable 者 → 可改课次（编辑/删除）、本周临时换教室，不改星期/节次；
+ *   · 只有 canShift 者 → 可整表调时间（旧口径不变，班委后端仍可调）；
+ *   · 两者兼具 → 界面平滑融合，后端两条守卫各自独立，互不串权。
+ * 授权来源：超管 / 班长兼团支书 / 副班长（职位自带），或 member.timetable_perm=1
+ * （后台单独授予，与 speech_perm / shift_perm / approve_perm 同一套「只额外授予」语义）。
+ */
+/** 后台单独授予的修改课表权（member.timetable_perm=1） */
+function hasTimetablePerm(member) {
+  return !!member && Number(member.timetable_perm) === 1;
+}
+
+/** 修改课表权：超管 | 班长兼团支书 | 副班长 | 后台单独授予 */
+function canEditTimetable(member) {
+  if (!member) return false;
+  return isSuper(member) || isMonitor(member) || isViceMonitor(member) || hasTimetablePerm(member);
+}
+
+/** 仅用于单节临时换教室 / course.upsert / course.delete 三条写路由 */
+function requireTimetableEdit(ctx) {
+  const m = requireBind(ctx);
+  if (canEditTimetable(m)) return m;
+  throw new BizError(40003, '仅超管、班长、副班长或经后台授权的成员可修改课表');
+}
+
 /**
  * 请假登记守卫（2026-09-29 需求④）：超管 / 本班**学生班委**。
  *
@@ -456,6 +486,7 @@ const PREDICATES = {
   isCounselor: isCounselor,
   speechPerm: hasSpeechPerm,
   shiftPerm: hasShiftPerm,
+  timetablePerm: hasTimetablePerm,
   approvePerm: hasApprovePerm,
   'fee.class': function (m) { return hasFeePerm(m, 'class'); },
   'fee.league': function (m) { return hasFeePerm(m, 'league'); }
@@ -478,4 +509,4 @@ function requirePerm(ctx, key) {
   throw new BizError(40003, '没有「' + (permsRegistry.LABELS[key] || key) + '」权限');
 }
 
-module.exports = { getContext, markPreCtx, PRE_CTX_SYM, requireBind, requireAdmin, isAdmin, isSuper, requireSuper, classIdOf, isCounselor, staffClassIds, resolveClassId, isDemoMember, demoClassIds, ADMIN_ROLES, isDutyAdmin, isMonitor, isViceMonitor, requireTimetablePublish, requireScheduleAuth, requireRosterEdit, requirePositionGrant, isGrantedPosition, POSITION_DUTY_ADMIN, POSITION_MONITOR, POSITION_VICE_MONITOR, isCommittee, requireCommittee, hasShiftPerm, canShift, requireShiftAuth, requireLeaveRegister, requireLeaveView, hasApprovePerm, isLeaveApprover, POSITION_STUDY, isStudyAdmin, hasSpeechPerm, canSpeech, requireSpeechAuth, computePerms, hasPerm, requirePerm, CAPABILITIES: permsRegistry.CAPABILITIES, adminGrantCapabilities: permsRegistry.adminGrantCapabilities, pendingGrants: permsRegistry.pendingGrants };
+module.exports = { getContext, markPreCtx, PRE_CTX_SYM, requireBind, requireAdmin, isAdmin, isSuper, requireSuper, classIdOf, isCounselor, staffClassIds, resolveClassId, isDemoMember, demoClassIds, ADMIN_ROLES, isDutyAdmin, isMonitor, isViceMonitor, requireTimetablePublish, requireScheduleAuth, requireRosterEdit, requirePositionGrant, isGrantedPosition, POSITION_DUTY_ADMIN, POSITION_MONITOR, POSITION_VICE_MONITOR, isCommittee, requireCommittee, hasShiftPerm, canShift, requireShiftAuth, hasTimetablePerm, canEditTimetable, requireTimetableEdit, requireLeaveRegister, requireLeaveView, hasApprovePerm, isLeaveApprover, POSITION_STUDY, isStudyAdmin, hasSpeechPerm, canSpeech, requireSpeechAuth, computePerms, hasPerm, requirePerm, CAPABILITIES: permsRegistry.CAPABILITIES, adminGrantCapabilities: permsRegistry.adminGrantCapabilities, pendingGrants: permsRegistry.pendingGrants };

@@ -261,6 +261,9 @@ const routes = {
           canSpeech: perms.issued.canSpeech,
           // 入口口径：仅超管 / 后台单独授予；班委的后端调课权不变、入口不突然多按钮。
           canShift: perms.issued.canShift,
+          // 修改课表权（2026-12-17）：超管 / 班长兼团支书 / 副班长 / 后台单独授予，
+          // 由真源 course.edit 派生，控制「编辑 / 删除课次 / 临时换教室」入口。
+          canEditTimetable: perms.issued.canEditTimetable,
           canRosterEdit: perms.issued.canRosterEdit,
           canGrantPosition: perms.issued.canGrantPosition,
           canLeave: perms.issued.canLeave,

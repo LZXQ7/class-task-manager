@@ -373,7 +373,7 @@ console.log('\n' + (bad ? '✗ ' + bad + ' 项未通过' :
 '✓ 全部通过（' + (MUT.length + 1) + ' 项，含 ' + MUT.length + ' 组变异自证）')); process.exit(bad ? 1 : 0);
   }],
   ["check-week", async (fs, path, ROOT, console, process, E) => {
-const store = {}; global.wx = { getStorageSync: k => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : ''), setStorageSync: (k, v) => { store[k] = v; }
+const store = {}; global.wx = { getStorageSync: k => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : ''), setStorageSync: (k, v) => { store[k] = v; }, removeStorageSync: k => { delete store[k]; }
 }; const week = require(path.join(ROOT, 'cloudfunctions/common/week.js')); const util = require(path.join(ROOT, 'miniprogram/utils/util.js')); const tt = require(path.join(ROOT, 'miniprogram/data/timetable.js'));
 let fail = 0;
 function check(label, cond, extra) { if (!cond) fail++; console.log((cond ? 'PASS  ' : 'FAIL  ') + label + (extra ? '   → ' + extra : '')); }
@@ -402,9 +402,10 @@ check('matchesWeeks 兼容旧 ODD/EVEN', week.matchesWeeks('', 3, 'ODD') === tru
 }; const cases = [ ['没有调课 → 原样', 1, 3, 4, 2], ['OFF → null（本周不上）', 5, 2, 2, 2], ['MOVE → 改到周五第 1 节', 7, 4, 2, 2], ['MOVE 跨到周一第 5 节', 3, 1, 4, 4], ['别的周不受影响（同一课次第 3 周）', 5, 2, 3, 2]
 ]; let slotBad = []; cases.forEach(([label, sid, dow, per, wk]) => { const s = week.resolveSlot(sid, dow, per, wk, shifts); const c = tt.resolveSlot(sid, dow, per, wk, shifts);
 if (JSON.stringify(s) !== JSON.stringify(c)) { slotBad.push(label + ' server=' + JSON.stringify(s) + ' client=' + JSON.stringify(c)); }
-}); check('resolveSlot 服务端 / 端上逐项一致', slotBad.length === 0, slotBad.length ? slotBad.join(' | ') : cases.length + ' 个用例全部一致'); check('resolveSlot 没有调课记录时原样返回',
-JSON.stringify(week.resolveSlot(1, 3, 4, 2, shifts)) === '{"day":3,"period":4,"shifted":false}', JSON.stringify(week.resolveSlot(1, 3, 4, 2, shifts))); check('resolveSlot OFF 返回 null',
-week.resolveSlot(5, 2, 2, 2, shifts) === null); check('resolveSlot MOVE 换格子并标记 shifted', JSON.stringify(week.resolveSlot(7, 4, 2, 2, shifts)) === '{"day":5,"period":1,"shifted":true}',
+}); check('resolveSlot 服务端 / 端上逐项一致', slotBad.length === 0, slotBad.length ? slotBad.join(' | ') : cases.length + ' 个用例全部一致'); // 2026-12-17：resolveSlot 新增 toRoom / roomChanged 两字段（双端同构），精确 JSON 判据同步扩展
+check('resolveSlot 没有调课记录时原样返回',
+JSON.stringify(week.resolveSlot(1, 3, 4, 2, shifts)) === '{"day":3,"period":4,"shifted":false,"toRoom":null,"roomChanged":false}', JSON.stringify(week.resolveSlot(1, 3, 4, 2, shifts))); check('resolveSlot OFF 返回 null',
+week.resolveSlot(5, 2, 2, 2, shifts) === null); check('resolveSlot MOVE 换格子并标记 shifted', JSON.stringify(week.resolveSlot(7, 4, 2, 2, shifts)) === '{"day":5,"period":1,"shifted":true,"toRoom":null,"roomChanged":false}',
 JSON.stringify(week.resolveSlot(7, 4, 2, 2, shifts))); check('resolveSlot 只影响被点名的那一周', week.resolveSlot(5, 2, 2, 3, shifts) !== null); check('resolveSlot 对空 shifts 不抛异常',
 week.resolveSlot(5, 2, 2, 2, null) !== null && week.resolveSlot(5, 2, 2, 2, {}) !== null); check('shiftKey 两端同构', week.shiftKey(12, 3) === tt.shiftKey(12, 3), week.shiftKey(12, 3) + ' vs ' + tt.shiftKey(12, 3));
 console.log(); console.log('--- ⑥ sessionsOfWeek 应用临时调课（端上） ---'); const wk2Before = tt.sessionsOfWeek(2); const offTarget = wk2Before.find(c => c.dayOfWeek === 2 && c.period === 2);

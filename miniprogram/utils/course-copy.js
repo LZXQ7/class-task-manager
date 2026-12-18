@@ -36,7 +36,13 @@ function buildCourseCopyText(detail) {
   else if (start) timeText += '（' + start + '起）';
   if (timeText) seg.push(timeText);
 
-  if (text(detail.room)) seg.push('教室：' + text(detail.room));
+  if (text(detail.room)) {
+    let roomSeg = '教室：' + text(detail.room);
+    if (detail.roomChanged) {
+      roomSeg += '（本周临时换教室' + (text(detail.originRoom) ? '，原：' + text(detail.originRoom) : '') + '）';
+    }
+    seg.push(roomSeg);
+  }
   if (text(detail.teacher)) seg.push('教师：' + text(detail.teacher));
 
   // 个人选修：每人时间地点课程都不同、无值日安排，分组 / 值日两段一律省去

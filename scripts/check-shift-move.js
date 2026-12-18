@@ -151,7 +151,8 @@ check('A8 shiftSet：值日重算要用每个 target 的最终落位星期（toD
 // 🔴 将来若再做回 C3 向导形态，这三条必须一并恢复，并同时恢复 A12-A14 与 C5-C7。
 check('A9~A11 已随 C3 向导回退移除（旧版 toDay 直取 shiftToDay，不经日期换算）',
   !/_currentPlanItem/.test(TT_CODE)
-  && /const toDay = move \? this\.data\.shiftToDay : null;/.test(TT_CODE));
+  // 2026-12-17：仅换教室开关让 move 分支多一层 !roomOnly 门控，判据同步（只增不减）
+  && /const toDay = \(move && !roomOnly\) \? this\.data\.shiftToDay : null;/.test(TT_CODE));
 // ---- A12-A14：同一个死路的**第二个入口**「新建课次后课表」（date + APPEND）----
 // 2026-10-08 首轮修复只覆盖了 shiftSet（OVERWRITE），漏了 sessionAppend（APPEND）。
 // 二者在界面上都出现在步骤 4「写入方式」，同一个 date 模式可以选任何一个
@@ -641,11 +642,11 @@ async function runDateAppendScenario(appendFn) {
   // ⚠️ 旧版里这行出现**两次**（week 单周次 + multi 多周次各一处），`String.replace`
   // 无 /g 只改第一处 ⇒ 变异体里第二处仍在，判据照样通过 = 假自证。必须全量替换。
   const M7 = TT_CODE.replace(
-    /const toDay = move \? this\.data\.shiftToDay : null;/g,
+    /const toDay = \(move && !roomOnly\) \? this\.data\.shiftToDay : null;/g,
     'const toDay = null;');
   check('C7 前置：变异 7 的锚点必须命中（否则是假自证）', M7 !== TT_CODE);
   check('C7 变异（date 模式 move 时 toDay 变 null）→ A9~A11 判据必须判死',
-    !/const toDay = move \? this\.data\.shiftToDay : null;/.test(M7), '未被抓住 = 门禁失效');
+    !/const toDay = \(move && !roomOnly\) \? this\.data\.shiftToDay : null;/.test(M7), '未被抓住 = 门禁失效');
 
   // 变异 8：normalizePlan 把 byDates 的 toPeriod 放行删掉（回到首轮修复前的死路）
   //        ⇒ date + APPEND 报「第 N 条：缺目标节次（1-5）」。A12 必须判红。

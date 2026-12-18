@@ -109,6 +109,12 @@ Page({
     actId: 0,
     actName: '',
     actStatus: 'NORMAL',
+    quickMode: 'off',
+    quickModeItems: [
+      { key: 'off', text: '关' },
+      { key: 'ABSENT', text: '旷课' },
+      { key: 'LATE', text: '迟到' }
+    ],
     // 迟到分钟选填：默认不预选档位；仅编辑既有 >0 记录时正常回显（见 onMemberTap）
     actLateMinutes: 0,
     actLateCustom: '',
@@ -155,6 +161,7 @@ Page({
       searchKey: '',
       onlyAbnormal: false,
       statusFilter: '',
+      quickMode: 'off',
       dirtyCount: 0,
       guardShow: false,
       navTitle: name ? (name + ' · 考勤') : '课堂考勤'
@@ -535,7 +542,7 @@ Page({
   _doDateChange(d) {
     const weekChanged = this._weekOf(d) !== this._weekOf(this.data.date);
     this._explicitIds = {};
-    this.setData({ date: d, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false }, () => {
+    this.setData({ date: d, searchKey: '', onlyAbnormal: false, statusFilter: '', quickMode: 'off', sheetShow: false }, () => {
       this._loadLeave();
       // 跨周则重拉该周真源课次；同周内换日只需按 classDate 重筛（全在 sessionsRaw 内）
       // 两条路径都带 snapGroup：换日后单组课自动吸附到课次适用组
@@ -556,7 +563,7 @@ Page({
   _doGroupFilter(key) {
     // 手动切组不吸附（snapGroup 为假）：保证能切到 ALL/A/B 查看其它组课次
     this._explicitIds = {};
-    this.setData({ groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false }, () => this._applySessions());
+    this.setData({ groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', quickMode: 'off', sheetShow: false }, () => this._applySessions());
   },
 
   onSessionTap(e) {
@@ -579,6 +586,7 @@ Page({
       searchKey: '',
       onlyAbnormal: false,
       statusFilter: '',
+      quickMode: 'off',
       sheetShow: false
     }, () => {
       // group 已按课次 scope 显式吸附，这里不再二次吸附
@@ -654,6 +662,20 @@ Page({
     });
   },
 
+  onQuickMode(e) {
+    const k = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.k) || 'off');
+    if (k !== 'off' && k !== 'ABSENT' && k !== 'LATE') return;
+    this.setData({ quickMode: k });
+  },
+
+  _quickMark(id, status) {
+    const map = Object.assign({}, this.data.attMap || {});
+    const cur = (map[id] || {}).status || 'NORMAL';
+    map[id] = { status: cur === status ? 'NORMAL' : status, lateMinutes: 0 };
+    this.setData({ attMap: map }, () => this._decorate());
+    if (typeof wx.vibrateShort === 'function') wx.vibrateShort({ type: 'light' });
+  },
+
   onMemberTap(e) {
     if (!this.data.canEdit) { util.toast('你没有考勤权限'); return; }
     const s = this.data.sessions[this.data.sessionIndex] || null;
@@ -663,6 +685,8 @@ Page({
     if (!m) return;
     const a = this.data.attMap[id];
     const l = this.data.leaveMap[id];
+    const mode = this.data.quickMode || 'off';
+    if (mode !== 'off' && !l) { this._quickMark(id, mode); return; }
     this.setData({
       sheetShow: true,
       actId: id,

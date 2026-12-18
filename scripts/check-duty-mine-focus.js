@@ -95,8 +95,12 @@ function audit(S) {
   need('authReload', /_reloadSpeechForMine\(\)/.test(show) && /_reloadSpeechForMine\(\)\s*\{/.test(j));
 
   /* ② 展示层开关：共用、只翻布尔、辅导员不展示 */
-  need('dataFlag', /onlyMine:\s*false/.test(j));
-  need('toggle', /onOnlyMine\(\)\s*\{[\s\S]{0,160}setData\(\{ onlyMine: !this\.data\.onlyMine \}\)/.test(j));
+  /* 2026-12-17：按人快查搜索 handler 里也写了 onlyMine:false（互斥），
+     dataFlag 必须锚到 data 段紧邻 dutyKw 的那处默认值，避免变异数据段仍假绿（M2）。 */
+  need('dataFlag', /onlyMine: false,\s*dutyKw: ''/.test(j));
+  /* 2026-12-17 方案2：onOnlyMine 改为「先算 on、再组 patch、末了 setData」，
+     开启时顺带清按人快查关键词（互斥），判据随实现同步、语义不缩水。 */
+  need('toggle', /onOnlyMine\(\)\s*\{[\s\S]{0,200}const on = !this\.data\.onlyMine;[\s\S]{0,400}this\.setData\(patch\)/.test(j));
   /* 2026-12-02 用户要求②：胶囊从独立一行收进 .dt-admin 按钮行（原「撤回发布」格位），
      值日 / 演讲两视图各一处（共用同一份 data.onlyMine），故为 2 处。
      容器条件由 canSchedule/canSpeech 放宽为 !isCounselor —— 普通成员最需要这个开关。 */
@@ -149,7 +153,7 @@ const MUT = [
   { name: '演讲不再按当前身份派生 isMine', file: 'js', probe: 'markWired',
     from: 'markSpeechMine(days, meId);', to: '/* no mine mark */' },
   { name: '「只看我的」开关默认开启（用户没点就过滤）', file: 'js', probe: 'dataFlag',
-    from: 'onlyMine: false,', to: 'onlyMine: true,' },
+    from: 'onlyMine: false,\n    /* 2026-12-17 方案2', to: 'onlyMine: true,\n    /* 2026-12-17 方案2' },
   { name: '胶囊换成别的点击处理（开关失效）', file: 'wxml', probe: 'capsuleOnce',
     from: 'bindtap="onOnlyMine"', to: 'bindtap="onNothing"' },
   { name: '胶囊被挪出按钮行（又占单独一行）', file: 'wxml', probe: 'capsuleInButtonRow',

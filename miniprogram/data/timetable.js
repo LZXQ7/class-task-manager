@@ -298,9 +298,10 @@ _purgeLegacySessShifts();
 
 /* ------------------- 临时调课（按周生效的课次例外） -------------------
  * 存的是一个数组（wx.Storage 读写数组最稳），每项：
- *   { sessionId, week, kind: 'OFF' | 'MOVE', toDay, toPeriod, note }
+ *   { sessionId, week, kind: 'OFF' | 'MOVE', toDay, toPeriod, toWeek, toRoom, note }
  * kind=OFF  → 该课次这一周不上
  * kind=MOVE → 该课次这一周改到 toDay / toPeriod（同周内，不跨周）
+ * toRoom（2026-12-17）→ 本周临时教室；NULL=沿用原课表教室（仅换教室时 toDay/toPeriod 为空）
  * 「按天整体调课」（shifts）解决的是「某一天整体挪走」，
  * 这里解决的是「某一节课这一周例外」，两者正交、可叠加。
  * ------------------------------------------------------------------ */
@@ -322,7 +323,8 @@ function sessShiftMap(list) {
 
 /**
  * 一个课次在某一周的「实际落位」——**与云端 common/week.js 的 resolveSlot 同构**。
- * @returns {null|{day,period,shifted}} null = 这一周不上
+ * @returns {null|{day,period,shifted,toRoom,roomChanged}} null = 这一周不上；
+ *   roomChanged=true 时渲染方应优先显示 toRoom（否则沿用课次原教室）。
  */
 function resolveSlot(sessionId, dayOfWeek, period, week, map) {
   const m = map || sessShiftMap();
@@ -335,10 +337,15 @@ function resolveSlot(sessionId, dayOfWeek, period, week, map) {
     return {
       day: Number(ov.toDay) || Number(dayOfWeek),
       period: Number(ov.toPeriod) || Number(period),
-      shifted: true
+      shifted: true,
+      toRoom: ov.toRoom || null,
+      roomChanged: !!(ov.toRoom && String(ov.toRoom).trim())
     };
   }
-  return { day: Number(dayOfWeek), period: Number(period), shifted: false };
+  return {
+    day: Number(dayOfWeek), period: Number(period), shifted: false,
+    toRoom: null, roomChanged: false
+  };
 }
 
 /** 写入 / 覆盖若干条临时调课（按 sessionId#week 去重） */
@@ -356,6 +363,7 @@ function upsertSessShifts(items) {
       toPeriod: it.kind === 'MOVE' ? Number(it.toPeriod) || null : null,
       // 跨周调课的目标周（2026-11-09）；空 = 同周
       toWeek: it.kind === 'MOVE' ? (Number(it.toWeek) || null) : null,
+      toRoom: it.toRoom ? String(it.toRoom).trim().slice(0, 32) : null,
       note: String(it.note || '')
     };
     if (i >= 0) list[i] = item; else list.push(item);
@@ -379,6 +387,7 @@ function replaceSessShifts(list) {
       toDay: kind === 'MOVE' ? (Number(it.toDay) || null) : null,
       toPeriod: kind === 'MOVE' ? (Number(it.toPeriod) || null) : null,
       toWeek: kind === 'MOVE' ? (Number(it.toWeek) || null) : null,
+      toRoom: (it && it.toRoom) ? String(it.toRoom).trim().slice(0, 32) : null,
       note: String((it && it.note) || '')
     };
   }).filter(x => x.sessionId && x.week);
@@ -414,7 +423,10 @@ function sessShiftsOfWeek(wk) {
       return {
         sessionId: Number(x.sessionId),
         name: s.name || ('课次 #' + x.sessionId),
-        room: fmtRoom(s.room) || '',
+        room: fmtRoom(x.toRoom || s.room) || '',
+        originRoom: fmtRoom(s.room) || '',
+        roomChanged: !!x.toRoom,
+        toRoom: x.toRoom || null,
         fromDay: Number(s.day) || 0,
         fromPeriod: Number(s.period) || 0,
         kind: x.kind,
@@ -555,7 +567,9 @@ function sessionsOfWeek(wk) {
         courseId: s.cid,
         name: s.name,
         teacher: s.teacher,
-        room: fmtRoom(s.room),
+        room: fmtRoom(slot.roomChanged ? slot.toRoom : s.room),
+        originRoom: fmtRoom(s.room),
+        roomChanged: !!slot.roomChanged,
         weekRule: 'ALL',
         weeks: s.weeks || '',
         groupScope: s.group || null,
@@ -599,7 +613,9 @@ function sessionsOfWeek(wk) {
       courseId: s.cid,
       name: s.name,
       teacher: s.teacher,
-      room: fmtRoom(s.room),
+      room: fmtRoom(slot.roomChanged ? slot.toRoom : s.room),
+      originRoom: fmtRoom(s.room),
+      roomChanged: !!slot.roomChanged,
       weekRule: 'ALL',
       weeks: s.weeks || '',
       groupScope: s.group || null,
@@ -640,7 +656,9 @@ function sessionsOfWeek(wk) {
       courseId: s.cid,
       name: s.name,
       teacher: s.teacher,
-      room: fmtRoom(s.room),
+      room: fmtRoom(x.toRoom || s.room),
+      originRoom: fmtRoom(s.room),
+      roomChanged: !!x.toRoom,
       weekRule: 'ALL',
       weeks: s.weeks || '',
       groupScope: s.group || null,

@@ -33,6 +33,16 @@ const shiftConflict = require('../../utils/shift-conflict');
 const courseOverview = require('../../utils/course-overview');
 /** 课次详情「复制上课信息」文案单一真源（2026-12-15） */
 const courseCopy = require('../../utils/course-copy');
+const freeSlots = require('../../utils/free-slots');
+
+const SHIFT_TABS_ALL = [
+  { key: 'week', text: '本周' },
+  { key: 'multi', text: '多周次' },
+  { key: 'date', text: '按日期' },
+  { key: 'ai', text: 'AI 调课' },
+  { key: 'list', text: '结果' }
+];
+const SHIFT_TABS_ROOM = SHIFT_TABS_ALL.filter(t => ['week', 'multi', 'list'].indexOf(t.key) >= 0);
 
 const WEEK_RULES = [
   { key: 'ALL', text: '全周' },
@@ -145,6 +155,7 @@ Page({
     isSuper: false,
     /** 临时调课入口（2026-11-28）：只读 auth.login 下发的 profile.canShift，后台改权限后无需发版 */
     canShift: false,
+    canEditTimetable: false,
     /** 调课后 5 秒提醒条的排班能力位（同样只读登录下发） */
     canSchedule: false,
     canSpeech: false,
@@ -223,6 +234,14 @@ Page({
     ],
     courseAll: [],
     courseRows: [],
+    courseTab: 'list',       // list | free
+    freeGroup: 'ALL',        // ALL | A | B（空课筛选，与课表 viewGroup 独立）
+    freeGroupItems: [
+      { key: 'ALL', text: '全部' },
+      { key: 'A', text: 'A 组' },
+      { key: 'B', text: 'B 组' }
+    ],
+    freeSlots: [],
 
     /* 校历（节假日 / 调休 / 调课） */
     calShow: false,
@@ -235,13 +254,7 @@ Page({
     /* ---------- 临时调课（按周生效的课次例外） ---------- */
     shiftShow: false,
     shiftTab: 'week',
-    shiftTabs: [
-      { key: 'week', text: '本周' },
-      { key: 'multi', text: '多周次' },
-      { key: 'date', text: '按日期' },
-      { key: 'ai', text: 'AI 调课' },
-      { key: 'list', text: '结果' }
-    ],
+    shiftTabs: SHIFT_TABS_ALL,
     shiftSessionLabels: [],
 
     /* 课程长按四项动作弹层（1.0.8.93）：不再经过弧形菜单，一步到位 */
@@ -266,6 +279,8 @@ Page({
     shiftKind: 'OFF',          // OFF=本周不上；MOVE=改到别的格子
     shiftToDay: 1,
     shiftToPeriod: 1,
+    shiftRoom: '',
+    shiftRoomOnly: false,
     /* 目标周次（2026-11-09 跨周调课）：labels[0] = 本周（同周改格子），labels[n] = 第 n 周。
      * 选别的周 = 「这一周不上，补到那一周那一个格子」，源周与该课次在目标周的常规课互不影响。 */
     shiftToWeekIndex: 0,
@@ -351,6 +366,8 @@ Page({
         isAdmin: !!(app && app.isAdmin && app.isAdmin()),
         isSuper: isSuper,
         canShift: !!(p.canShift || isSuper),
+        canEditTimetable: !!(p.canEditTimetable || isSuper),
+        shiftTabs: (p.canShift || isSuper) ? SHIFT_TABS_ALL : SHIFT_TABS_ROOM,
         canSchedule: !!(p.canSchedule || isSuper),
         canSpeech: !!(p.canSpeech || isSuper),
         isCounselor: firstCounselor,
@@ -692,7 +709,9 @@ Page({
     this.setData({ courseQuery: '', courseScope: 'all', courseShow: true });
     this._rebuildCourseOverview();
   },
-  onCourseClose() { this.setData({ courseShow: false, courseScope: 'all' }); },
+  onCourseClose() {
+    this.setData({ courseShow: false, courseScope: 'all', courseTab: 'list', freeGroup: 'ALL' });
+  },
   /** 快筛胶囊：只改展示派生，不动 courseAll 真源；与关键词搜索叠加生效 */
   onCourseScope(e) {
     const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'all');
@@ -713,6 +732,29 @@ Page({
     this.setData({
       courseQuery: '',
       courseRows: courseOverview.filterOverview(this.data.courseAll, '', this.data.courseScope)
+    });
+  },
+
+  onCourseTab(e) {
+    const tab = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.tab) || 'list');
+    if (tab !== 'list' && tab !== 'free') return;
+    this.setData({ courseTab: tab });
+  },
+  onFreeGroup(e) {
+    const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'ALL');
+    if (key !== 'ALL' && key !== 'A' && key !== 'B') return;
+    const base = this._freeBase || { courses: [], dates: this.data.dates || [], periods: this.data.periods || [] };
+    this.setData({ freeGroup: key, freeSlots: freeSlots.findFreeSlots(base.courses, base.dates, base.periods, key) });
+  },
+  onCopyFreeSlot(e) {
+    const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '');
+    const slot = (this.data.freeSlots || []).filter((s) => s.key === key)[0];
+    if (!slot) return;
+    const text = freeSlots.buildFreeSlotText(slot, this.data.week);
+    wx.setClipboardData({
+      data: text,
+      success: () => util.toast('空课时段已复制'),
+      fail: () => { console.error('[timetable] 复制空课时段失败'); util.toast('复制失败，请手动复制'); }
     });
   },
   /** 点总览里的周次：先关抽屉（fixed 层挡着看不到切周动画），再复用既有切周链 */
@@ -1180,6 +1222,8 @@ Page({
     if (wkCourses.length) tips.push('本周有 ' + wkCourses.length + ' 节排在周六 / 周日');
     if (shList.length) tips.push('本周有 ' + shList.length + ' 处按天调课');
 
+    this._freeBase = { courses: courses || [], dates, periods };
+    const freeOf = (g) => freeSlots.findFreeSlots(this._freeBase.courses, dates, periods, g);
     const patch = () => ({
       dates,
       periods,
@@ -1187,7 +1231,10 @@ Page({
       colW,
       dateWidth: showDows.length * colW,
       showScrollHint: showDows.length > 5,
-      tip: tips.join('  ·  ')
+      tip: tips.join('  ·  '),
+      courseTab: 'list',
+      freeGroup: 'ALL',
+      freeSlots: freeOf('ALL')
     });
 
     if (!animate) { this.setData(patch(), () => this._fitHeight()); return; }
@@ -1401,7 +1448,8 @@ Page({
     this._syncShiftToWeeks();
     this._loadShiftItems();
     this._loadAiPrompt();
-    this.setData({ shiftShow: true });
+    const roomOnlyForced = !this.data.canShift && this.data.canEditTimetable;
+    this.setData({ shiftShow: true, shiftRoomOnly: roomOnlyForced, shiftRoom: '' });
     this._syncShiftHint();
   },
 
@@ -1449,6 +1497,13 @@ Page({
   },
   onShiftToPeriod(e) {
     this.setData({ shiftToPeriod: Number(e.currentTarget.dataset.value) }, () => this._syncShiftHint());
+  },
+  onShiftRoomInput(e) {
+    this.setData({ shiftRoom: String((e && e.detail && e.detail.value) || '').slice(0, 32) }, () => this._syncShiftHint());
+  },
+  onShiftRoomOnlyToggle(e) {
+    const on = !!(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.on === '1');
+    this.setData({ shiftRoomOnly: on }, () => this._syncShiftHint());
   },
 
   /** 目标周次下拉：0 = 本周（同周改格子），n = 第 n 周 */
@@ -1509,8 +1564,10 @@ Page({
    * 用户口径：长按直接进「仅本周调 / 多个周次 / 本周不上 / 编辑课程」，
    * 不再先弹三项弧形菜单再点一次。左下角 FAB 的弧形菜单保持原样。 */
   onCellLongPress(e) {
-    if (e.currentTarget.dataset.personal) return;   // 个人选修课不参与临时调课
-    if (!this.data.canShift) { util.toast('你没有临时调课权限，请联系管理员开通'); return; }
+    if (e.currentTarget.dataset.personal) return;   // 个人选修课不参与临时换教室 / 调课
+    if (!this.data.canShift && !this.data.canEditTimetable) {
+      util.toast('你没有修改课表权限，请联系管理员开通'); return;
+    }
     const sid = Number(e.currentTarget.dataset.sid);
     if (!sid) { util.toast('这个格子没有课，长按无效'); return; }
     this.setData({ cellActionShow: true, cellActionSid: sid });
@@ -1527,10 +1584,22 @@ Page({
     const course = (this._courses || []).find(c => Number(c.sessionId) === sid);
     if (!course) { util.toast('没找到这节课，请刷新后再试'); return; }
 
+    if (key === 'list') {
+      this.onShiftOpen();
+      this.setData({ shiftTab: 'list' });
+      this._loadShiftItems();
+      return;
+    }
     if (key === 'edit') {
       if (course.movedIn) { util.toast('这是调课产生的临时显示，请在调课结果里撤销'); return; }
       this.setData({ detailShow: true, detail: course });
       return;
+    }
+    if (key === 'room') {
+      if (course.movedIn) { util.toast('这是调课产生的临时显示，请在调课结果里撤销'); return; }
+      this.setData({ shiftRoomOnly: true, shiftRoom: course.room || '' });
+    } else {
+      this.setData({ shiftRoomOnly: false, shiftRoom: '' });
     }
 
     // 先把筛选切到这节课所在分组，避免用户先前选了 A 却长按了 B 课导致定位不到
@@ -1542,7 +1611,7 @@ Page({
     if (idx < 0) { util.toast('这节课不在本周课次里，不能调课'); return; }
     this.setData({
       shiftShow: true,
-      shiftTab: isWeek ? 'week' : (key === 'multi' ? 'multi' : 'week'),
+      shiftTab: key === 'room' ? 'week' : (isWeek ? 'week' : (key === 'multi' ? 'multi' : 'week')),
       shiftSessionIndex: idx,
       shiftKind: key === 'off' ? 'OFF' : 'MOVE',
       shiftToWeekIndex: 0
@@ -1684,22 +1753,27 @@ Page({
     const s = this._targetSession();
     if (!s) { util.toast('请先选择课次'); return; }
     const wk = this.data.week;
-    const move = this.data.shiftKind === 'MOVE';
-    const toDay = move ? this.data.shiftToDay : null;
-    const toPeriod = move ? this.data.shiftToPeriod : null;
+    const roomOnly = !!this.data.shiftRoomOnly;
+    const room = String(this.data.shiftRoom || '').trim().slice(0, 32);
+    if (roomOnly && !room) { util.toast('请填写临时教室'); return; }
+    const move = this.data.shiftKind === 'MOVE' || roomOnly;
+    const toDay = (move && !roomOnly) ? this.data.shiftToDay : null;
+    const toPeriod = (move && !roomOnly) ? this.data.shiftToPeriod : null;
     // 目标周次：0 = 本周（同周改格子）；n = 第 n 周（把这次课补到那一周）
     const pick = Number(this.data.shiftToWeekIndex) || 0;
-    const toWeek = (move && pick > 0) ? pick : null;
+    const toWeek = (move && !roomOnly && pick > 0) ? pick : null;
+    const note = roomOnly ? '临时换教室' : '手动调课';
     let tip;
-    if (!move) tip = '已设为本周不上';
+    if (roomOnly) tip = '本周已临时换到 ' + room;
+    else if (!move) tip = '已设为本周不上';
     else if (toWeek && toWeek !== wk) {
       tip = '已调到第 ' + toWeek + ' 周 周' + util.weekdayShort(toDay) + '第 ' + toPeriod + ' 节';
     } else tip = '已改到 周' + util.weekdayShort(toDay) + '第 ' + toPeriod + ' 节';
     this._applyShift(
-      { week: wk, sessionIds: [s.sessionId], kind: move ? 'MOVE' : 'OFF', toDay, toPeriod, toWeek, note: '手动调课' },
+      { week: wk, sessionIds: [s.sessionId], kind: move ? 'MOVE' : 'OFF', toDay, toPeriod, toWeek, toRoom: room || null, note },
       [{
         sessionId: s.sessionId, week: wk, kind: move ? 'MOVE' : 'OFF',
-        toDay, toPeriod, toWeek, note: '手动调课'
+        toDay, toPeriod, toWeek, toRoom: room || null, note
       }],
       tip,
       { sessionIds: [s.sessionId], weeks: [wk] }
@@ -1733,16 +1807,20 @@ Page({
     if (!s) { util.toast('请先选择课次'); return; }
     const weeks = this.data.shiftWeeks || [];
     if (!weeks.length) { util.toast('请选择要调整的周次'); return; }
-    const move = this.data.shiftKind === 'MOVE';
-    const toDay = move ? this.data.shiftToDay : null;
-    const toPeriod = move ? this.data.shiftToPeriod : null;
+    const roomOnly = !!this.data.shiftRoomOnly;
+    const room = String(this.data.shiftRoom || '').trim().slice(0, 32);
+    if (roomOnly && !room) { util.toast('请填写临时教室'); return; }
+    const move = this.data.shiftKind === 'MOVE' || roomOnly;
+    const toDay = (move && !roomOnly) ? this.data.shiftToDay : null;
+    const toPeriod = (move && !roomOnly) ? this.data.shiftToPeriod : null;
+    const note = roomOnly ? '多周临时换教室' : '多周次调课';
     this._applyShift(
-      { weeks, sessionIds: [s.sessionId], kind: move ? 'MOVE' : 'OFF', toDay, toPeriod, note: '多周次调课' },
+      { weeks, sessionIds: [s.sessionId], kind: move ? 'MOVE' : 'OFF', toDay, toPeriod, toRoom: room || null, note },
       weeks.map(wk => ({
         sessionId: s.sessionId, week: wk, kind: move ? 'MOVE' : 'OFF',
-        toDay, toPeriod, note: '多周次调课'
+        toDay, toPeriod, toRoom: room || null, note
       })),
-      '已应用到 ' + weeks.length + ' 周',
+      roomOnly ? ('已应用到 ' + weeks.length + ' 周（教室：' + room + '）') : ('已应用到 ' + weeks.length + ' 周'),
       { sessionIds: [s.sessionId], weeks: weeks.slice() }
     );
   },
@@ -1893,9 +1971,12 @@ Page({
   _loadShiftItems() {
     const wk = this.data.week;
     const items = tt.sessShiftsOfWeek(wk).map((x) => {
+      const roomChangedOnly = !!(x.roomChanged && x.kind === 'MOVE' && !x.cross && !x.toDay && !x.toPeriod);
       const fromText = '周' + util.weekdayShort(x.fromDay) + ' 第' + x.fromPeriod + ' 节';
       let effText;
-      if (x.side === 'out') {
+      if (roomChangedOnly) {
+        effText = fromText + ' → 临时换教室：' + x.room + '（原：' + (x.originRoom || '—') + '）';
+      } else if (x.side === 'out') {
         // 从本周调走：源周（本周）不上，补到别的周
         effText = fromText + ' → 调到第 ' + x.toWeek + ' 周 周'
           + util.weekdayShort(x.toDay) + ' 第' + x.toPeriod + ' 节';
@@ -1911,7 +1992,8 @@ Page({
       return Object.assign({}, x, {
         // 跨周调课在「调出周 / 调入周」各出现一条，同一 sessionId 会撞 key
         key: x.sessionId + '#' + x.fromWeek + '#' + (x.toWeek || 0),
-        effText: effText
+        effText: effText,
+        roomChangedOnly: roomChangedOnly
       });
     });
     this.setData({ shiftItems: items });

@@ -55,8 +55,9 @@ function judge(S) {
   p(!/onDeleteCourse|onEditCourse/.test(copy), '复制方法不得改写删除 / 编辑链路');
 
   p(/class="tt-dbtn copy" catchtap="onCopyCourse"/.test(wxml), '复制按钮缺 catchtap（会误触弹层关闭）');
-  p(/<block wx:if="\{\{isAdmin\}\}">[\s\S]{0,400}?onDeleteCourse[\s\S]{0,200}?onEditCourse/.test(wxml),
-    '管理员「删除 / 编辑」主操作被破坏（必须仍在 isAdmin 块内）');
+  // 2026-12-17：编辑/删除收口到「修改课表」权（canEditTimetable），普通班委不再天然可见
+  p(/<block wx:if="\{\{canEditTimetable\}\}">[\s\S]{0,400}?onDeleteCourse[\s\S]{0,200}?onEditCourse/.test(wxml),
+    '「删除 / 编辑」主操作被破坏（必须仍在 canEditTimetable 块内）');
   p(!/wx:if="\{\{isAdmin\}\}" class="tt-detail-actions"/.test(wxml), '动作区仍整体按 isAdmin 隐藏（普通同学看不到复制按钮）');
   p(/\.tt-dbtn\.copy\s*\{/.test(wxss), '缺 .tt-dbtn.copy 次按钮样式');
 
@@ -65,7 +66,8 @@ function judge(S) {
   p(/if \(start && end\) timeText \+= '（' \+ start \+ '-' \+ end \+ '）'/.test(fn), '起止时间附带逻辑不符合「有起止才带」');
   p(/if \(!detail\.personal\) \{/.test(fn), '个人选修未省去分组 / 值日段');
   p(/names\.join\('、'\)/.test(fn), '值日名单分隔符不是「、」');
-  p(/if \(text\(detail\.room\)\) seg\.push\('教室：' \+ text\(detail\.room\)\)/.test(fn), '教室段缺空值省段');
+  // 2026-12-17：教室段扩为「临时换教室」标注，但仍保留空值省段
+  p(/if \(text\(detail\.room\)\) \{[\s\S]{0,320}?seg\.push\(roomSeg\)/.test(fn), '教室段缺空值省段');
   p(/if \(text\(detail\.teacher\)\) seg\.push\('教师：' \+ text\(detail\.teacher\)\)/.test(fn), '教师段缺空值省段');
   return out;
 }
@@ -143,7 +145,7 @@ const MUT = [
   { n: '页面复制方法被删', f: 'js', from: "    courseCopy.copyCourse(d);", to: "    /* removed */" },
   { n: '页面复制方法改成发请求', f: 'js', from: "    courseCopy.copyCourse(d);", to: "    api.courseList({});" },
   { n: '摘要分隔符被改', f: 'fn', from: "seg.join('｜')", to: "seg.join(' ')" },
-  { n: '教室缺值时仍拼空冒号', f: 'fn', from: "  if (text(detail.room)) seg.push('教室：' + text(detail.room));", to: "  seg.push('教室：' + text(detail.room));" },
+  { n: '教室缺值时仍拼空冒号', f: 'fn', from: '  if (text(detail.room)) {', to: '  if (true) {' },
   { n: '个人选修不再省段', f: 'fn', from: '  if (!detail.personal) {', to: '  if (true) {' },
   { n: '起止时间缺一半也硬拼（出现 undefined）', f: 'fn', from: "  if (start && end) timeText += '（' + start + '-' + end + '）';\n  else if (start) timeText += '（' + start + '起）';", to: "  timeText += '（' + start + '-' + end + '）';" },
   { n: '次按钮样式被删', f: 'wxss', from: '.tt-dbtn.copy { flex: 1;', to: '.tt-dbtn.copy-unused { flex: 1;' },

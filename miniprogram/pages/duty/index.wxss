@@ -137,12 +137,19 @@
 .dt-admin-btn.primary { color: var(--brand); font-weight: 600; border-color: var(--brand-disable); }
 .dt-admin-btn.danger { color: var(--danger); border-color: var(--danger); }
 .dt-admin-btn:active { opacity: 0.85; }
-/* 2026-12-16 方案1：整周复制次按钮——弱于发布主蓝，收窄给同排按钮留位，深浅色由令牌自适应 */
-.dt-copy-week-btn {
-  max-width: 180rpx;
-  color: var(--text-2);
-  font-size: 24rpx;
+.dt-person-search {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin: 12rpx 32rpx 4rpx;
+  padding: 0 20rpx;
+  height: 68rpx;
+  border: 1rpx solid var(--line-1);
+  border-radius: 22rpx;
+  background: var(--fill-soft);
 }
+.dt-person-input { flex: 1; height: 68rpx; font-size: 26rpx; color: var(--text-1); }
+.dt-person-clear { padding: 0 4rpx 0 16rpx; font-size: 34rpx; line-height: 68rpx; color: var(--text-3); flex-shrink: 0; }
 
 /* 普通管理员提示：值日表的生成/发布仅超级管理员可操作 */
 /* v0.7.18 需求④：解释性文字一律**不带背景底色**，只作纯文字（用户口径「仅显示文字解释」）。

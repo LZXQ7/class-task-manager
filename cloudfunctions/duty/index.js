@@ -73,7 +73,10 @@ async function deriveMyDuties(pool, classId, memberId) {
       // kind 取自 session（duty 表无此列，SQL 里已 AS sessionKind）
       kind: d.sessionKind || 'COURSE',
       courseName: d.courseName,
-      room: d.room || '',
+      // 本周临时教室优先（2026-12-17）：仅换教室时日期/节次不变，但教室要显示新值
+      room: slot.roomChanged ? slot.toRoom : (d.room || ''),
+      originRoom: d.room || '',
+      roomChanged: !!slot.roomChanged,
       groupScope: d.group_scope,
       status,
       periodTime: (d.sessionKind === 'CLEAN') ? null : (periods[slot.period] || null)
@@ -132,7 +135,9 @@ const routes = {
         myDuty = {
           id: d.id, dutyId: d.id, sessionId: d.session_id,
           classDate: today, period: slot.period, courseName: d.courseName,
-          room: d.room || '', groupScope: d.group_scope,
+          room: slot.roomChanged ? slot.toRoom : (d.room || ''),
+          originRoom: d.room || '', roomChanged: !!slot.roomChanged,
+          groupScope: d.group_scope,
           // CLEAN = 保洁课次（打扫 410）。前端据此把「第 4 节」显示成「18点前」。
           // ⚠️ kind 是 session 表的列（duty 表没有 kind 列），SQL 里必须显式取 s.kind AS sessionKind，
           //    绝不要写成 d.kind —— 那会报 1054 Unknown column（myList 曾因此整表报错）。
@@ -163,7 +168,9 @@ const routes = {
           myTomorrowDuty = {
             id: d.id, dutyId: d.id, sessionId: d.session_id,
             classDate: tomorrow, period: slot.period, courseName: d.courseName,
-            room: d.room || '', groupScope: d.group_scope,
+            room: slot.roomChanged ? slot.toRoom : (d.room || ''),
+            originRoom: d.room || '', roomChanged: !!slot.roomChanged,
+            groupScope: d.group_scope,
             kind: d.sessionKind || 'COURSE',
             status: week.effectiveStatus(d, periods),
             periodTime: (d.sessionKind === 'CLEAN') ? null : (periods[slot.period] || null),
@@ -284,11 +291,11 @@ const routes = {
       const sessionsOnDate = (targetDate) => {
         const targetWk = week.getWeek(cfg.termStart, targetDate);
         const out = [];
-        const push = (s, day, period) => {
+        const push = (s, day, period, room) => {
           if (s.group_scope && myTag && s.group_scope !== myTag) return;
           if (week.classDateOf(cfg, targetWk, day, cal) !== targetDate) return;
           out.push({
-            sessionId: s.id, period: period, name: s.name, room: s.room || '',
+            sessionId: s.id, period: period, name: s.name, room: room || s.room || '',
             // ⚠️ 2026-10-09：首页「课堂情况」弹层要显示教师名。
             //    `course.teacher` 这一列一直存在（课表页 course.list 已在读），
             //    只是 sessionsOnDate 当初没SELECT 出来 —— 这里补上。
@@ -303,14 +310,16 @@ const routes = {
           if (!week.matchesWeeks(s.weeks, targetWk, s.week_rule)) return;
           const slot = week.resolveSlot(s.id, s.day_of_week, s.period, targetWk, shifts);
           if (!slot) return;                                        // 本周不上
-          push(s, slot.day, slot.period);
+          // 仅换教室：时间不变但教室取本周临时值（2026-12-17）
+          push(s, slot.day, slot.period, slot.roomChanged ? slot.toRoom : s.room);
         });
         // 跨周补课（2026-11-09）：某节课从别的周补到这一周 —— 它不属于该课次本周的
         // 常规落位（上面那轮已按常规位判过），必须单独追加，否则补课当天首页会显示「今日无课」。
         week.incomingOf(shifts, targetWk).forEach((ov) => {
           const s = sessions.find(x => Number(x.id) === Number(ov.sessionId));
           if (!s) return;
-          push(s, Number(ov.toDay) || Number(s.day_of_week), Number(ov.toPeriod) || Number(s.period));
+          push(s, Number(ov.toDay) || Number(s.day_of_week), Number(ov.toPeriod) || Number(s.period),
+            ov.toRoom || s.room);
         });
         out.sort((a, b) => a.period - b.period);
         return out;

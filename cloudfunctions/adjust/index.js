@@ -617,7 +617,7 @@ const routes = {
           // CLEAN = 保洁课次（打扫 410）→ 前端显示「18点前」而不是「第 4 节」
           kind: r.sessionKind || 'COURSE',
           courseName: r.courseName,
-          room: r.room || '',
+          room: (slot && slot.roomChanged) ? slot.toRoom : (r.room || ''),
           reason: r.reason,
           fromName: r.fromName,
           toName: r.toName || '',
@@ -681,7 +681,7 @@ const routes = {
           period: slot ? slot.period : r.sp,
           kind: r.sessionKind || 'COURSE',
           courseName: r.courseName,
-          room: r.room || '',
+          room: (slot && slot.roomChanged) ? slot.toRoom : (r.room || ''),
           reason: r.reason,
           fromMemberId: r.from_member,
           fromName: r.fromName,

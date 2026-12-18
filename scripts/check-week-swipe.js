@@ -287,6 +287,7 @@ const lastCls = p => p.data.swipeCls || '';
     const loaded = [];
     const page = fakePage({ week: 3, totalWeeks: 16, expandId: 7 });
     page.load = () => loaded.push(page.data.week);
+    page._resetPersonSearch = () => {}; // 2026-12-17 方案2：切周复位按人快查（桩掉）
     page._hasData = true;
     page._applyWeek = applyWeek;
     onWeekChange.call(page, { detail: { week: 4 } });
@@ -306,6 +307,7 @@ const lastCls = p => p.data.swipeCls || '';
     // 越界：点第 17 周（totalWeeks=16）不得换数据
     const p2 = fakePage({ week: 16, totalWeeks: 16 });
     p2.load = () => loaded.push(99);
+    p2._resetPersonSearch = () => {}; // 2026-12-17 方案2
     p2._applyWeek = applyWeek;
     onWeekChange.call(p2, { detail: { week: 17 } });
     if (p2.data.week === 16) ok(label + ' 越界周次被拦下（week 仍是 16）');

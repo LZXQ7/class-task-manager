@@ -66,6 +66,7 @@ function runApplyWeek(js) {
       _hasData: true,
       _weekManual: false,
       setData(patch) { Object.assign(this.data, patch); },
+      _resetPersonSearch() {}, // 2026-12-17 方案2：切周复位按人快查（桩掉，仅观察换周调用）
       load() { calls.push('load'); },
       loadSpeech() { calls.push('loadSpeech'); }
     };
@@ -151,8 +152,8 @@ const MUT = [
       return src.slice(0, j) + 'this.loadSpeech();' + src.slice(j + guard.length);
     } },
   { name: '换周不再调 load()（值日数据不刷新）', probe: 'applyKeepsDutyLoad', file: 'js',
-    from: '    this._hasData = false;\n    this.load();',
-    to: '    this._hasData = false;' },
+    from: '    this._hasData = false;\n    this._resetPersonSearch();   // 2026-12-17 方案2：切周复位按人快查\n    this.load();',
+    to: '    this._hasData = false;\n    this._resetPersonSearch();   // 2026-12-17 方案2：切周复位按人快查' },
   { name: '换周不动 _hasData（会静默复用上周）', probe: 'applyResetsFresh', file: 'js',
     from: '    this._hasData = false;\n',
     to: '' },

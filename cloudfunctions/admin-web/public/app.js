@@ -3417,6 +3417,7 @@
             '<td>' + esc(m.position || '—') + permTags(m.feePerms) +
               (m.speechPerm ? ' <span class="tag tag-all" title="单独授予：可排课前演讲">+课前演讲</span>' : '') +
               (m.shiftPerm ? ' <span class="tag tag-all" title="单独授予：可临时调课（小程序实时生效）">+临时调课</span>' : '') +
+              (m.timetablePerm ? ' <span class="tag tag-all" title="单独授予：可修改课表（小程序实时生效）">+改课表</span>' : '') +
               (m.approvePerm ? ' <span class="tag tag-all" title="单独授予：可审批请假（小程序实时生效）">+审批请假</span>' : '') +
             '</td>' +
             '<td>' + statusTag(m.status) + '</td>' +
@@ -3758,6 +3759,8 @@
       hint: '学习委员、生活委员、超管本就自带；勾上等于额外授予某人，不撤销任何职位权限。' },
     { key: 'course.shift', label: '可临时调课', group: '课表', field: 'shiftPerm', value: null,
       hint: '超管与班委本就能调课，无需勾选；此项用于单独授权其他成员。保存后重新进入小程序即生效。' },
+    { key: 'course.edit', label: '可修改课表', group: '课表', field: 'timetablePerm', value: null,
+      hint: '超管、班长兼团支书、副班长本就自带；勾上等于额外授予某人修改课表权限，保存后重新进入小程序即生效。' },
     { key: 'leave.approve', label: '可审批请假', group: '请假', field: 'approvePerm', value: null,
       hint: '班长 / 副班长 / 超管本就自带；勾上等于额外授权某人审批本班请假，重新进入小程序即生效。' },
     { key: 'fee.manage_class', label: '可登记班费消费', group: '班费消费登记', field: 'feePerms', value: 'class', hint: '' },

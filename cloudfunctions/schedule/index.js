@@ -503,7 +503,7 @@ async function buildAiContext(pool, wk, classId) {
       dayText: '周' + (DAY_TEXT[slot.day - 1] || ''),
       period: slot.period,
       course: s.courseName,
-      room: s.room || '',
+      room: slot.roomChanged ? slot.toRoom : (s.room || ''),
       groupScope: s.group_scope || null,
       // 🔴 每节应排人数单一真源：duty_count=0=不排值日（?? 窄化，0 保持 0）、否则取槽位 needN；
       //    之前 AI 用 `|| 1` 把不排值日误排成 1 人，且不读 duty_slot（排班方式改了无效）
@@ -574,7 +574,7 @@ async function buildShiftContext(pool, wk, classId) {
     sessions.push({
       sessionId: Number(s.id),
       course: s.courseName,
-      room: s.room || '',
+      room: slot.roomChanged ? slot.toRoom : (s.room || ''),
       teacher: s.teacher || '',
       dayOfWeek: Number(s.day_of_week),
       period: Number(s.period),
@@ -972,7 +972,7 @@ async function buildCleaningPlan(conn, wk, opt = {}) {
       dayText: '周' + (DAY_TEXT[slot.day - 1] || '?'),
       period: slot.period,
       course: s.courseName || '打扫410',
-      room: s.room || '',
+      room: slot.roomChanged ? slot.toRoom : (s.room || ''),
       groupScope: s.group_scope || null,
       dutyCount: Number(s.duty_count ?? 2),
       memberIds: assigned.map(a => a.id),
@@ -1235,7 +1235,11 @@ async function loadWeekDuties(pool, wk, shifts, classId) {
     // 裸 resolveSlot(目标周) 查不到会退回原星期 / 节次 ⇒ 必须用 dutySlotOf。
     const slot = week.dutySlotOf(d, shifts, wk);
     if (!slot) return d;
-    return Object.assign({}, d, { day_of_week: slot.day, period: slot.period });
+    // 2026-12-17：仅换教室时日期/节次不变，但要把生效教室带下去给值日详情展示
+    const roomPatch = slot.roomChanged
+      ? { room: slot.toRoom, originRoom: d.room, roomChanged: true }
+      : {};
+    return Object.assign({}, d, { day_of_week: slot.day, period: slot.period }, roomPatch);
   });
 }
 
@@ -1250,6 +1254,8 @@ function decorateDuty(d, periods, meId) {
     period: d.period,
     courseName: d.courseName,
     room: d.room || '',
+    originRoom: d.originRoom || d.room || '',
+    roomChanged: !!d.roomChanged,
     // kind 是 session 表的列（duty 表没有 kind 列），SQL 里必须 AS sessionKind，别写成 d.kind（会 1054）
     kind: d.sessionKind || 'COURSE',
     groupScope: d.group_scope,
@@ -1528,7 +1534,9 @@ const routes = {
         const slot = week.resolveSlot(s.id, s.day_of_week, s.period, wk, shifts);
         if (!slot) return;
         sessions.push(Object.assign({}, s, {
-          day_of_week: slot.day, period: slot.period, shifted: slot.shifted
+          day_of_week: slot.day, period: slot.period, shifted: slot.shifted,
+          room: slot.roomChanged ? slot.toRoom : s.room,
+          originRoom: s.room, roomChanged: !!slot.roomChanged
         }));
       });
 

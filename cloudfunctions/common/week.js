@@ -368,6 +368,8 @@ function addHHmm(hhmm, minutes) {
  * 而且不可逆；这里存**那一周**的例外，原始课表一行不动，随时可撤销。
  *   kind=OFF  → 该课次本周不上
  *   kind=MOVE → 该课次本周改到 to_day / to_period（同周内，不跨周）
+ *   to_room（2026-12-17）→ 本周临时教室；NULL = 沿用原课表教室（不动整学期教室）。
+ *     仅换教室时 to_day / to_period 均为 NULL，时间不变、不挪值日、不误报撞车。
  * ⚠️ 端上 `miniprogram/data/timetable.js` 有一份同构的本地实现，改这里必须同步改那边。
  * ============================================================ */
 
@@ -391,6 +393,10 @@ async function loadSessionShifts(pool, classId) {
       toPeriod: r.to_period === null ? null : Number(r.to_period),
       // to_week（2026-11-09 跨周调课）：目标周次；NULL = 同周调课（旧行为）。
       toWeek: (r.to_week === null || r.to_week === undefined) ? null : Number(r.to_week),
+      // to_room（2026-12-17 按周临时换教室）：本周临时教室；NULL = 沿用原教室。
+      // 老库未加列时 r.to_room === undefined → null，行为与升级前完全一致。
+      toRoom: (r.to_room === null || r.to_room === undefined || r.to_room === '')
+        ? null : String(r.to_room),
       note: r.note || ''
     };
   };
@@ -401,21 +407,29 @@ async function loadSessionShifts(pool, classId) {
     const [rows] = await pool.query(sql, args);
     return rows;
   };
-  const COLS_NEW = 'session_id, week, kind, to_day, to_period, to_week, note';
+  // 三档降级：最新列（含 to_room）→ 仅 to_week → 两者都没有（升级前老库）。
+  // 任何一档失败只因「列不存在」，前一档的全部数据按下一档重读，绝不丢调课记录。
+  const COLS_ROOM = 'session_id, week, kind, to_day, to_period, to_week, to_room, note';
+  const COLS_WEEK = 'session_id, week, kind, to_day, to_period, to_week, note';
   const COLS_OLD = 'session_id, week, kind, to_day, to_period, note';
   try {
-    (await readRows(COLS_NEW)).forEach(put);
+    (await readRows(COLS_ROOM)).forEach(put);
   } catch (e) {
-    // 老库还没执行 migrate-shift-toweek（无 to_week 列）→ 退回不带该列的查询，
-    // 全部按「同周调课」解释（toWeek=null），行为与升级前完全一致。
-    try { (await readRows(COLS_OLD)).forEach(put); } catch (e2) { /* 表未建：当作没有临时调课 */ }
+    // 老库还没执行 migrate-shift-room（无 to_room 列）→ 退回不含 to_room 的查询。
+    try {
+      (await readRows(COLS_WEEK)).forEach(put);
+    } catch (e2) {
+      // 老库连 to_week 都没有（未执行 migrate-shift-toweek）→ 全部按同周调课解释。
+      try { (await readRows(COLS_OLD)).forEach(put); } catch (e3) { /* 表未建：当作没有临时调课 */ }
+    }
   }
   return map;
 }
 
 /**
  * 一个课次在某一周的「实际落位」——**全项目唯一的解释器**。
- * @returns {null|{day:number, period:number, shifted:boolean}}  null = 这周不上
+ * @returns {null|{day:number, period:number, shifted:boolean, toRoom:string|null, roomChanged:boolean}}
+ *   null = 这周不上；roomChanged=true 时消费端应优先显示 toRoom（否则沿用课次原教室）。
  */
 function resolveSlot(sessionId, dayOfWeek, period, week, shifts) {
   const ov = shifts && shifts[shiftKey(sessionId, week)];
@@ -428,10 +442,16 @@ function resolveSlot(sessionId, dayOfWeek, period, week, shifts) {
     return {
       day: ov.toDay || Number(dayOfWeek),
       period: ov.toPeriod || Number(period),
-      shifted: true
+      shifted: true,
+      // 临时教室（2026-12-17）：仅换教室时 toDay/toPeriod 为 NULL，落位时间不变。
+      toRoom: ov.toRoom || null,
+      roomChanged: !!(ov.toRoom && String(ov.toRoom).trim())
     };
   }
-  return { day: Number(dayOfWeek), period: Number(period), shifted: false };
+  return {
+    day: Number(dayOfWeek), period: Number(period), shifted: false,
+    toRoom: null, roomChanged: false
+  };
 }
 
 /**
@@ -439,7 +459,7 @@ function resolveSlot(sessionId, dayOfWeek, period, week, shifts) {
  * 与 resolveSlot 分工：resolveSlot 管「这节课本周在不在 / 挪到哪个格子」，
  * 本函数管「本周凭空多出来的一次课」—— 它不属于该课次本周的常规落位，
  * 必须由渲染方（课表、今日课程、撞车预检）显式追加，否则用户看不到补课。
- * @returns {Array<{sessionId,fromWeek,toWeek,toDay,toPeriod,note,kind}>}
+ * @returns {Array<{sessionId,fromWeek,toWeek,toDay,toPeriod,toRoom,note,kind}>}
  */
 function incomingOf(shifts, week) {
   const wk = Number(week);
@@ -483,7 +503,10 @@ function dutySlotOf(d, shifts, wk) {
   return {
     day: Number(inc.toDay) || base.day,
     period: Number(inc.toPeriod) || base.period,
-    shifted: true
+    shifted: true,
+    // 跨周补课的临时教室（2026-12-17）：调入侧例外优先，源周例外兜底。
+    toRoom: inc.toRoom || base.toRoom || null,
+    roomChanged: !!(inc.toRoom || base.roomChanged)
   };
 }
 

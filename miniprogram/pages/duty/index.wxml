@@ -55,6 +55,18 @@
     <view data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" class="dt-view-tab {{viewMode === 'speech' ? 'on' : ''}}" data-mode="speech" bindtap="onViewMode">课前演讲</view>
   </view>
 
+  <view class="dt-person-search">
+    <input
+      class="dt-person-input"
+      type="text"
+      value="{{viewMode === 'duty' ? dutyKw : speechKw}}"
+      placeholder="搜姓名 / 学号"
+      placeholder-class="f-ph"
+      bindinput="onDutyPersonSearch"
+    />
+    <view wx:if="{{viewMode === 'duty' ? dutyKw : speechKw}}" class="dt-person-clear" catchtap="onDutyPersonClear" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">×</view>
+  </view>
+
   <!-- 顶部工具行（2026-11-14 用户要求②）：班级下拉 + 「历史」合并成一行。
        原来「历史」挂在下方 .dt-admin 按钮行里 —— 辅导员没有排班权（canSchedule=false），
        那一行就只剩它一个，占掉整行的同时也把排版撑开，用户反馈「不要单独一行」。
@@ -89,8 +101,6 @@
       <view data-pressable wx:if="{{canSchedule && status !== 'PUBLISHED'}}" class="dt-admin-btn primary" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onPublish">发布给全班</view>
       <!-- 只看我的：原「撤回发布」格位；非辅导员都可见（含普通成员） -->
       <view data-pressable class="dt-admin-btn dt-mine-btn {{onlyMine ? 'on' : ''}}" bindtap="onOnlyMine" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{onlyMine ? '只看我的 ✓' : '只看我的'}}</view>
-      <!-- 2026-12-16 方案1：整周一键复制（catchtap 阻断冒泡，不误触本行其它按钮） -->
-      <view data-pressable class="dt-admin-btn dt-copy-week-btn" catchtap="onCopyWeek" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制本周</view>
     </block>
     <!-- 课前演讲视图按钮（v2：随视图切换） -->
     <block wx:else>
@@ -100,8 +110,6 @@
       <view data-pressable wx:if="{{canSpeech && speechStatus !== 'PUBLISHED'}}" class="dt-admin-btn primary" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onSpPublish">发布给全班</view>
       <!-- 只看我的：演讲视图同款（两视图共用 data.onlyMine） -->
       <view data-pressable class="dt-admin-btn dt-mine-btn {{onlyMine ? 'on' : ''}}" bindtap="onOnlyMine" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{onlyMine ? '只看我的 ✓' : '只看我的'}}</view>
-      <!-- 2026-12-16 方案1：演讲视图整周一键复制（次按钮，catchtap 阻断冒泡） -->
-      <view data-pressable class="dt-admin-btn dt-copy-week-btn" catchtap="onCopyWeek" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制本周</view>
     </block>
     <!-- 「历史」按钮并入本排最右（2026-11-17 用户要求）；两视图共用：值日看 pastDays，演讲看 speechPastDays。
          只在当前视图有已结束日子时出现（check-duty-ended 断言两个分支都在） -->

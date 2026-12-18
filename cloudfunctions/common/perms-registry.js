@@ -50,6 +50,15 @@ const CAPABILITIES = [
       hint: '超管与班委本就能调课，无需勾选；此项用于单独授权其他成员。保存后重新进入小程序即生效。' }
   },
   {
+    key: 'course.edit', label: '修改课表', group: '课表',
+    any: ['isSuper', 'isMonitor', 'isViceMonitor', 'timetablePerm'],
+    issued: ['canEditTimetable'],
+    // ⚠️ 与 course.shift（整表调时间）刻意分离（2026-12-17）：只有本能力者仅可改课次 /
+    //    临时换教室，不越权开放整表调时间；两者兼具时前端平滑融合、后端两守卫各自独立。
+    grant: { column: 'timetable_perm', field: 'timetablePerm', label: '可修改课表', enabled: true,
+      hint: '超管、班长兼团支书、副班长本就自带；勾上等于额外授予某人修改课表权限，保存后重新进入小程序即生效。' }
+  },
+  {
     key: 'course.publish', label: '课表发布', group: '课表',
     any: ['isSuper', 'isMonitor', 'isViceMonitor'], issued: [], grant: null
   },

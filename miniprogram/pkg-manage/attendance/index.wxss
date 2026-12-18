@@ -82,6 +82,17 @@
 }
 .at-abnormal.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
 
+.at-quick { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; margin-top: 16rpx; }
+.at-quick-label { font-size: 23rpx; color: var(--text-2); margin-right: 12rpx; white-space: nowrap; }
+.at-quick-chips { display: flex; flex-direction: row; gap: 12rpx; }
+.at-quick-chip {
+  padding: 10rpx 24rpx;
+  border: 1rpx solid var(--line-1); border-radius: var(--r-pill);
+  background: var(--glass-bg-strong); color: var(--text-2); font-size: 23rpx;
+}
+.at-quick-chip.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
+.at-quick-hint { width: 100%; margin-top: 8rpx; font-size: 21rpx; color: var(--text-3); }
+
 /* 2026-12-09：同源「复制考勤汇报」入口（与历史考勤同款轻链接） */
 .at-report-row { display: flex; flex-direction: row; justify-content: flex-end; margin-top: 4rpx; }
 .at-report { font-size: 23rpx; color: var(--brand); padding: 6rpx 0; }

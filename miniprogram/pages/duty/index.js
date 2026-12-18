@@ -7,7 +7,7 @@
 const api = require('../../utils/api');
 const util = require('../../utils/util');
 const dutyCopy = require('../../utils/duty-copy');
-const weekScheduleCopy = require('../../utils/week-schedule-copy');
+const dutyFilter = require('../../utils/duty-filter');
 const pageAnim = require('../../utils/page-anim');
 const mem = require('../../utils/mem');
 const swipe = require('../../utils/swipe');
@@ -355,6 +355,10 @@ Page({
     /* 本人聚焦（2026-12-02 方案一）：值日 / 演讲两视图共用一个轻量筛选，纯展示层，
        不持久化（切号/杀进程后自动回到全量，避免看到上一个身份的「只看我的」）。 */
     onlyMine: false,
+    /* 2026-12-17 方案2：按人快查关键词（两视图独立、纯展示态）。
+       与 onlyMine 互斥；切视图/切周/切班复位；底层 days/speechDays 不动。 */
+    dutyKw: '',
+    speechKw: '',
     dutyMineCount: 0,          // 本周本人值电厂次（_paint 现算，空态用）
     speechMineCount: 0,        // 本周本人演讲场次（loadSpeech 现算，空态用）
     /* 视图切换动画：首屏留空（不播，避免与 st-5 入场叠加成 16px 双动）；
@@ -563,6 +567,7 @@ Page({
       (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id)) || 0;
     if (!id || id === Number(this.data.viewClassId)) return;
     this.setData({ viewClassId: id });
+    this._resetPersonSearch();   // 2026-12-17 方案2：切班复位按人快查
     // 同步全局「当前查看班级」，与班级信息页切班互通（其余 Tab 跟随）
     getApp().globalData.viewClassId = id;
     this.load(true);
@@ -793,6 +798,7 @@ Page({
     /* 本人聚焦（2026-12-02）：只统计「按日主列表 + 历史弹层」共用的整周 days，
        不随 activeDays 折叠变化；筛后无本人记录时用它给清晰空态。 */
     const dutyMineCount = days.reduce((n, d) => n + (d.mineCount || 0), 0);
+    this._activeDaysBase = activeDays;
     this._hasData = true;
     this.setData({
       loading: false,
@@ -919,13 +925,67 @@ Page({
       只翻一个布尔值——各视图的 isMine / mineCount 已在 load / loadSpeech 里算好，
       筛选由 wxml 的 hidden 就地完成（wx:if 不能与 wx:for 同标签），底层 days / speechDays 一个都不动。 */
   onOnlyMine() {
-    this.setData({ onlyMine: !this.data.onlyMine });
+    const on = !this.data.onlyMine;
+    const patch = { onlyMine: on };
+    if (on) {
+      patch.dutyKw = '';
+      patch.speechKw = '';
+      patch.activeDays = this._activeDaysBase || this.data.activeDays;
+      patch.speechActiveDays = this._speechActiveBase || this.data.speechActiveDays;
+    }
+    this.setData(patch);
+  },
+
+  _resetPersonSearch() {
+    if (!this.data.dutyKw && !this.data.speechKw) return;
+    this.setData({
+      dutyKw: '',
+      speechKw: '',
+      activeDays: this._activeDaysBase || this.data.activeDays,
+      speechActiveDays: this._speechActiveBase || this.data.speechActiveDays
+    });
+  },
+
+  onDutyPersonSearch(e) {
+    const kw = String((e && e.detail && e.detail.value) || '');
+    if (this.data.viewMode === 'speech') {
+      const base = this._speechActiveBase || this.data.speechActiveDays || [];
+      this.setData({
+        speechKw: kw,
+        onlyMine: false,
+        speechActiveDays: dutyFilter.filterSpeechDays(base, kw)
+      });
+    } else {
+      const base = this._activeDaysBase || this.data.activeDays || [];
+      this.setData({
+        dutyKw: kw,
+        onlyMine: false,
+        activeDays: dutyFilter.filterDutyDays(base, kw)
+      });
+    }
+  },
+
+  onDutyPersonClear() {
+    if (this.data.viewMode === 'speech') {
+      if (!this.data.speechKw) return;
+      this.setData({
+        speechKw: '',
+        speechActiveDays: this._speechActiveBase || this.data.speechActiveDays
+      });
+    } else {
+      if (!this.data.dutyKw) return;
+      this.setData({
+        dutyKw: '',
+        activeDays: this._activeDaysBase || this.data.activeDays
+      });
+    }
   },
 
   /** 值日 / 课前演讲 视图切换（日期切换器共用，不重建） */
   onViewMode(e) {
     const mode = (e.currentTarget.dataset.mode === 'speech') ? 'speech' : 'duty';
     if (mode === this.data.viewMode) return;
+    this._resetPersonSearch();
     this.setData({ viewMode: mode, viewAnim: 'vp-anim' });
     // Tab 页常驻不销毁：用户只在段间切换时不会触发 onShow，这里必须自己上报新段。
     const app = getApp();
@@ -960,6 +1020,7 @@ Page({
         const isCurrentWeek = Number(this.data.week) === Number(this.data.current);
         const today = util.fmtDate(new Date());
         const split = splitSpeechDays(days, isCurrentWeek, today);
+        this._speechActiveBase = split.speechActiveDays;
         const speechActiveMineCount = split.speechActiveDays.reduce((n, d) => n + (d.mineCount || 0), 0);
         const speechPastMineCount = split.speechPastDays.reduce((n, d) => n + (d.mineCount || 0), 0);
         /* 演讲进度（1.0.8.84）：每组行尾标「已演讲/未演讲」。同一场所有人状态相同，
@@ -1336,6 +1397,7 @@ Page({
     // 换周 = 换一份数据：屏幕上那份已经不是这一周的了，必须让骨架回来，
     // 否则会拿上周的名单冒充本周（静默刷新只对「同一周重进页面」成立）
     this._hasData = false;
+    this._resetPersonSearch();   // 2026-12-17 方案2：切周复位按人快查
     this.load();
     /* 🔴 演讲视图与值日共用 week，但数据是两份：只 load() 值日那份，
      *   标题会跳到第 11 周、卡片里还是第 10 周的日期（2026-11-17 用户报障
@@ -1421,24 +1483,6 @@ Page({
         util.toast('复制失败，请重试');
         this.setData({ groupCopyBusy: false });
       });
-  },
-
-  /**
-   * 2026-12-16 方案1：整周值日 / 课前演讲一键复制。
-   * 只读已加载的整周真源（days / speechDays），切周切班切 mode 后由既有链重建，不会串数据；
-   * onlyMine 只在纯函数里过滤 isMine，不改底层数组与 hidden 渲染口径。
-   */
-  onCopyWeek() {
-    weekScheduleCopy.copyWeekSchedule({
-      viewMode: this.data.viewMode,
-      onlyMine: !!this.data.onlyMine,
-      dutyDays: this.data.days || [],
-      speechDays: this.data.speechDays || [],
-      status: this.data.status,
-      speechStatus: this.data.speechStatus,
-      archived: !!this.data.archived,
-      week: this.data.week
-    });
   },
 
   /* ---------------- 「已结束」（2026-10-04 需求，2026-12-11 演讲同款） ----------------

@@ -48,7 +48,7 @@ function methodBody(src, sig) {
 section('① 真源声明 + auth/guard/前端委派');
 const keys = REG.CAPABILITIES.map((c) => c.key);
 ok(new Set(keys).size === keys.length, '能力 key 唯一');
-['duty.schedule', 'speech.schedule', 'course.shift', 'leave.approve', 'fee.manage_class',
+['duty.schedule', 'speech.schedule', 'course.shift', 'course.edit', 'leave.approve', 'fee.manage_class',
   'fee.total_class', 'roster.edit', 'position.grant', 'system.super'].forEach((k) => {
   ok(keys.indexOf(k) >= 0, '真源含能力 ' + k);
 });
@@ -56,13 +56,15 @@ ok(typeof REG.computePerms === 'function' && typeof REG.hasPerm === 'function', 
 ok(/canSchedule:\s*perms\.issued\.canSchedule/.test(AUTH)
   && /canSpeech:\s*perms\.issued\.canSpeech/.test(AUTH)
   && /canShift:\s*perms\.issued\.canShift/.test(AUTH)
-  && /canApprove:\s*perms\.issued\.canApprove/.test(AUTH), 'auth.login 四个旧能力位全部由真源派生');
+  && /canApprove:\s*perms\.issued\.canApprove/.test(AUTH)
+  && /canEditTimetable:\s*perms\.issued\.canEditTimetable/.test(AUTH), 'auth.login 五个能力位全部由真源派生');
 ok(/perms:\s*perms\.effective/.test(AUTH) && /entryPerms:\s*perms\.entry/.test(AUTH), 'auth.login 下发真源能力全集');
 ok(/canManageClass:\s*perms\.effective\['fee\.manage_class'\]/.test(AUTH)
   && /canSetTotalLeague:\s*perms\.effective\['fee\.total_league'\]/.test(AUTH), 'feeRights 四位由真源派生');
 ok(/function computePerms\(member\)/.test(GUARD) && /function hasPerm\(member, key\)/.test(GUARD)
   && /function requirePerm\(ctx, key\)/.test(GUARD), 'guard 提供 computePerms / hasPerm / requirePerm');
 ok(/PREDICATES/.test(GUARD) && /isStudyAdmin:\s*isStudyAdmin/.test(GUARD), 'guard 把基础谓词注入真源');
+ok(/timetablePerm:\s*hasTimetablePerm/.test(GUARD), 'guard 注入 timetablePerm 谓词（2026-12-17）');
 ok(/can\(permKey\)/.test(APP) && /p\.entryPerms \|\| p\.perms/.test(APP), '小程序 app.can 读下发能力位');
 ok(/'speech\.schedule': 'canSpeech'/.test(APP), 'app.can 对老缓存保留旧字段回退');
 
@@ -79,6 +81,7 @@ const P = {
   isCounselor: (m) => !!(m && m.group_tag === 'X'),
   speechPerm: (m) => Number(m && m.speech_perm) === 1,
   shiftPerm: (m) => Number(m && m.shift_perm) === 1,
+  timetablePerm: (m) => Number(m && m.timetable_perm) === 1,
   approvePerm: (m) => Number(m && m.approve_perm) === 1,
   'fee.class': (m) => String((m && m.fee_perms) || '').split(',').indexOf('class') >= 0,
   'fee.league': (m) => String((m && m.fee_perms) || '').split(',').indexOf('league') >= 0
@@ -101,6 +104,14 @@ ok(E(committee)['course.shift'] === true && EN(committee)['course.shift'] === fa
   'course.shift 后端放行班委、入口不显示（差异显式保留）');
 ok(ISS({ shift_perm: 1, role: 'MEMBER' }).canShift === true, '单授调课权：入口下发 canShift');
 ok(ISS(committee).canShift === false, '无单授班委：入口不下发 canShift（旧口径不破）');
+// 2026-12-17 改课表权与调课权必须分离（M5：只给 edit 不能顺带拿到整表调时间）
+const ttGrant = { role: 'MEMBER', group_tag: 'A', position: '', timetable_perm: 1 };
+const monitor = { role: 'MONITOR', group_tag: 'A', position: '班长兼团支书' };
+const vice = { role: 'MEMBER', group_tag: 'A', position: '副班长' };
+ok(E(ttGrant)['course.edit'] === true && ISS(ttGrant).canEditTimetable === true, '单授改课表权：下发 canEditTimetable');
+ok(E(monitor)['course.edit'] === true && E(vice)['course.edit'] === true, '班长 / 副班长自带改课表权');
+ok(E(committee)['course.edit'] === false && ISS(committee).canEditTimetable === false, '普通班委不自带改课表权');
+ok(ISS(committee).canShift === false && E(committee)['course.shift'] === true, '班委后端可调课、入口无按钮（旧口径不破）');
 ok(ISS(study).canSpeech === true && ISS(study).canSchedule === false, 'issued：演讲与值日能力位不串');
 
 /* ---------- ③ mine 更多行并集 + 指纹敏感 ---------- */

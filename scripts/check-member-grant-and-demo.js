@@ -203,7 +203,7 @@ function loadConfig() {
   // F.1 后端去掉 grant 校验 → 无权限时三项会被写库
   await mut('后端去掉 members.grant 校验',
     MEMBER_SRC.replace(
-      "if (!permsMod.has(session && session.perms, 'members.grant')) {\n    delete patch.dutyOff;\n    delete patch.feePerms;\n    delete patch.speechPerm;\n    delete patch.shiftPerm;\n    delete patch.approvePerm;\n  }",
+      "if (!permsMod.has(session && session.perms, 'members.grant')) {\n    delete patch.dutyOff;\n    delete patch.feePerms;\n    delete patch.speechPerm;\n    delete patch.shiftPerm;\n    delete patch.approvePerm;\n    delete patch.timetablePerm;\n  }",
       ''
     ),
     async (src) => {
@@ -221,7 +221,8 @@ function loadConfig() {
       if (src === MEMBER_SRC) return false;
       const bad = await runAddMemberSrc(src, addPatch, { perms: ['members', 'members.add'], memberId: 1 });
       const ins = bad.captured.filter((c) => /^INSERT INTO member/i.test(c.sql)).pop();
-      return !!(ins && ins.args[ins.args.length - 1] === 1);
+      // 2026-12-17：INSERT 末尾新增 timetable_perm，approve_perm 变为倒数第二位
+      return !!(ins && ins.args[ins.args.length - 2] === 1);
     }
   );
 

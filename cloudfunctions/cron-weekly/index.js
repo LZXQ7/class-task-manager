@@ -570,7 +570,8 @@ async function remindDuty(pool, when) {
   const date = isToday ? week.todayStr() : week.fmtDate(new Date(Date.now() + DAY_MS));
   const lead = isToday ? '今天' : '明天';
   const [rows] = await pool.query(
-    `SELECT d.id, m.id AS memberId, m.openid, m.name, s.period, s.kind AS sessionKind,
+    `SELECT d.id, d.week, m.id AS memberId, m.openid, m.name,
+            s.id AS sessionId, s.day_of_week, s.period, s.kind AS sessionKind,
             c.name AS courseName, c.room AS room
        FROM duty d
        JOIN member m ON m.id = d.member_id
@@ -581,6 +582,8 @@ async function remindDuty(pool, when) {
       ORDER BY m.id, s.period`,
     [date]
   );
+  // 2026-12-17：订阅提醒里的教室也要跟随本周临时换教室（与课表/值日/导出同源）
+  const shifts = await week.loadSessionShifts(pool);
   if (!rows.length) return { when, date, receivers: 0, sent: 0, refused: 0, failed: 0 };
 
   // 按 openid 聚合：一个人当天可能既上课值日、又要打扫 410
@@ -601,7 +604,13 @@ async function remindDuty(pool, when) {
     } else {
       // 「第2节410」= 具体课次 + 教室。教室字段（course.room）可能为空 ——
       // 空着就只写节次，不允许拿课程名去顶（课名另有「课程名称」那一格，不必重复）。
-      const room = r.room ? String(r.room).trim() : '';
+      const slot = week.dutySlotOf(
+        { session_id: r.sessionId, day_of_week: r.day_of_week, period: r.period, class_date: date },
+        shifts, r.week
+      );
+      const room = (slot && slot.roomChanged)
+        ? String(slot.toRoom).trim()
+        : (r.room ? String(r.room).trim() : '');
       cur.items.push('第' + r.period + '节' + room);
       if (r.courseName) cur.courses.push(r.courseName);
     }

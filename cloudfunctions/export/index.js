@@ -50,7 +50,10 @@ const routes = {
       const shifts = await week.loadSessionShifts(pool, classId);
       rows.forEach((d) => {
         const slot = week.dutySlotOf(d, shifts, wk);
-        if (slot) d.period = slot.period;
+        if (!slot) return;
+        d.period = slot.period;
+        // 2026-12-17：本周临时教室优先，导出 CSV 与课表/值日页同源
+        if (slot.roomChanged) d.room = slot.toRoom;
       });
       rows.sort((a, b) => {
         const da = String(a.class_date).slice(0, 10);

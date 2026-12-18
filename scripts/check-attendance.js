@@ -164,7 +164,8 @@ function fails(S) {
   // ② 首屏 / 切日期自动吸附；手动切组不吸附
   ck(/_applySessions\(snapGroup\)/.test(S.pageJs) && (S.pageJs.split('this._applySessions(true)').length - 1) >= 2,
     '首屏 / 切日期 / 切课次自动吸附课次适用组');
-  ck(/groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false \}, \(\) => this\._applySessions\(\)\);/.test(S.pageJs),
+  /* 2026-12-17 方案3：切组同时复位连续快标态，判据随实现同步、语义不缩水 */
+  ck(/groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', quickMode: 'off', sheetShow: false \}, \(\) => this\._applySessions\(\)\);/.test(S.pageJs),
     '手动切 groupFilter 不吸附，仍能查看其它组课次（并重置展示筛选态）');
   // ③ 两端读端同源：走 common/attendance-core 单一真源（课次 scope 过滤 + 请假权威去重）
   ck(/const gt = String\(x\.groupTag \|\| ''\);/.test(S.attCore) &&
@@ -445,8 +446,8 @@ variant('首屏 / 切日期不再吸附课次适用组', (V) => {
   V.pageJs = V.pageJs.split('this._applySessions(true)').join('this._applySessions()');
 });
 variant('手动切组也吸附（无法查看其它组）', (V) => {
-  V.pageJs = V.pageJs.replace("groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false }, () => this._applySessions());",
-    "groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', sheetShow: false }, () => this._applySessions(true));");
+  V.pageJs = V.pageJs.replace("groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', quickMode: 'off', sheetShow: false }, () => this._applySessions());",
+    "groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', quickMode: 'off', sheetShow: false }, () => this._applySessions(true));");
 });
 variant('adjust 汇总请假又串组', (V) => {
   V.attCore = V.attCore.replace("if ((y.scope === 'A' || y.scope === 'B') && gt !== y.scope) return;", '');
