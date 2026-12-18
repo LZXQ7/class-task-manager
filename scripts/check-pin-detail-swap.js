@@ -86,7 +86,9 @@ function statics(s) {
       && /this\._lastKey = key;/.test(onInput),
     // ⑥ 首页把被点学生姓名同步传进来，加载首帧显示的是「本次点的学生」
     nameWired: /memberName:\s*\{\s*type:\s*String/.test(mj)
-      && /pinDetailName:\s*''/.test(hj) && /pinDetailName:\s*name/.test(hj)
+      && /pinDetailName:\s*''/.test(hj)
+      // 2026-12-18：关注卡与值日同伴卡两条入口都要传姓名（删任一处即红，断言只增不减）
+      && (hj.match(/pinDetailName:\s*name/g) || []).length >= 2
       && /member-name="\{\{pinDetailName\}\}"/.test(hw)
       && (mw.match(/\{\{memberName/g) || []).length >= 2,
     // ⑦ 加载占位：WXML 真节点 + WXSS 真规则（只写一边 = 真机看不见）

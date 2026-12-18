@@ -75,6 +75,9 @@ Page({
     feeMatchCount: 0,
     /** 2026-12-09 方案三：余额消耗进度条（纯展示派生，不改后端余额口径） */
     feeProgress: { percent: 0, width: '0%', text: '0%', cls: 'empty', over: false, low: false },
+    /* 2026-12-18 方案②：近 3 月消费迷你柱 + 最大单笔角标（只读派生，随 _refreshGroups 重算；切班/切类型自动复位） */
+    feeMiniBars: [],
+    feeBigBadge: null,
     /** 月度折叠态真源（页内内存，不落 storage）：key → 是否展开；切班/切类型复位 */
     feeMonthOpen: {},
     /* 2026-12-14 三项体验优化：整数分预扣余额预览 + 常用备注胶囊 */
@@ -284,6 +287,9 @@ Page({
       feeGroups: view,
       feeMatchCount: count,
       feeProgress: this._deriveProgress(fund),
+      /* 2026-12-18 方案②：柱与角标只从当前经费记录派生，不回写 feeMonthOpen / feeSearch（M5） */
+      feeMiniBars: feeMoney.recentSpendBars(fund.records, 3),
+      feeBigBadge: feeMoney.bigSpendBadge(fund.records),
       /* 只读摘要：全期对账 + 当前凭证筛选态，随每次重算同步刷新 */
       feeSummaryText: feeMoney.reconcileSummary(fund).text + ' ｜ ' + feeMoney.voucherSummary(fund.records, voucher).text
     };

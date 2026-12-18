@@ -131,7 +131,55 @@ function voucherSummary(records, filter) {
   };
 }
 
+/**
+ * 2026-12-18 方案②：近 N 月消费迷你柱（只读派生）。
+ * 复用当前经费 records 的 createdAt 按 YYYY-MM 聚合；后端已按 created_at DESC 返回，
+ * 取前 N 组即「近 N 月」。金额先转整数分再累加，杜绝浮点漂移（M5）。
+ * 空记录 / 无合法日期的月份一律跳过；柱高按组内最大月支出归一，最小 8% 保证可见。
+ * @param {Array} records 当前经费记录
+ * @param {number} limit 最多几根柱（1..6，默认 3）
+ * @returns {Array<{key:string,label:string,cents:number,text:string,heightPct:number}>}
+ */
+function recentSpendBars(records, limit) {
+  const list = Array.isArray(records) ? records : [];
+  const n = Math.max(1, Math.min(6, Number(limit) || 3));
+  const byKey = {};
+  const bars = [];
+  list.forEach((r) => {
+    const m = /^(\d{4})-(\d{2})/.exec(String((r && r.createdAt) || ''));
+    if (!m) return;
+    const key = m[1] + '-' + m[2];
+    let b = byKey[key];
+    if (!b) {
+      b = { key, label: Number(m[2]) + '月', cents: 0 };
+      byKey[key] = b;
+      bars.push(b);
+    }
+    b.cents += toCents(r && r.amount);
+  });
+  const picked = bars.slice(0, n);
+  const max = picked.reduce((v, b) => Math.max(v, b.cents), 0);
+  return picked.map((b) => ({
+    key: b.key,
+    label: b.label,
+    cents: b.cents,
+    text: moneyText(b.cents),
+    heightPct: max > 0 ? Math.max(8, Math.round(b.cents / max * 100)) : 0
+  }));
+}
+
+/** 2026-12-18 方案②：最大单笔消费角标（整数分比较，避免浮点误判；无正金额返回 null） */
+function bigSpendBadge(records) {
+  const list = Array.isArray(records) ? records : [];
+  let top = null;
+  list.forEach((r) => {
+    const cents = toCents(r && r.amount);
+    if (cents > 0 && (!top || cents > top.cents)) top = { cents, text: moneyText(cents) };
+  });
+  return top;
+}
+
 module.exports = {
   toCents, fromCents, moneyText, previewBalance, topNotes, COMMON_NOTES,
-  reconcileSummary, hasVoucher, voucherSummary
+  reconcileSummary, hasVoucher, voucherSummary, recentSpendBars, bigSpendBadge
 };

@@ -46,6 +46,24 @@
 .fee-prog.low .fee-prog-label { color: var(--warning-strong, var(--warning)); }
 .fee-prog.over .fee-prog-label { color: var(--danger); }
 
+/* 2026-12-18 方案②：近 3 月消费迷你柱 + 最大单笔角标（只读派生；全部走语义令牌适配深浅色） */
+.fee-mini { width: 100%; margin-top: 20rpx; }
+.fee-mini-head { display: flex; align-items: center; justify-content: space-between; }
+.fee-mini-title { font-size: 21rpx; line-height: 28rpx; color: var(--text-3); }
+.fee-mini-badge {
+  padding: 3rpx 12rpx;
+  font-size: 20rpx;
+  line-height: 26rpx;
+  color: var(--warning-strong, var(--warning));
+  background: var(--fill-soft);
+  border-radius: var(--r-pill);
+}
+.fee-mini-bars { display: flex; align-items: flex-end; gap: 16rpx; height: 92rpx; margin-top: 12rpx; }
+.fee-mini-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+.fee-mini-track { width: 100%; height: 64rpx; display: flex; align-items: flex-end; background: var(--bg-fill); border-radius: 6rpx; overflow: hidden; }
+.fee-mini-fill { width: 100%; background: var(--brand); border-radius: 6rpx 6rpx 0 0; transition: height .24s ease; }
+.fee-mini-label { margin-top: 6rpx; font-size: 19rpx; line-height: 22rpx; color: var(--text-3); }
+
 /* 列表 ↔ 表单视图切换动画（v1.0.8.74，用户反馈「硬切、没动画」）：
    照搬 duty 页 vp-anim 范式 —— .feeViewAnim 与 feeView 同一次 setData 下发，
    新插入的 .fee-vp 节点带 class 播一次淡入上浮；首屏 feeViewAnim 为空不播（避免与入场叠）。

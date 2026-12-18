@@ -10,8 +10,10 @@ const nxt = new RegExp('^  ' + nextName + '\\(', 'm').exec(JS.slice(def.index));
 let pass = 0; const fails = []; const pin = (name, fn) => { try { fn(); pass++; console.log('  ✓ ' + name); }
 catch (e) { fails.push({ name, msg: e.message }); console.log('  ✗ ' + name + '  → ' + e.message); }
 }; const need = (cond, msg) => { if (!cond) throw new Error(msg); }; pin('① 三个方法都已定义', () => { ['_mergePersonalCourses(list, personal, targetDow, weekNo)', '_loadPersonalCourses()', '_tomorrowWeekday()']
-.forEach((sig) => need(JS.includes(sig), '缺少 ' + sig)); }); pin('② 今日与明日课次都并入选修课', () => { need(/sessions:\s*this\._markDone\(this\._mergePersonalCourses\(/.test(JS), '今日 sessions 未接线');
-need(/tomorrowSessions:\s*this\._mergePersonalCourses\(/.test(JS), '明日 tomorrowSessions 未接线'); const s1 = JS.match(/sessions:\s*this\._markDone\(this\._mergePersonalCourses\(([\s\S]*?)\)\)/);
+.forEach((sig) => need(JS.includes(sig), '缺少 ' + sig)); }); pin('② 今日与明日课次都并入选修课', () => { // 2026-12-18 方案①：今日 sessions 外层新增 roomStrip.buildRoomChangeStrips 只读派生，
+// 仍必须经由 _markDone(_mergePersonalCourses( 接线（核心断言不放宽，只兼容新包装层）
+need(/sessions:\s*(?:roomStrip\.buildRoomChangeStrips\()?this\._markDone\(this\._mergePersonalCourses\(/.test(JS), '今日 sessions 未接线');
+need(/tomorrowSessions:\s*this\._mergePersonalCourses\(/.test(JS), '明日 tomorrowSessions 未接线'); const s1 = JS.match(/sessions:\s*(?:roomStrip\.buildRoomChangeStrips\()?this\._markDone\(this\._mergePersonalCourses\(([\s\S]*?)\)\)/);
 const s2 = JS.match(/tomorrowSessions:\s*this\._mergePersonalCourses\(([\s\S]*?)\),\n/); need(s1 && /this\._filterSessions\(/.test(s1[1]), '今日：选修课必须并入「已过滤去重」的全班课次之后');
 need(s2 && /this\._filterSessions\(/.test(s2[1]), '明日：选修课必须并入「已过滤去重」的全班课次之后'); }); pin('③ electiveList 与 dutyToday 并行拉取（不串行多等一个 RTT）', () => { need(/const pToday = api\.dutyToday\(/.test(JS), 'dutyToday 未拆成独立 promise');
 need(/const pPersonal = this\._loadPersonalCourses\(\)/.test(JS), '选修课未并行发起'); need(/Promise\.all\(\[pToday, pPersonal\]\)/.test(JS), '未用 Promise.all 并行');

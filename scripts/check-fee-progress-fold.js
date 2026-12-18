@@ -142,7 +142,10 @@ function fails(S) {
     const feeMoneyStub = {
       reconcileSummary: () => ({ text: '' }),
       voucherSummary: () => ({ text: '' }),
-      hasVoucher: (r) => Array.isArray(r && r.images) && r.images.length > 0
+      hasVoucher: (r) => Array.isArray(r && r.images) && r.images.length > 0,
+      // 2026-12-18 方案②：_refreshGroups 新增只读派生，替身同步补齐（断言不变）
+      recentSpendBars: () => [],
+      bigSpendBadge: () => null
     };
     const runRefresh = new Function('feeMoney', 'return function(){' + refresh2 + '\n};')(feeMoneyStub);
     const runFold = new Function('return function(e){' + foldBody2 + '\n};')();

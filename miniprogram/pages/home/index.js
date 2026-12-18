@@ -17,6 +17,8 @@ const countdownProximity = require('../../utils/countdown-proximity');
 // 2026-12-15 方案1：请假名单复制单一真源（脱敏摘要，只读不群发）
 const leaveCopy = require('../../utils/leave-copy');
 const courseCopy = require('../../utils/course-copy');
+// 2026-12-18 通勤细带真源（只读派生）
+const roomStrip = require('../../utils/room-change-strip');
 
 /* 首页不再消费 remote-config 的 homeBanner：远程配置仍在 app.js 全局拉取，
  * 只是顶部横幅随 2026-11-28 作业功能下线一并移除。 */
@@ -637,6 +639,27 @@ Page({
   onPinDetailChanged() {
     this._pinsBusy = false;
     this._loadPins();
+  },
+
+  /** 2026-12-18：同伴名字直达详情；只读名单解析 id，catchtap/权限双闸，代次防串（M3）。 */
+  onHeroPeerTap(e) {
+    if (!this.data.canCourseInfo) return;
+    const name = String((((e && e.currentTarget) || {}).dataset || {}).name || '');
+    if (!name) return;
+    const cid = this.viewClassId();
+    const seq = (this._heroPeerGen = (this._heroPeerGen || 0) + 1);
+    api.memberList({ public: 'manage', classId: cid }, { toast: false })
+      .then((list) => {
+        if (seq !== this._heroPeerGen) return;
+        const hit = (list || []).find(x => String((x && x.name) || '') === name);
+        if (!hit) { util.toast('未找到该成员'); return; }
+        const memberId = Number(hit.id) || 0;
+        if (!memberId) return;
+        const myClassId = Number(((((getApp() || {}).globalData || {}).profile || {}).classId)) || 0;
+        this.setData({ pinDetailShow: true, pinDetailMemberId: memberId,
+          pinDetailClassId: (cid && cid !== myClassId) ? cid : 0, pinDetailName: name });
+      })
+      .catch(() => { util.toast('成员信息加载失败，请重试'); });
   },
 
   /* ---------------- 首页请假卡（1.0.5 追加，需求①②） ----------------
@@ -1437,9 +1460,9 @@ Page({
           // 今日 / 明日课次各并入「本人选修课」（2026-10-16 需求 A）。
           // · 今日 = util.todayWeekday()；明日 = 今天+1 的星期（跨周自动回绕：周日→1）。
           // · currentWeek 用后端 dutyToday 返回的权威值，周次过滤与值日/课表同一口径。
-          sessions: this._markDone(this._mergePersonalCourses(
+          sessions: roomStrip.buildRoomChangeStrips(this._markDone(this._mergePersonalCourses(
             this._filterSessions(r.sessions || [], groupTag),
-            this._personalCourses, util.todayWeekday(), r.currentWeek)),
+            this._personalCourses, util.todayWeekday(), r.currentWeek)), minsOfTime),
           tomorrowSessions: this._mergePersonalCourses(
             this._filterSessions(r.tomorrowSessions || [], groupTag),
             this._personalCourses, this._tomorrowWeekday(), r.currentWeek),

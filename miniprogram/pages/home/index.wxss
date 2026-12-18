@@ -99,6 +99,7 @@
 .hero.plain .hero-peer-text,
 .hero.small .hero-peer-text,
 .hero.leave .hero-peer-text { color: var(--text-3); }
+.hero-peer-name.tap { border-bottom: 2rpx dashed currentColor; }
 .hero-more { font-size: 24rpx; }       /* 颜色随 hero.subColor 内联 */
 
 /* 无值日变体的两行文案 */
@@ -166,6 +167,7 @@
   border-bottom: 2rpx solid var(--bg-fill);
 }
 .course-row:last-child { border-bottom: none; }
+.course-room-strip { margin: 0 32rpx 8rpx 56rpx; padding: 6rpx 14rpx; font-size: 22rpx; line-height: 1.3; color: var(--brand); background: var(--fill-soft); border-left: 4rpx solid var(--brand); border-radius: 4rpx; }
 .course-row.mine { background: var(--fill-soft); }
 /* 选修课行（2026-11-02 修正）：**不再给常驻浅蓝底/蓝色条** —— 用户要求「没到的课一律不上色，
    只有正在上的那节课才加深（见下方 .course-row.current）」。选修课仅靠「选修」角标（.tag.elective）

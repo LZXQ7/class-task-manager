@@ -13,7 +13,7 @@
 - **请假**：本人申请 + 班委代登，实时/日期双口径，辅导员跨班汇总。
 - **课表**：云端课表导入（xlsx / 粘贴青果网页源码），每周自动生成，可删除课次。
 - **通知**：微信订阅消息定时提醒（每日 1 条，可切回 2 条）。
-- **超管后台 admin-web**：课程表 / 成员 / 账号班级 / 系统配置 / 审计日志（第一期不含排班与请假）。
+- **超管后台 admin-web**：概览 / 成员 / 请假 / 班费 / 通知 / 考勤 / 倒数日 / 课程表 / 值日记录 / 换班申请 / 账号班级 / 系统配置 / 排班规则 / 使用统计 / 课前演讲 / 操作审计 / 后台账号（17 个页签，真源 `cloudfunctions/admin-web/public/app.js` 的 `VIEWS`）。
 
 ---
 
@@ -23,7 +23,7 @@
 |---|---|
 | 小程序前端 | 微信小程序原生（WXML / WXSS / JS），**无前端框架**，无 npm 构建 |
 | 后端 | CloudBase 云函数（Node.js，`Nodejs18.15` runtime） |
-| 共享逻辑 | `cloudfunctions/common/` 被 16 个业务函数复用（**真源**，改后需同步；`ai-proxy` 豁免） |
+| 共享逻辑 | `cloudfunctions/common/` 是唯一真源（Stage 4C 起源码树 0 副本、部署期按需物化；`ai-proxy`/`core` 豁免，`core` 由 `build-core.js` 装配） |
 | 数据库 | CloudBase MySQL（TDSQL） |
 | 后台 | `cloudfunctions/admin-web` 单个 HTTP 云函数（Express），同源托管页面 + `/api/*` |
 | 脚本 | Node.js（门禁/部署/验证）+ 少量 Python（排班求解、xlsx 解析） |
@@ -34,11 +34,11 @@
 
 ```
 .
-├── miniprogram/              # 小程序前端源码
-│   ├── pages/                # 19 页：home, timetable, duty, mine, classinfo,
-│   │                         #       tool-lottery, tool-shuffle, fee, bind, manual,
-│   │                         #       speech, doc, notice, webview, roster,
-│   │                         #       attendance, attendance-history, classes, leave
+├── miniprogram/              # 小程序前端源码（Stage 4B 起：1 主包 + 3 分包，见 app.json）
+│   ├── pages/                # 主包 6 页：home, timetable, duty, mine, classinfo, bind
+│   ├── pkg-manage/           # 分包：roster, attendance, attendance-history, classes, manual, speech
+│   ├── pkg-affairs/          # 分包：notice, leave, fee, doc, webview
+│   ├── pkg-tools/            # 分包：tool-lottery, tool-shuffle
 │   ├── components/           # 自定义组件（avatar-tag 等）
 │   ├── utils/                # config.js（APP_VERSION 常量）、各类工具
 │   └── data/                 # 静态数据（timetable.js 等）
@@ -82,15 +82,16 @@
 
 ## 6. `common` 共享模块与同步（极易踩坑）
 
-`cloudfunctions/common/` 是 16 个业务云函数的**共享源码真源**（`ai-proxy` 是无依赖纯转发，豁免），
-但云函数部署时各自拷贝一份，并不运行时共享。
+`cloudfunctions/common/` 是各业务云函数的**唯一源码真源**（Stage 4C 起源码树只留真源、0 副本；
+`ai-proxy` 无依赖纯转发、`core` 由 `build-core.js` 独立装配，均豁免），部署期才按需物化，并不运行时共享。
 
-**改了 `common/` 之后必须做：**
+**改了 `common/` 之后：**
 
-1. 跑 `node scripts/sync-common.js` —— 把最新 `common/` 同步进每个业务函数目录；
-2. 全量重部署受影响的云函数（`poster` 含在内，`ai-proxy` 豁免）。
+1. 按函数物化：`node scripts/sync-common.js --for <函数名>`（多函数逗号分隔）；批量用 `--all`，部署完 `--clean` 清理；
+2. `node scripts/sync-common.js --check` 确认源码树 0 残留副本、真源完整；
+3. 更新受影响的云函数（`poster` 含在内，`ai-proxy` 豁免），部署只用 `tcb fn code update`。
 
-> 漏掉同步 → 线上跑的是旧 `common`，本地门禁却全绿，表现为「门禁过了但线上行为旧」。
+> 部署用了未更新的副本 → 线上跑的是旧 `common`，本地门禁却全绿，表现为「门禁过了但线上行为旧」。
 
 ---
 
@@ -127,7 +128,7 @@ node scripts/deploy-admin-web.js
   ```
   > ⚠️ **`tcb db execute` 一次只支持单条 SQL**，不支持 `;` 多语句（多语句会 1064 整体回滚）。
   > `CREATE` 与 `INSERT` 必须拆成两次调用。
-- 或批量：`bash scripts/run_sql_file.sh scripts/<file>.sql`。
+- 批量脚本 `run_sql_file.sh` 已随 1.0.9.48 归档至 `docs/archive/legacy-scripts-20261214/`，现役只有上面的 `tcb db execute` 单条通道（要查史看归档）。
 - **动生产库铁律**：只读探测 → 核行数 → 动手 → 复核。优先在真 MySQL 语义下用
   `scripts/verify-*-db.js`（mysql-memory-server 本地真库）验证后再上线。
 
@@ -165,7 +166,7 @@ node scripts/deploy-admin-web.js
 - **微信端上传 / 送审**：在微信开发者工具或公众平台操作。
   > 🔴 上传与送审由人工完成，仓库不会自动感知。建议在上传/送审后同步更新发布记录与复核清单。
 - **审核体验入口（review-demo）**：微信审核阶段可临时开启免口令体验入口；
-  审核通过后执行 `scripts/disable-review-demo.sql` 关闭后门。
+  审核通过后按 `scripts/migrate-review-demo.sql` 内的关闭语句执行 UPDATE（`class.review_demo_on=0`、`member.is_review_demo=0` 且清空 openid）；一键关闭脚本已随 1.0.9.48 归档至 `docs/archive/legacy-scripts-20261214/disable-review-demo.sql`（仅供查史）。
   > 演示态**不是纯只读**：拦截的是不可逆/授权/全站级写，值日/换班/请假/排班等可逆日常写仍放行。
 
 ---
@@ -209,13 +210,13 @@ bash scripts/run_all_gates_bounded.sh     # 全量门禁（带超时）
 bash scripts/check_closeout.sh            # 发版收尾 7 项复核（建议 300s 超时）
 
 # 部署
-node scripts/sync-common.js               # common 同步进各函数
+node scripts/sync-common.js --for <fn>    # 部署前物化 common（--check 校验 / --clean 清理）
 tcb fn code update <fn> --dir . --deployMode zip -e <envId>   # 单函数部署
 node scripts/deploy-admin-web.js          # 后台部署
 
 # 数据库
 tcb db execute -e <envId> -s "<单条SQL>"  # 特权通道执行（一次一条）
-bash scripts/run_sql_file.sh scripts/<file>.sql
+# 批量脚本 run_sql_file.sh 已归档（见 §7.4），现役只用上面 tcb db execute 逐条执行
 
 # 版本（禁 git add -A：先 git status -sb，再精确 add 本轮文件，见 M6）
 git status -sb && git add <改动文件> && git commit -m "..." && git tag vx.y.z && git push origin main --tags

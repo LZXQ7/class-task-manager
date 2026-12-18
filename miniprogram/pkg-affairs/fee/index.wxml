@@ -83,6 +83,19 @@
           <view class="fee-prog-track"><view class="fee-prog-fill" style="width:{{feeProgress.width}}"></view></view>
           <text class="fee-prog-label">已消费 {{feeProgress.text}}{{feeProgress.over ? ' · 已超支' : (feeProgress.low ? ' · 余额偏低' : '')}}</text>
         </view>
+        <!-- 2026-12-18 方案②：近 3 月消费迷你柱 + 最大单笔角标（只读派生，不回写折叠 / 搜索态） -->
+        <view wx:if="{{feeMiniBars.length}}" class="fee-mini">
+          <view class="fee-mini-head">
+            <text class="fee-mini-title">近3月消费</text>
+            <text wx:if="{{feeBigBadge}}" class="fee-mini-badge">最大单笔 ¥{{feeBigBadge.text}}</text>
+          </view>
+          <view class="fee-mini-bars">
+            <view wx:for="{{feeMiniBars}}" wx:key="key" class="fee-mini-item">
+              <view class="fee-mini-track"><view class="fee-mini-fill" style="height:{{item.heightPct}}%"></view></view>
+              <text class="fee-mini-label">{{item.label}}</text>
+            </view>
+          </view>
+        </view>
       </view>
 
       <!-- 列表视图：增加消费 + 消费明细

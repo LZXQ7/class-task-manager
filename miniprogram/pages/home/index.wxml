@@ -173,7 +173,7 @@
           <view class="hero-bottom">
             <view class="hero-peers">
               <text class="hero-peer-text" wx:if="{{heroDuty.peers && heroDuty.peers.length}}">
-                和 {{heroDuty.peers[0].name}}<block wx:if="{{heroDuty.peers.length > 1}}">、{{heroDuty.peers[1].name}}</block> 一起
+                和 <text wx:if="{{canCourseInfo}}" class="hero-peer-name tap" catchtap="onHeroPeerTap" data-name="{{heroDuty.peers[0].name}}">{{heroDuty.peers[0].name}}</text><text wx:else class="hero-peer-name">{{heroDuty.peers[0].name}}</text><block wx:if="{{heroDuty.peers.length > 1}}">、<text wx:if="{{canCourseInfo}}" class="hero-peer-name tap" catchtap="onHeroPeerTap" data-name="{{heroDuty.peers[1].name}}">{{heroDuty.peers[1].name}}</text><text wx:else class="hero-peer-name">{{heroDuty.peers[1].name}}</text></block> 一起
               </text>
             </view>
             <text class="hero-more" style="color:{{hero.subColor}}">查看详情 ›</text>
@@ -213,17 +213,7 @@
           <text class="card-title">今日课次</text>
         </view>
         <block wx:if="{{sessions.length}}">
-          <!-- ⚠️ 2026-10-09 需求②：`canCourseInfo`（班长/副班长/超管）才能点开「课堂情况」弹窗。
-     🔴 按权限**渲染两份**而不是靠 bindtap 插值：后者虽然真机可用
-        （home:235 admin-cell / roster:199 mb-note-main 都是这么写的），但
-        条件为假时会绑成一个**空 handler 名** —— 真机上照样能点、只是没反应，
-        属于「点了没反应又不报错」那类最难查的形态。两份渲染则从根上不存在这个分支。
-     ⚠️⚠️ **WXML 注释里绝不能写注释的结束标记本身**
-        （本轮真机编译失败就是它：注释体里多写一个结束标记 ⇒ 注释**提前闭合**
-        ⇒ 后面的文字全变成真实标记 ⇒ DevTools报「文件解析编译错误」，
-        而报错位置落在后面几十行的普通标签上，根本看不出是这里）。
-        ✅ 提到结束标记时用中文说法代替符号本身。
-        （注释里**写插值花括号是合法的**，真机正常，既有代码到处都这么写。） -->
+          <!-- canCourseInfo 两份渲染避免空 handler；WXML 注释内不写结束标记符号本身 -->
           <block wx:if="{{canCourseInfo}}">
             <!-- 🔴 wx:key 用 JS 预计算好的 `key` 字段（`s<sessionId>` / `p<pid>`），
                  **绝不能写 `{{ }}` 表达式** —— wx:key 只接受属性名，表达式会让渲染层直接报错
@@ -231,7 +221,9 @@
                   详见 home/index.js 的 _withRowKey 注释）。
                  选修课仍保留 bindtap：onCourseTap 里有 `if (s.isPersonal) return` 守卫，
                  不会弹课堂情况；tappable 只是视觉提示，由 .personal 样式单独关掉按压反馈。 -->
-            <view data-pressable wx:for="{{sessions}}" wx:key="key" wx:for-index="ci"
+            <block wx:for="{{sessions}}" wx:key="key" wx:for-index="ci">
+            <view wx:if="{{item.roomChangeStrip}}" class="course-room-strip">{{item.roomChangeStrip}}</view>
+            <view data-pressable
               class="course-row tappable {{item.isMine ? 'mine' : ''}} {{item.done ? 'done' : ''}} {{item.isPersonal ? 'personal' : ''}} {{item.current ? 'current' : ''}}"
               bindtap="onCourseTap" data-idx="{{ci}}"
               hover-class="{{item.isPersonal ? '' : 'press-dim'}}" hover-start-time="0" hover-stay-time="60">
@@ -251,6 +243,7 @@
               <view wx:if="{{item.next}}" class="tag next">{{item.stateText}}</view>
               <view wx:elif="{{item.current}}" class="tag now">{{item.stateText || '进行中'}}</view>
             </view>
+            </block>
           </block>
           <block wx:else>
             <!-- ⚠️ wx:key 用预计算的 `key`（同理：不能写表达式）。为什么不直接用 sessionId：
@@ -262,7 +255,9 @@
                不如做成纯展示行。 -->
             <!-- 2026-12-05：普通成员也可点今日课次 → 只读课次信息弹层；个人选修课仍由
                  onCourseTap 的 isPersonal 守卫拦住，hover 也为空，保持纯展示行。 -->
-            <view wx:for="{{sessions}}" wx:key="key" wx:for-index="ci" data-pressable
+            <block wx:for="{{sessions}}" wx:key="key" wx:for-index="ci">
+            <view wx:if="{{item.roomChangeStrip}}" class="course-room-strip">{{item.roomChangeStrip}}</view>
+            <view data-pressable
               class="course-row {{item.isMine ? 'mine' : ''}} {{item.done ? 'done' : ''}} {{item.isPersonal ? 'personal' : ''}} {{item.current ? 'current' : ''}}"
               bindtap="onCourseTap" data-idx="{{ci}}"
               hover-class="{{item.isPersonal ? '' : 'press-dim'}}" hover-start-time="0" hover-stay-time="60">
@@ -283,6 +278,7 @@
               <view wx:if="{{item.next}}" class="tag next">{{item.stateText}}</view>
               <view wx:elif="{{item.current}}" class="tag now">{{item.stateText || '进行中'}}</view>
             </view>
+            </block>
           </block>
         </block>
         <view wx:else class="no-course">今天无课🎉</view>

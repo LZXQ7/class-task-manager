@@ -20,6 +20,15 @@
 
 ---
 
+## 2026-12-18 · 三项纯前端体验优化（跨教室通勤细带 / 班费近3月趋势+大额角标 / 值日同伴直达成员详情）
+
+- **需求原话**：本机 `miniprogram.feature idea-20261218` 派单，detail 首行 `[已复述确认: card#934]`（本人 2026-12-18 拍板 card#934 选项0「全部实装（推荐·三项纯前端）」，三项全做，零云函数／零数据库／零权限／零新埋点键），按新规 1 直接开工、不重复弹 ask。① 今日课次跨教室通勤提示：首页今日课次相邻行插「换教室·课间X分钟」细带；② 班费近3月趋势条+大额角标：班费余额卡下加近3月消费迷你柱+大额角标；③ 值日同伴一键直达成员详情：首页值日同伴名字可点直达成员详情，复用现成 `components/member-detail`。
+- **我理解的口径**：三项均为**纯前端只读展示层增强**，零云函数代码改动／零数据库／零权限／零新埋点键／零线上写动作，严禁碰 `F:\LZXQ-XCX` 与微信开发者工具／模拟器／9420 端口。① 相邻两节课 `room` 不同且两节都有 `periodTime.start/end` 时，在**后一行之前**插一条只读细带，分钟数 = 后一节 `start` − 前一节 `end`（复用首页同源时间解析），末节／同教室／单节／个人选修／周末节假日无相邻对时不显示；派生只改展示副本，不动 `sessions` 真源、零新增云请求；今日课次两份渲染分支（班委 `canCourseInfo` 与普通成员）都必须插，保持既有门禁断言只增不减。**跨领域最优解对标**：① 对齐日历／地图 App「相邻行程间隙提示」——只读相邻行已下发字段派生间隙与教室差异，不写课表真源、不新增请求；② 班费对齐记账 App「近3月迷你趋势 + 最大单笔高亮」——复用现有 `feeGroups` 同源记录按 YYYY-MM 聚合，金额先转整数分杜绝浮点漂移（M5），折叠／搜索／切班／切类型复位沿用 `_refreshGroups` 既有页内态，柱与角标只派生不回写 `feeMonthOpen` 与 `feeSearch`；③ 值日同伴对齐通讯录「人名直达名片」——复用首页已挂载的 `member-detail`（`pinDetail*` 同源状态），名字 `catchtap` 阻断冒泡、不误触值日卡 `onHero` 详情弹层，仅 `canCourseInfo`（班长／副班长／超管）可见可点，辅导员视图本来就隐藏 Hero，身份降权随班级上下文自动隐藏（M1）。③ 同伴数据后端只下发 `name/groupTag`、无成员 id，按**零云函数口径不改后端 SELECT**，改为点名时用现成只读 `api.memberList({public:'manage',classId})` 按姓名解析 id 后打开卡片（沿用 `onPinTap` 的「跨班传真实 classId、本班传 0」口径，带代次守卫防切班串人），失败有可见 toast 不静默（M3）。**二三阶推演**：二阶——细带挂到 `_markDone` 产物后随 `_refreshDoneFlags` 的对象合并原样保留，切班／切周／切组随 `load()` 重算 sessions 自动复位，不跨班残留空态；班费柱从当前 `feeActive.records` 派生，切班／切类型／搜索／折叠重算 `feeMiniBars` 自动复位，最大单笔用整数分比较避免浮点误判；同伴 `catchtap` 与 `bindtap="onHero"` 互斥，卡片 `show/memberId/classId` 一次性 `setData` 交给组件 observers 单次触发，旧回包按代次丢弃防串人。三阶——三项各配确定性回放 + 内存变异门禁（M2/M5），把细带「仅相邻异教室且间隙为正」、班费「整数分聚合／最大单笔／不回写折叠态」、同伴「权限门控／catchtap 互斥／跨班 classId／代次防串／失败 toast」钉成反向锁，断言只增不减；全程零新埋点键，不触发埋点中文全覆盖门禁。
+- **触发文件**：`miniprogram/pages/home/index.wxml`、`miniprogram/pages/home/index.js`、`miniprogram/pages/home/index.wxss`、`miniprogram/utils/room-change-strip.js`（新建）、`miniprogram/pkg-affairs/fee/index.wxml`、`miniprogram/pkg-affairs/fee/index.js`、`miniprogram/pkg-affairs/fee/index.wxss`、`miniprogram/pkg-affairs/utils/fee-money.js`；新增门禁 `scripts/check-home-room-strip.js` / `scripts/check-fee-mini-trend.js` / `scripts/check-home-peer-detail.js`；`miniprogram/components/member-detail/index.*` 与 `miniprogram/pages/home/index.json` **不改动**（组件已在首页注册挂载）；文档 `DECISIONS.md`（本条）／`CHANGELOG.md`／`HANDOFF.md`／`outputs/v1.0.9.62-更新说明.md`／`miniprogram/utils/config.js`（版本号）。
+- **确认结果**：detail 首行 `[已复述确认: card#934]` 即本人已拍板三项全做并明确边界，按新规 1 直接开工、不重复弹 ask；基于干净 `main = bd854db`（1.0.9.61）派生独立分支 `autoloop/feat-20261218-0842`，目标四段式版本号 `1.0.9.62`（本地／远端均无该 tag、无撞号），全程零线上写动作。
+
+---
+
 ## 2026-12-17 · 两分支合流交付（任务2换教室/权限 + 任务1移除复制本周/三项洞察）
 
 - **需求原话**：本机 `miniprogram.feature feishu-mp-schedule-tweak` 派单，detail 带 `[已复述确认: card#927]`（用户 2026-12-17 09:35 飞书反馈：上午方案1/2/3已实装无需重复处理；本单完成两处课程表调整——①值日/课前演讲去掉「复制本周」按钮；②继续完成单节课临时教室修改，仅超管、班长、副班长等有改课表权限者可改，后台成员权限可单独配置「是否允许修改课表」；边界：不动线上部署/发版、不动数据、不改其他模块），按新规 1 直接开工、不重复弹 ask。
