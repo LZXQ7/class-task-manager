@@ -271,6 +271,7 @@
        双段切换用 data-tab，不引入新组件；接口未部署时静默降级展示已有已读名单。 -->
   <bottom-sheet show="{{ackDetailShow}}" title="{{ackDetailTitle}}" tall bind:close="onAckDetailClose">
     <view class="ad">
+      <view class="ad-overview">已读 {{ackDetailAcked.length}} / {{ackDetailAcked.length + ackDetailUnacked.length}} 人</view>
       <view class="ad-tabs">
         <view data-pressable class="ad-tab {{ackDetailTab === 'unacked' ? 'on' : ''}}" data-tab="unacked" bindtap="onAckDetailTab" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">未读 {{ackDetailUnacked.length}}</view>
         <view data-pressable class="ad-tab {{ackDetailTab === 'acked' ? 'on' : ''}}" data-tab="acked" bindtap="onAckDetailTab" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">已读 {{ackDetailAcked.length}}</view>
@@ -279,7 +280,11 @@
       <block wx:else>
         <view wx:if="{{ackDetailTab === 'unacked'}}">
           <view wx:if="{{!ackDetailUnacked.length}}" class="ad-tip">没有未读成员</view>
-          <view wx:for="{{ackDetailUnacked}}" wx:key="key" class="ad-row"><text class="ad-seq">{{item.seq}}号</text><text class="ad-name">{{item.name}}</text></view>
+          <block wx:else>
+            <!-- 2026-12-20 方案3：一键复制未读名单（仅姓名脱敏；catchtap 防误触 onOpen/onResync） -->
+            <view wx:if="{{ackDetailCanCopy}}" data-pressable class="ad-copy" catchtap="onUnreadCopy" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制未读名单（仅姓名）</view>
+            <view wx:for="{{ackDetailUnacked}}" wx:key="key" class="ad-row"><text class="ad-seq">{{item.seq}}号</text><text class="ad-name">{{item.name}}</text></view>
+          </block>
         </view>
         <view wx:else>
           <view wx:if="{{!ackDetailAcked.length}}" class="ad-tip">还没有人确认</view>

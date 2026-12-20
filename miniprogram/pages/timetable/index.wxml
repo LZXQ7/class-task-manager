@@ -2,7 +2,7 @@
      「在弹层里滑到底 → 后面的页面跟着一起滑」就是这么来的。
      page-meta 的 page-style 是官方/社区验证的锁页面滚动方案（Vant Weapp 的 popup 同款）。
      ⚠️ 新增 / 改名的弹层 show 标志必须同步进下面表达式，否则 scripts/check-scroll-lock.js 会报错。 -->
-<page-meta page-style="{{(detailShow || formShow || weekPickerShow || shiftShow || calShow || cellActionShow || courseShow) ? 'overflow:hidden' : ''}}"></page-meta>
+<page-meta page-style="{{(detailShow || formShow || weekPickerShow || shiftShow || calShow || cellActionShow || courseShow || conflictShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
 <view class="page tt {{tClass}} {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}}">
 
@@ -14,6 +14,7 @@
       <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{hasTimetable}}" class="tt-nav-btn" bindtap="onCalOpen">校历</text>
       <!-- 2026-12-12 方案2：全学期课程总览，与校历并排；同样只在有课表时出现 -->
       <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{hasTimetable}}" class="tt-nav-btn" bindtap="onCourseOpen">课程</text>
+      <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{hasTimetable && conflictCount}}" class="tt-nav-btn conflict" bindtap="onConflictOpen">冲突{{conflictCount}}</text>
     </view>
   </nav-bar>
 
@@ -187,6 +188,7 @@
                   bindtap="onCell"
                   bindlongpress="onCellLongPress"
                 >
+                  <view wx:if="{{co.conflict}}" class="tt-cell-conflict">!</view>
                   <view wx:if="{{co.groupScope}}" class="tt-cell-tag">{{co.groupScope}} 组</view>
                   <view wx:elif="{{co.personal}}" class="tt-cell-tag personal-tag">个</view>
                   <text class="tt-cell-name">{{co.name}}</text>
@@ -384,6 +386,17 @@
   </bottom-sheet>
 
   <!-- 新增 / 编辑课次（管理员）或个人选修课（人人，最多 2 门） P3.1 -->
+  <bottom-sheet show="{{conflictShow}}" title="本周时间冲突（{{conflictCount}}）" bind:close="onConflictClose">
+    <view class="cf-wrap">
+      <view wx:if="{{!conflictList.length}}" class="cf-empty">本周没有检测到时间冲突</view>
+      <view wx:for="{{conflictList}}" wx:key="key" class="cf-row">
+        <text class="cf-day">周{{item.dayText}}</text>
+        <text class="cf-desc">{{item.desc}}</text>
+      </view>
+      <view wx:if="{{conflictList.length}}" class="cf-foot">仅为时间重叠提醒，不代表一定撞课；调课 / 放假以实际安排为准</view>
+    </view>
+  </bottom-sheet>
+
   <bottom-sheet show="{{formShow}}" title="{{formMode === 'elective' ? (form.electiveId ? '编辑选修课' : '添加选修课') : (form.sessionId ? '编辑课次' : '新增课次')}}" height="{{1080}}" bind:close="onFormClose">
     <view wx:if="{{form}}" class="ds-form">
       <view class="f-row">

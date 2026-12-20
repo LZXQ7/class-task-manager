@@ -498,12 +498,13 @@ Page({
   },
 
   /**
-   * 小工具入口：两个独立工具页都带当前查看班级，保证教职工切班后名单一致。
+   * 小工具入口：各独立工具页都带当前查看班级，保证教职工切班后名单一致。
    */
   onToolTap(e) {
     const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '';
     const url = key === 'lottery' ? '/pkg-tools/tool-lottery/index'
-      : (key === 'shuffle' ? '/pkg-tools/tool-shuffle/index' : '');
+      : (key === 'shuffle' ? '/pkg-tools/tool-shuffle/index'
+        : (key === 'aa' ? '/pkg-tools/tool-aa/index' : ''));
     if (!url) return;
     wx.navigateTo({ url: url + '?classId=' + (Number(this.data.viewClassId) || 0), fail: () => {} });
   },

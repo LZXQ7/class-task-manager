@@ -1,0 +1,41 @@
+/* AA 分账：主题令牌驱动，深浅色自动可读 */
+.aa-body { min-height: 100vh; padding-bottom: 40rpx; }
+.aa-card { margin: 24rpx 32rpx 0; padding: 28rpx 32rpx; }
+.aa-sec-t { font-size: 26rpx; line-height: 36rpx; font-weight: 600; color: var(--text-2); }
+.aa-field { display: flex; flex-direction: row; align-items: center; margin-top: 20rpx; }
+.aa-field-l { width: 96rpx; font-size: 28rpx; color: var(--text-1); }
+.aa-field-u { margin-left: 12rpx; font-size: 26rpx; color: var(--text-3); }
+.aa-input {
+  flex: 1; height: 72rpx; padding: 0 20rpx; box-sizing: border-box;
+  border: 1rpx solid var(--line-1); border-radius: 12rpx;
+  background: var(--fill-soft); color: var(--text-1); font-size: 30rpx;
+}
+.aa-input.err { border-color: var(--danger); }
+.aa-err { margin-top: 12rpx; margin-left: 96rpx; font-size: 22rpx; color: var(--danger); }
+.aa-step { display: flex; flex-direction: row; align-items: center; }
+.aa-step-btn {
+  width: 64rpx; height: 64rpx; line-height: 60rpx; text-align: center;
+  border: 1rpx solid var(--line-1); border-radius: 12rpx;
+  background: var(--fill-soft); color: var(--brand); font-size: 36rpx;
+}
+.aa-step-input {
+  width: 100rpx; height: 64rpx; line-height: 64rpx; text-align: center;
+  border: 1rpx solid var(--line-1); border-radius: 12rpx;
+  background: var(--fill-soft); color: var(--text-1); font-size: 30rpx;
+}
+.aa-tip { margin-top: 18rpx; font-size: 22rpx; line-height: 32rpx; color: var(--text-3); }
+.aa-empty { padding: 48rpx 0; text-align: center; color: var(--text-3); font-size: 26rpx; }
+.aa-row {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+  padding: 18rpx 0; border-bottom: 1rpx solid var(--line-1);
+}
+.aa-who { font-size: 28rpx; color: var(--text-1); }
+.aa-amt { font-size: 30rpx; font-weight: 600; color: var(--brand); }
+.aa-sum { margin-top: 20rpx; font-size: 24rpx; color: var(--text-2); }
+.aa-ops { display: flex; flex-direction: row; margin: 32rpx; }
+.aa-btn {
+  flex: 1; height: 88rpx; line-height: 88rpx; text-align: center; border-radius: 16rpx;
+  font-size: 28rpx; font-weight: 600;
+}
+.aa-btn.ghost { margin-right: 20rpx; border: 1rpx solid var(--line-1); color: var(--text-2); background: var(--fill-soft); }
+.aa-btn.primary { margin-left: 20rpx; color: #FFFFFF; background: var(--brand); }

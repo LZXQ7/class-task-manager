@@ -17,7 +17,7 @@ const theme = require('../../utils/theme');
 const noticeCopy = require('../../utils/notice-copy');
 // 2026-12-19 方案1：按天时间轴 + 相对时间（纯派生，不改 _all 真源与未读消费）
 const noticeTimeline = require('../utils/notice-timeline');
-
+const unreadCopy = require('../utils/notice-unread-copy');
 /** 左滑删除区总露出宽度（px，包含删除区本身 + 与卡片的间距；
  *  WXSS 里 .nt-del-zone 实际宽度更小，靠 right 留出间距） */
 const BTN_WIDTH = 88;
@@ -168,6 +168,7 @@ Page({
     ackDetailUnacked: [],
     ackDetailAcked: [],
     ackDetailLoading: false,
+    ackDetailCanCopy: false,
 
     /* 图片查看器（v0.7.14，截图② Shared-element Image Expansion）：
        点击缩略图 → 图片从缩略图位置连续放大到全屏，关闭时缩回原位置。
@@ -231,6 +232,7 @@ Page({
     // 仅在发生切换时重拉，避免每次切 Tab 都打接口。
     if (gView && gView !== Number(this._viewClassId)) {
       this._viewClassId = gView;
+      this.setData({ ackDetailShow: false, ackDetailCanCopy: false, ackDetailId: 0 });
       this.setData({ viewClassId: gView, viewClassName: '', navTitle: '通知' });
       this.load();
     }
@@ -558,7 +560,8 @@ Page({
     this.setData({
       ackDetailShow: true, ackDetailId: id, ackDetailTitle: title,
       ackDetailTab: 'unacked', ackDetailLoading: true,
-      ackDetailUnacked: [], ackDetailAcked: cachedAcked
+      ackDetailUnacked: [], ackDetailAcked: cachedAcked,
+      ackDetailCanCopy: !!(item && item.canSeeAck)
     });
     api.msgAckDetail(this._noticeArg(id), { toast: false })
       .then((r) => {
@@ -580,7 +583,20 @@ Page({
     const tab = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.tab) === 'acked' ? 'acked' : 'unacked';
     if (tab !== this.data.ackDetailTab) this.setData({ ackDetailTab: tab });
   },
-  onAckDetailClose() { this.setData({ ackDetailShow: false }); },
+  onAckDetailClose() { this.setData({ ackDetailShow: false, ackDetailCanCopy: false }); },
+
+  onUnreadCopy() {
+    const id = Number(this.data.ackDetailId) || 0;
+    const item = (this._all || []).find((x) => Number(x.id) === id) || null;
+    if (!this.data.ackDetailCanCopy || !item || !item.canSeeAck) return;
+    const text = unreadCopy.buildUnreadCopy(this.data.ackDetailUnacked, this.data.ackDetailTitle);
+    if (!text) { util.toast('没有未读成员'); return; }
+    wx.setClipboardData({
+      data: text,
+      success() { util.toast('未读名单已复制'); },
+      fail() { util.toast('复制失败，请重试'); }
+    });
+  },
 
   /** 系统事件动作通知：调课后按当前游标重排值日 / 演讲（后端一次性消费） */
   onResync(e) {
@@ -636,6 +652,7 @@ Page({
       this._deleting = false;
       this._flyId = null;
       if (this._openId === id) this._openId = null;
+      if (Number(this.data.ackDetailId) === id) this.setData({ ackDetailShow: false, ackDetailCanCopy: false, ackDetailId: 0 });
       notice.removeFromCache(id);       // 同步缓存，返回列表页它不会又冒出来
       // 2026-12-01：筛选栏未读数与角标同源，删掉未读后必须立刻重算（M1 同源多点漏改）。
       this._all = (this._all || []).filter((x) => x.id !== id);  // 全量视图也要摘掉，筛选切回来才不会复活

@@ -1,0 +1,42 @@
+<!-- AA 分账：整数分均摊 + 余数前 N 人 + 一键复制脱敏文本 -->
+<view class="page page-fade {{tClass}}">
+  <nav-bar title="AA 分账" show-back="{{true}}" bind:back="onBack" />
+
+  <view class="aa-body">
+    <view class="aa-card card">
+      <view class="aa-sec-t">输入</view>
+      <view class="aa-field">
+        <text class="aa-field-l">总额</text>
+        <input class="aa-input {{amountErr ? 'err' : ''}}" type="digit" value="{{amountInput}}" bindinput="onAmountInput" maxlength="10" placeholder="0.00" />
+        <text class="aa-field-u">元</text>
+      </view>
+      <view wx:if="{{amountErr}}" class="aa-err">金额格式不对，请输入如 10 或 10.5</view>
+      <view class="aa-field">
+        <text class="aa-field-l">人数</text>
+        <view class="aa-step">
+          <view class="aa-step-btn" data-dir="{{-1}}" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onStep">−</view>
+          <input class="aa-step-input" type="number" value="{{peopleInput}}" bindinput="onPeopleInput" maxlength="3" />
+          <view class="aa-step-btn" data-dir="{{1}}" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onStep">＋</view>
+        </view>
+      </view>
+      <view class="aa-tip">整数分均摊，除不尽的零头分给前面几位</view>
+    </view>
+
+    <view class="aa-card card">
+      <view class="aa-sec-t">分账结果</view>
+      <view wx:if="{{!shares.length}}" class="aa-empty">输入总额后自动计算</view>
+      <block wx:else>
+        <view wx:for="{{shares}}" wx:key="i" class="aa-row">
+          <text class="aa-who">第{{item.i}}人</text>
+          <text class="aa-amt">{{item.text}} 元</text>
+        </view>
+        <view class="aa-sum">合计 {{sumText}} 元 · 与总额一致</view>
+      </block>
+    </view>
+
+    <view class="aa-ops">
+      <view class="aa-btn ghost" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onClear">清空</view>
+      <view class="aa-btn primary" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onCopy">复制结果</view>
+    </view>
+  </view>
+</view>

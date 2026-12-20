@@ -36,7 +36,8 @@
       "name": "pkgTools",
       "pages": [
         "tool-lottery/index",
-        "tool-shuffle/index"
+        "tool-shuffle/index",
+        "tool-aa/index"
       ]
     }
   ],

@@ -17,13 +17,7 @@ const impersonate = require('../../utils/impersonate');
 const classScope = require('../../utils/class-scope');
 const theme = require('../../utils/theme');
 const motion = require('../../utils/motion');
-/*
- * v0.7.20 需求③「课程表左右切换添加动画」：复用值日页 / 手动排班页那套方向性过渡
- * （out 160ms 滑走 → 换数据 → in 220ms 滑入，class 与 keyframes 都在 app.wxss）。
- * ⚠️ 只借它的**动画**，**不借它的手势**：课表主体本身是 `scroll-x`，横向手势另有归属，
- *    挂 onSwipeStart 会和横向滚动抢方向（scripts/check-week-swipe.js ③ 明确断言
- *    「课表页不得挂 onSwipeStart」）。所以这里只有 onWeekChange / onPickWeek 走 swipe.shift。
- */
+// 只借 swipe 的动画不借手势（scroll-x 已有横向手势；check-week-swipe 禁挂 onSwipeStart）
 const swipe = require('../../utils/swipe');
 /** 列表过渡（A 组 ⇄ B 组）：机制/时长/可打断全在该模块，与 roster / duty 共用一份 */
 const listTransition = require('../../utils/list-transition');
@@ -34,6 +28,7 @@ const courseOverview = require('../../utils/course-overview');
 /** 课次详情「复制上课信息」文案单一真源（2026-12-15） */
 const courseCopy = require('../../utils/course-copy');
 const freeSlots = require('../../utils/free-slots');
+const scheduleConflict = require('../../utils/schedule-conflict');
 
 const SHIFT_TABS_ALL = [
   { key: 'week', text: '本周' },
@@ -192,6 +187,9 @@ Page({
     headH: 72,          // 表头高（rpx）
     showScrollHint: false, // 仅在出现周末列（需要横向滚动）时提示
     tip: '',
+    conflictCount: 0,
+    conflictList: [],
+    conflictShow: false,
     // 课表视图：'A'/'B' = 全体课 + 该组课；'' = 无 A/B 组 ⇒ 只看全体课；'ALL' = 手动选「全部」（A+B 全显示）。
     // ⚠️ 默认一律由 applyAuth 按账号自己的组下发，绝不把 'ALL' 当任何账号的默认值（2026-11-15 口径）。
     viewGroup: '',
@@ -363,21 +361,9 @@ Page({
       const p = (app && app.globalData && app.globalData.profile) || {};
       firstCounselor = p.groupTag === 'X';
       const isSuper = !!(app && app.isSuper && app.isSuper());
-      // ⚠️ hasTimetable 不在这里定：它已改由云端同步结果决定（_syncFromCloud 空列表 ⇒ false）。
-      //     applyAuth 会在 onShow/重校时反复执行，若在这里按 classId 写死会覆盖同步结论，
-      //     且其他班（示例班级B 等）导入课表后会被误拦进空态。
-      // 切班条可见范围（2026-10-09）：仅「辅导员」与「超管且处于切换测试账号态」展示；
-      // 真实超管（本人、未切换）与学生都不显示，锁定本班。
-      // canSwitchClass（周次条 / fab 菜单 / 空态 / 值日名单 classId）仍按 isCounselor || isSuper 放开，
-      // 保证真实超管看本班时功能完整（能换周、能临时调课）；**分组默认不看它**（见下方 ownGroup）。
+      // hasTimetable 由云端同步决定，不在此写死；切班条仅辅导员/切换态超管可见
       const switched = !!(app && app.globalData && app.globalData.switched);
-      // 默认分组视图（2026-11-15 用户改口径「所有人的账号都是一样，仅显示自己所在的组的课次」）：
-      //   · 有 A/B 组 ⇒ 全体课 + 自己组课（班委/副班长不再因角色看到 A+B 两组）；
-      //   · 无 A/B 组（辅导员 'X' / 超管 / 未分组班委）⇒ '' = 只看全体课，
-      //     与首页「今日/明日课次」的 _filterSessions 口径一致；**绝不回落 'ALL'**（旧实现
-      //     正是 `ownGroup || 'ALL'` 让无组账号默认看到 A+B 两组课，用户实锤）。
-      //   · 'ALL'（A+B 全显示）只由用户手动点弧形菜单「全部」得到，不作为任何账号的默认。
-      // 手动选过组（_groupPicked）后不再被默认值覆盖（手动切换能力保留）。
+      // 默认分组：有组⇒自己组，无组⇒只看全体课；ALL 仅手动可达，手动选过不被覆盖
       const ownGroup = this._defaultViewGroup(p);
       const patch = {
         isAdmin: !!(app && app.isAdmin && app.isAdmin()),
@@ -731,6 +717,11 @@ Page({
   onCourseClose() {
     this.setData({ courseShow: false, courseScope: 'all', courseTab: 'list', freeGroup: 'ALL' });
   },
+  onConflictOpen() {
+    if (!this.data.conflictCount) return;
+    this.setData({ conflictShow: true });
+  },
+  onConflictClose() { this.setData({ conflictShow: false }); },
   /** 快筛胶囊：只改展示派生，不动 courseAll 真源；与关键词搜索叠加生效 */
   onCourseScope(e) {
     const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'all');
@@ -839,26 +830,13 @@ Page({
     return null;
   },
 
-  /**
-   * 账号的默认分组视图（2026-11-15 用户定「所有人的账号都是一样，仅显示自己所在的组的课次」）。
-   * 抽成独立方法供门禁 `check-timetable-own-group.js` 真加载做行为断言。
-   *   · A/B 组 ⇒ 该组（含全体课）；
-   *   · 无 A/B 组（辅导员 'X'、超管、未分组班委）⇒ '' = 只看全体课。
-   * ⚠️ 绝不返回 'ALL'：'ALL' 只由用户手动切弧形菜单「全部」得到。
-   */
+  // 默认分组视图：A/B 组⇒该组，其余⇒只看全体课；'ALL' 仅手动可达
   _defaultViewGroup(p) {
     const tag = p && p.groupTag;
     return (tag === 'A' || tag === 'B') ? tag : '';
   },
 
-  /**
-   * 按「分组视图」过滤：
-   *   · 'A' / 'B' = 全体课 + 该组课；
-   *   · 'ALL'     = 手动选「全部」时的全班视图（A+B 都显示）——**仅手动可达**；
-   *   · ''        = 无组账号，只看全体课，绝不显示任何分组课。
-   * ⚠️ 旧实现 `if (!g || g === 'ALL') return courses` 把「无组」和「全部」混为一谈 ⇒
-   *    无组账号默认看到 A+B 两组课（副班长 / 辅导员 / 超管实锤），2026-11-15 拆分。
-   */
+  // 分组视图过滤：A/B=全体课+该组；ALL=全班；''=只看全体课（无组账号不显示分组课）
   _filterByGroup(courses) {
     const g = this.data.viewGroup;
     if (g === 'ALL') return courses;
@@ -1105,6 +1083,7 @@ Page({
   _build(courses, animate) {
     const wk = this.data.week;
     const visible = this._filterByGroup(courses || []);
+    const conflict = scheduleConflict.findConflicts(visible, this._ptArr || []);
     const hMap = {};
     (this._holidays || []).forEach(h => { hMap[h.date] = h; });
     const shList = this._shifts || [];
@@ -1136,15 +1115,7 @@ Page({
       });
     }
 
-    /*
-     * 显示哪些天：默认周一~周五；只要周末（周六 / 周日）有课就补上这两列
-     * ——「没课不显示周六日，调课后有课了则显示」（§43 需求④）。
-     * ⚠️ 判定按「整周全部课次」(courses) 而非当前分组视图(visible)：否则某一组有周末课、
-     *    另一组没有时，切换 A/B 会让网格在 5↔7 列跳变、横向滚动提示忽隐忽现，
-     *    连带把下方黄色提醒条顶上顶下（报障：切换 A/B 组黄色提醒位置不一样）。
-     *    这也符合 onMenuGroup 的 FLIP 设计——换组只改「哪些格子有内容」，不改行列几何。
-     *    仍排除「调出」的课：调出日的课已挪走，不该再撑出一列。
-     */
+    // 周末有课才补两列；判定按整周 courses 而非 visible，保证切 A/B 时列数不跳变
     const hasWeekend = (courses || []).some(c => !c.movedOut && Number(c.dayOfWeek) >= 6);
     const showDows = hasWeekend ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5];
     const colW = showDows.length <= 5
@@ -1152,16 +1123,7 @@ Page({
       : COL_W_WEEKEND;
     const dates = showDows.map(d => datesAll[d - 1]);
 
-    // 左列只显示节次号「1-N」，**不显示上课时间**（用户要求去掉时间行）
-    //
-    // 🔴 行数口径（2026-10-14 用户实锤后调整）：平时**一天就是五节大课**，
-    //   第 6 节是「书香校园」这类 45 分钟短课的特殊时段 —— 若无条件按配置画满，
-    //   没有第 6 节课的周次会多出一整行空格子（用户报「多了一节空行」）。
-    //   改为：**配置节次数与本周实际最高节次取大者** —— 本周没第 6 节课就不画第 6 行，
-    //   一旦有课自动出现。
-    //   ⚠️ 判定同样按「整周全部课次」(courses) 而非当前分组视图(visible)，与 hasWeekend 同理：
-    //   否则某一组有第6节课、另一组没有时，切组会让网格在 5↔6 行间跳动。
-    //   下限钉 1（整周无课时仍显示 1 行骨架，避免出现空白页头）。
+    // 行数 = 配置节次数与本周实际最高节次取大者（按整周 courses 判定，切组不跳行）
     const maxUsedPeriod = (courses || []).reduce((mx, c) => {
       if (c.movedOut) return mx;                 // 调出日的课已挪走，不该撑出这一行
       return Math.max(mx, Number(c.period) || 0);
@@ -1184,13 +1146,7 @@ Page({
       if (ci < 0) return;
       const cell = grid[p - 1][ci];
       const col = colorOf(c.courseId);
-      // 🔴 2026-11-11 修「已添加的选修课点不动、无法修改」：
-      //   早先这里逐字段重建 course 对象，把 _personalToCell() 造好的
-      //   personal / pid / mine 三个身份字段整个丢掉，还把 key 写成 sessionId
-      //   （选修课恒 0）、用 courseColor() 覆盖了选修课专属配色 ⇒ WXML 的
-      //   data-personal / data-pid 渲染成空、data-sid=0，onCell 把它当空格子静默 return。
-      //   改为**基于原对象浅拷贝**，身份字段（含以后新增的）一律透传；
-      //   其余显式字段保持原口径，普通课渲染零回归。
+      // 基于原对象浅拷贝，personal/pid/mine 身份字段透传（选修课可点，2026-11-11 修）
       cell.courses.push(Object.assign({}, c, {
         key: c.personal ? ('p' + c.pid) : c.sessionId,   // wx:key：个人选修课用 'p'+pid，不与全班课次撞
         sessionId: c.sessionId,
@@ -1219,6 +1175,7 @@ Page({
         period: p,
         bg: c.personal ? c.bg : col.bg,                  // 选修课专属配色不被 courseColor 覆盖
         fg: c.personal ? c.fg : col.fg,
+        conflict: !!conflict.keys[String(c.personal ? ('p' + c.pid) : c.sessionId)],
         // A 组 ⇄ B 组 FLIP 的内联样式落点（v0.7.21 需求⑤）；wxml 用 style="background:{{co.bg}};{{co.flip}}"
         flip: ''
       }));
@@ -1251,6 +1208,8 @@ Page({
       dateWidth: showDows.length * colW,
       showScrollHint: showDows.length > 5,
       tip: tips.join('  ·  '),
+      conflictCount: conflict.count,
+      conflictList: conflict.conflicts,
       courseTab: 'list',
       freeGroup: 'ALL',
       freeSlots: freeOf('ALL')
@@ -1258,17 +1217,7 @@ Page({
 
     if (!animate) { this.setData(patch(), () => this._fitHeight()); return; }
 
-    /*
-     * A 组 ⇄ B 组：网格整体重建（onMenuGroup 里直接 _build，不重新请求），
-     * 用 FLIP 让**两个视图都有的课**（全体课）飞到新位置，只在目标视图出现的课从下方淡入。
-     * 位置只用 top —— 课表主体是 scroll-x，横向偏移不在过渡范围内；而且换组只改变
-     * 「哪些格子有内容」，不改变行列几何（除非本组课多出一列周末，那时横向是跳变的，
-     * 这是横向滚动容器本身的限制，不在这条过渡的职责里）。
-     *
-     * ⚠️ 已知取舍：离场块是**瞬时移除**。网格没有「行高」可塌缩（把单个格子的高度塌掉会把
-     *    同一行其余格子一起拉开），而 max-height 并集渲染要把新旧两套 grid 拼成一张，
-     *    代价远大于收益。观众要看到的是「留下来的课在飞、新来的课在长」，这一条已经满足。
-     */
+    // A⇄B 切组 FLIP：全体课飞到新位置，新出现的课淡入，离场块瞬时移除
     const lt = listTransition;
     const tk = (this._ttFlipToken = (this._ttFlipToken || 0) + 1);
     // 新对象一律带 flip=''，避免上一次的残留样式跟着重建的对象一起渲染

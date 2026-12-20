@@ -79,6 +79,12 @@
           <text class="ci-tool-name">随机排序</text>
           <text class="ci-tool-sub">顺序 · 分组</text>
         </view>
+        <!-- 2026-12-20 方案2：AA 分账计算器（整数分均摊，纯本地零请求） -->
+        <view data-pressable data-key="aa" class="ci-tool" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onToolTap">
+          <view class="ci-tool-ic"><app-icon name="tag" variant="brand" size="{{40}}" /></view>
+          <text class="ci-tool-name">AA 分账</text>
+          <text class="ci-tool-sub">均摊 · 复制</text>
+        </view>
       </view>
     </view>
 

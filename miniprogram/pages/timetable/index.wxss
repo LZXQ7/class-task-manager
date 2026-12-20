@@ -1,6 +1,20 @@
 .tt { min-height: 100vh; }
 .tt-nav-right { display: flex; align-items: center; }
 .tt-nav-btn { font-size: 30rpx; color: var(--brand); padding: 0 16rpx; }
+/* 2026-12-20 方案1：冲突入口与格子角标（轻量警示色，深浅色可读） */
+.tt-nav-btn.conflict { color: var(--danger); }
+.tt-cell-conflict {
+  position: absolute; top: 4rpx; right: 4rpx; z-index: 2;
+  width: 30rpx; height: 30rpx; line-height: 30rpx; text-align: center;
+  border-radius: 50%; background: var(--danger); color: #FFFFFF;
+  font-size: 20rpx; font-weight: 700;
+}
+.cf-wrap { padding: 8rpx 8rpx 24rpx; }
+.cf-empty { padding: 60rpx 0; text-align: center; color: var(--text-3); font-size: 26rpx; }
+.cf-row { display: flex; flex-direction: row; align-items: flex-start; padding: 18rpx 0; border-bottom: 1rpx solid var(--line-1); }
+.cf-day { flex: none; width: 96rpx; font-size: 26rpx; color: var(--brand); }
+.cf-desc { flex: 1; font-size: 26rpx; line-height: 38rpx; color: var(--text-1); }
+.cf-foot { margin-top: 24rpx; font-size: 22rpx; line-height: 34rpx; color: var(--text-3); }
 
 .tt-wrap { padding: 0 32rpx; }
 

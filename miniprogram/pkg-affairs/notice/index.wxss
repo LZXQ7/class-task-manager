@@ -656,3 +656,18 @@
   font-size: 27rpx;
   color: var(--text-1);
 }
+/* 2026-12-20 方案3：已读概览 + 未读名单复制入口（主题令牌深浅色可读） */
+.ad-overview {
+  margin-bottom: 16rpx;
+  font-size: 24rpx;
+  color: var(--text-2);
+}
+.ad-copy {
+  display: inline-block;
+  margin: 0 0 16rpx;
+  padding: 12rpx 24rpx;
+  border-radius: 999rpx;
+  background: var(--brand-light);
+  color: var(--brand);
+  font-size: 24rpx;
+}

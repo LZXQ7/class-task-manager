@@ -194,7 +194,7 @@ const MUT = [
   { name: '周次直跳不走切周链', file: 'js', from: "this.setData({ courseShow: false });\n    if (!(wk >= 1 && wk <= Number(this.data.totalWeeks))) return;\n    this.onWeekChange({ detail: { week: wk } });", to: "this.setData({ courseShow: false });\n    this.setData({ week: wk });" },
   { name: 'nav 按钮改绑空方法', file: 'wxml', from: 'bindtap="onCourseOpen">课程</text>', to: 'bindtap="noop">课程</text>' },
   { name: '周次胶囊改成冒泡', file: 'wxml', from: 'data-week="{{w}}" catchtap="onCourseWeekTap"', to: 'data-week="{{w}}" bindtap="onWeekChange"' },
-  { name: '滚动锁漏掉 courseShow', file: 'wxml', from: '|| courseShow) ?', to: ') ?' },
+  { name: '滚动锁漏掉 courseShow', file: 'wxml', from: '|| courseShow || conflictShow) ?', to: '|| conflictShow) ?' },
   { name: '详情进度行移除', file: 'wxml', from: '<text class="k">学期进度</text>', to: '<text class="k">说明</text>' },
   { name: '抽屉样式写死颜色', file: 'wxss', from: '.co-wrap {', to: '.co-wrap { color: #EAF1FF;' },
   { name: '总览不按分组隔离', file: 'util', from: 'if (!inGroup(it)) return;', to: '' },
