@@ -296,7 +296,7 @@ Page({
     addMembers: [],          // 名单（已滤教职工/停用；taken = 已在该课次）
     addBusy: false,
 
-    /* 一键生成 / AI 排班（DeepSeek） */
+    /* 一键生成 / 智能排班（DeepSeek） */
     aiShow: false,
 
     /* ── 排班方式（岗位槽，2026-10-28）──────────────────────────
@@ -345,7 +345,7 @@ Page({
     aiModel: '',
     aiHasKey: true,
     aiPlan: [],
-    aiCleaningPlan: [],      // 保洁不进 AI 计划，单独回传用于预览展示
+    aiCleaningPlan: [],      // 保洁不进智能排班计划，单独回传用于预览展示
     aiWarnings: [],
     aiNotes: '',
     aiSkipSeqs: [],
@@ -708,7 +708,7 @@ Page({
     /*
      * 需求①「切换页面若无变化则无需重载」：Tab 切换回来时，只要上一次数据还很新鲜
      * （STALE_MS 内拉过），就直接复用已渲染的内容、连请求都不发 —— 切回来是「秒显」。
-     * 显式写操作（生成 / 发布 / 撤回 / 清空 / 换人 / AI 应用）走 `load(true)` 强制刷新。
+     * 显式写操作（生成 / 发布 / 撤回 / 清空 / 换人 / 智能方案应用）走 `load(true)` 强制刷新。
      */
     const now = Date.now();
     if (!force && this._hasData && this._lastLoad && now - this._lastLoad < STALE_MS) {
@@ -1554,7 +1554,7 @@ Page({
     return true;
   },
 
-  /* ---------------- 管理员 · 一键生成（序号轮转 / AI） ---------------- */
+  /* ---------------- 管理员 · 一键生成（序号轮转 / 智能） ---------------- */
   onAiOpen() {
     this.setData({
       aiShow: true, aiBusy: false, aiError: '', aiDiag: null,
@@ -2018,7 +2018,7 @@ Page({
     api.scheduleAiPlan({
       week: this.data.week,
       text: this.data.aiText
-    }, { loading: 'AI 生成中' })
+    }, { loading: '智能生成中' })
       .then((r) => {
         const plan = ((r && r.plan) || []).map(p => Object.assign({}, p, {
           namesText: (p.names || []).join('、') || '未排'
@@ -2039,7 +2039,7 @@ Page({
           aiSkipSeqs: (r && r.skipSeqs) || [],
           aiModel: (r && r.model) || this.data.aiModel
         });
-        if (!plan.length) util.toast('AI 没有给出可用的排班，请换个说法');
+        if (!plan.length) util.toast('没有给出可用的排班，请换个说法');
       })
       // 关键：不要吞掉错误。以前这里什么都不显示，用户只看到弹层没反应，
       // 完全无从下手排查。现在把云函数回的真实文案留在弹层里，可复制。
@@ -2052,7 +2052,7 @@ Page({
     this._invalidateManual();
     api.scheduleAiApply({
       week: this.data.week,
-      // 把原始 AI 指令文本一并带上：服务端据此重新解析「X号替换Y号」替班，保证落库与预览一致
+      // 把原始指令文本一并带上：服务端据此重新解析「X号替换Y号」替班，保证落库与预览一致
       text: this.data.aiText,
       plan: this.data.aiPlan.map(p => ({ sessionId: p.sessionId, memberSeqs: p.memberSeqs })),
       // 「保持原样」的课次必须显式告诉服务端，否则会被当成空计划重排
@@ -2061,7 +2061,7 @@ Page({
     }, { loading: '写入中' })
       .then((r) => {
         this.setData({ aiBusy: false, aiShow: false, aiPlan: [] });
-        let msg = '已按 AI 方案排 ' + ((r && r.created) || 0) + ' 条值日';
+        let msg = '已按方案排 ' + ((r && r.created) || 0) + ' 条值日';
         if (r && r.warnings && r.warnings.length) msg += '（有 ' + r.warnings.length + ' 条提醒）';
         if (r && r.resetPublish) msg += '；本周已退回待发布，请重新发布';
         util.toast(msg);
@@ -2072,7 +2072,7 @@ Page({
 
   onAiDiscard() { this.setData({ aiPlan: [], aiCleaningPlan: [], aiWarnings: [], aiNotes: '', aiSkipSeqs: [], aiError: '' }); },
 
-  /** 不用 AI：直接按序号轮转生成（原有逻辑） */
+  /** 不用智能方案：直接按序号轮转生成（原有逻辑） */
   onGenerate() {
     if (this._busyGate()) return;
     /*

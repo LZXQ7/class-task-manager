@@ -80,7 +80,7 @@ mutate('凭证筛选忽略 filter',
   MONEY.replace("f === 'with' ? hasVoucher(r) : (f === 'without' ? !hasVoucher(r) : true)", 'true'),
   (v) => load(v).voucherSummary(records, 'with').count === 3);
 mutate('切班不再复位凭证筛选',
-  PAGE_JS.replace("this.setData({ feeViewClassId: id, feeMonthOpen: {}, feeVoucher: 'all' });", "this.setData({ feeViewClassId: id, feeMonthOpen: {} });"),
+  PAGE_JS.replace("this.setData({ feeViewClassId: id, feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month' });", "this.setData({ feeViewClassId: id, feeMonthOpen: {} });"),
   (v) => !/onFeeClassPick[\s\S]{0,600}feeVoucher: 'all'/.test(v));
 mutate('复制汇总按钮被删',
   PAGE_WXML.replace('catchtap="onFeeCopySummary"', 'catchtap="onFeeCopySummaryGone"'),

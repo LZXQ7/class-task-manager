@@ -15,6 +15,8 @@ const notice = require('../../utils/notice');
 const theme = require('../../utils/theme');
 // 2026-12-15 方案2：通知正文复制单一真源（折叠态可读全字段，catchtap 不消费未读）
 const noticeCopy = require('../../utils/notice-copy');
+// 2026-12-19 方案1：按天时间轴 + 相对时间（纯派生，不改 _all 真源与未读消费）
+const noticeTimeline = require('../utils/notice-timeline');
 
 /** 左滑删除区总露出宽度（px，包含删除区本身 + 与卡片的间距；
  *  WXSS 里 .nt-del-zone 实际宽度更小，靠 right 留出间距） */
@@ -84,9 +86,11 @@ function isUnreadForMe(x) {
   return !x.acked && !x.isPublisher && x.forMe !== false;
 }
 
-/** 给每条通知补上滑动 / 折叠 / 飞入回收站需要的字段 */
+/** 给每条通知补上滑动 / 折叠 / 飞入回收站需要的字段（2026-12-19 起同时派生按天时间轴）。
+ *  时间轴在**唯一装饰出口** withSwipe 里做，筛选 / 搜索 / 一键已读 / 左滑删除都走这里，
+ *  不会出现「某条路径没派生」的口径漂移（M1）；_all 全量真源始终不被改写。 */
 function withSwipe(list) {
-  return (list || []).map(x => Object.assign({}, x, {
+  return noticeTimeline.withTimeline(list).map(x => Object.assign({}, x, {
     offset: 0, swiping: false, expanded: false,
     flying: false, wrapStyle: '', flyStyle: ''
   }));

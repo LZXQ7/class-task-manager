@@ -928,7 +928,7 @@ chk(/eve:\s*\{\s*label:\s*'晚上',\s*start:\s*'18:00',\s*end:\s*'21:00'/.test(b
 }); chk(!/<segmented\b[\s\S]*?leaveSlot/.test(leaveWxmlCode), '旧的四选一 segmented(leaveSlot) 已移除（多时段制不再单选）'); const tapFn = /onPeriodTap\(e\)\s*\{([\s\S]*?)\n  \},/.exec(leaveJs); chk(!!tapFn, '能定位 onPeriodTap');
 if (tapFn) { const b = tapFn[1]; chk(/e\.currentTarget\.dataset\.k/.test(b), '读 e.currentTarget.dataset.k（chip 是 tap 视图，key 放 data-k）'); chk(/k === 'all'[\s\S]{0,80}_setLeavePeriods\(\[\]\)/.test(b),
 '「全天」= 清空选择（[] ⇒ 后端判整天假）'); chk(/\['am', 'pm', 'eve'\]\.indexOf\(k\) < 0\) return/.test(b), '⚠️ 非法 key 先过白名单再改（防止拼出非法 periods 到后端）'); chk(/_setLeavePeriods\(/.test(b), '点选统一走 _setLeavePeriods（改档位只有单一入口）'); }
-const setFn = /_setLeavePeriods\(arr\)\s*\{([\s\S]*?)\n  \},/.exec(leaveJs); chk(!!setFn, '能定位 _setLeavePeriods'); if (setFn) { const b = setFn[1]; chk(/norm\.indexOf\(k\) < 0/.test(b), '⚠️ periods 去重（同一档不能出现两次）');
+const setFn = /_setLeavePeriods\(arr(?:, cb)?\)\s*\{([\s\S]*?)\n  \},/.exec(leaveJs); chk(!!setFn, '能定位 _setLeavePeriods'); if (setFn) { const b = setFn[1]; chk(/norm\.indexOf\(k\) < 0/.test(b), '⚠️ periods 去重（同一档不能出现两次）');
 chk(/leavePeriodHint:\s*hint/.test(b), '提示文案走 periodRangeText（固定顺序 + 相邻合并，与点选先后无关）'); chk(/periodAllOn|periodAmOn|periodPmOn|periodEveOn/.test(b), '四个 chip 的选中态由 periods 反推（单一数据源，不另存布尔）'); }
 const applyFn = /api\.leaveApply\(\{([\s\S]*?)\}, \{ toast: false \}\)/.exec(leaveJs); chk(!!applyFn, '能定位 leaveApply 调用'); if (applyFn) { chk(/periods,/.test(applyFn[1]),
 '⚠️ 提交 payload 带 periods 数组（权威字段；不再传 slot.start/end）'); }
@@ -953,7 +953,7 @@ push(/eve:\s*\{\s*label:\s*'晚上',\s*start:\s*'18:00',\s*end:\s*'21:00'/.test(
 ['all', 'am', 'pm', 'eve'].forEach((k) => { push(new RegExp('data-k="' + k + '"[^>]*bindtap="onPeriodTap"').test(vLeaveWxmlCode)); }); push(!/<segmented\b[\s\S]*?leaveSlot/.test(vLeaveWxmlCode));
 const tf = /onPeriodTap\(e\)\s*\{([\s\S]*?)\n  \},/.exec(vLeaveJs); push(!!tf); if (tf) { const b = tf[1]; push(/e\.currentTarget\.dataset\.k/.test(b)); push(/k === 'all'[\s\S]{0,80}_setLeavePeriods\(\[\]\)/.test(b));
 push(/\['am', 'pm', 'eve'\]\.indexOf\(k\) < 0\) return/.test(b)); push(/_setLeavePeriods\(/.test(b)); }
-const sf = /_setLeavePeriods\(arr\)\s*\{([\s\S]*?)\n  \},/.exec(vLeaveJs); push(!!sf); if (sf) { const b = sf[1]; push(/norm\.indexOf\(k\) < 0/.test(b)); push(/leavePeriodHint:\s*hint/.test(b));
+const sf = /_setLeavePeriods\(arr(?:, cb)?\)\s*\{([\s\S]*?)\n  \},/.exec(vLeaveJs); push(!!sf); if (sf) { const b = sf[1]; push(/norm\.indexOf\(k\) < 0/.test(b)); push(/leavePeriodHint:\s*hint/.test(b));
 push(/periodAllOn|periodAmOn|periodPmOn|periodEveOn/.test(b)); }
 const ap = /api\.leaveApply\(\{([\s\S]*?)\}, \{ toast: false \}\)/.exec(vLeaveJs); push(!!ap); if (ap) push(/periods,/.test(ap[1])); push(/const \{ startDate, endDate, leavePeriods/.test(vLeaveJs));
 push(/const periods = leavePeriods \|\| \[\];/.test(vLeaveJs)

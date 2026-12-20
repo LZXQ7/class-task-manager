@@ -47,6 +47,9 @@ const EMPTY_LEAVE = [
 
 /** 在一个 src 版本上回放「切 tab → 列表内容」，返回各步结果 */
 function replay(src, all) {
+  // 2026-12-19：withSwipe 在唯一装饰出口派生时间轴；回放只关心筛选口径，
+  // 注入等价桩让抽段函数可在隔离环境运行（真时间轴由 check-notice-timeline.js 真跑）。
+  global.noticeTimeline = { withTimeline: (l) => Array.isArray(l) ? l.slice() : [] };
   const vis = method('_visible', src);
   const filt = method('onFilter', src);
   const apply = method('_applyFilter', src);   // 2026-12-06：分类切换改走统一落点

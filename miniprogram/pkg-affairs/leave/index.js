@@ -9,6 +9,8 @@ const api = require('../../utils/api');
 const util = require('../../utils/util');
 const request = require('../../utils/request');
 const theme = require('../../utils/theme');
+// 2026-12-19 方案3：今日课次预填直达（白名单解析，假条必传与冲突校验原样保留）
+const courseQuick = require('../utils/course-quick-action');
 
 /** 左滑删除区总露出宽度（px），与通知页 BTN_WIDTH 同口径 */
 const LV_BTN_WIDTH = 88;
@@ -165,14 +167,21 @@ Page({
       ? [{ key: 'apply', text: '我的申请' }, { key: 'approve', text: '审批' }]
       : [{ key: 'apply', text: '我的申请' }];
     this._conflictSeq = 0;
+    /* 2026-12-19 方案3：从首页今日课次直达时的预填——日期/时段都经白名单校验，
+       非法值回落默认「今天 + 全天」；预填只改表单展示态，冲突校验与假条必传一步不省。 */
+    const pre = courseQuick.parseLeavePrefill(options);
+    const preDate = pre.date || today;
     this.setData({
       canApprove, tab, segOpts,
-      startDate: today,
-      endDate: today,
+      startDate: preDate,
+      endDate: preDate,
       quickOpts,
-      quickKey: 'today',
+      quickKey: preDate === today && !pre.periods.length ? 'today' : '',
       maxDate: ymd(new Date(now.getFullYear() + 1, now.getMonth(), now.getDate()))
-    }, () => this._loadConflicts());
+    }, () => {
+      if (pre.periods.length) this._setLeavePeriods(pre.periods, () => this._loadConflicts());
+      else this._loadConflicts();
+    });
   },
 
   onUnload() { theme.unmount(this); },
@@ -378,7 +387,7 @@ Page({
   },
 
   /** 多时段选择：全天与半天互斥；上午/下午/晚上 任意组合（含跳段）。统一过白名单。 */
-  _setLeavePeriods(arr) {
+  _setLeavePeriods(arr, cb) {
     const norm = [];
     (arr || []).forEach((k) => {
       if (['am', 'pm', 'eve'].indexOf(k) >= 0 && norm.indexOf(k) < 0) norm.push(k);
@@ -395,7 +404,7 @@ Page({
       periodPmOn: norm.indexOf('pm') >= 0,
       periodEveOn: norm.indexOf('eve') >= 0,
       leavePeriodHint: hint
-    });
+    }, cb);
   },
 
   onPeriodTap(e) {

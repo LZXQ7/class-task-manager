@@ -33,6 +33,8 @@ function fails(S) {
   const wxml = S.wxml;
 
   need(S.util.indexOf('function buildRoomChangeStrips(sessions, mins)') >= 0, '缺 buildRoomChangeStrips 单一真源');
+  need(S.util.indexOf('function isLunchBreakGap(prevEndMin, nextStartMin)') >= 0, '缺午休跨越判定单一真源');
+  need(S.util.indexOf('!isLunchBreakGap(pe, ns)') >= 0, '通勤细带未排除午休跨越');
   need(!/\b(wx\.|require\(|api\.|getApp\()/.test(S.util), '细带真源引入运行时依赖（应为纯函数）');
   need(js.indexOf("require('../../utils/room-change-strip')") >= 0, '首页未 require 细带真源');
   need(js.indexOf('roomStrip.buildRoomChangeStrips(') >= 0 && js.indexOf(')), minsOfTime)') >= 0,
@@ -65,6 +67,14 @@ function fails(S) {
   need(three[1].roomChangeStrip === '换教室·课间40分钟' && three[2].roomChangeStrip === '换教室·课间30分钟',
     '多段换教室未逐相邻对派生');
   need(m.buildRoomChangeStrips([a, b], null).every(x => x.roomChangeStrip === ''), '无时间解析器时应不派生（防假绿）');
+  // 2026-12-19：上午末节→下午首节跨午休不显示，其余相邻异教室仍显示
+  const noon = row('410', '11:10', '12:00');
+  const afternoon = row('312', '13:00', '13:50');
+  need(m.buildRoomChangeStrips([noon, afternoon], mins)[1].roomChangeStrip === '', '跨午休不应显示换教室细带');
+  need(m.isLunchBreakGap(12 * 60, 13 * 60) === true && m.isLunchBreakGap(11 * 60, 12 * 60) === false,
+    '午休边界判定口径错误（am.end=12:00 / pm.start=13:00）');
+  need(m.buildRoomChangeStrips([noon, row('312', '12:30', '13:20')], mins)[1].roomChangeStrip === '换教室·课间30分钟',
+    '非午休相邻异教室仍应显示细带');
   return out;
 }
 
@@ -89,7 +99,9 @@ variant('去掉异教室比较', V => { V.util = V.util.replace('from !== to', '
 variant('去掉正间隙守卫', V => { V.util = V.util.replace('ns > pe', 'true'); });
 variant('去掉选修排除', V => { V.util = V.util.replace('!cur.isPersonal && !prev.isPersonal', 'true'); });
 variant('细带样式被删', V => { V.wxss = V.wxss.replace('.course-room-strip {', '.course-room-strip-off {'); });
+variant('午休跨越判定被绕过', V => { V.util = V.util.replace('!isLunchBreakGap(pe, ns)', 'true'); });
+variant('午休开始边界被放宽', V => { V.util = V.util.replace('nextStartMin >= LUNCH_BEGIN', 'nextStartMin >= 0'); });
 
-console.log('变异自证：' + caught + '/8 抓到');
-if (base.length || caught !== 8) { console.log('[FAIL] 通勤细带门禁未通过'); process.exit(1); }
+console.log('变异自证：' + caught + '/10 抓到');
+if (base.length || caught !== 10) { console.log('[FAIL] 通勤细带门禁未通过'); process.exit(1); }
 console.log('[PASS] 通勤细带门禁 静态 + 行为回放 + 变异自证 全部通过');

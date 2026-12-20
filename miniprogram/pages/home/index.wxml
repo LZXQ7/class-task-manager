@@ -504,6 +504,12 @@
                预览与「一键复制」读同一个 text（拆行只是显示），不会「看到的≠复制的」。 -->
           <text wx:for="{{courseInfoLines}}" wx:key="index" class="ci-line">{{item}}</text>
         </view>
+        <!-- 2026-12-19 方案3：从今日课次直达请假 / 换班，日期与节次已在点开课次时预填；
+             放在内容区而非 footer，避免与既有「去考勤 / 复制课堂情况」挤成一行。 -->
+        <view class="ci-quick">
+          <view data-pressable class="ci-quick-btn" catchtap="onCourseQuickLeave" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">一键请假</view>
+          <view wx:if="{{canShift}}" data-pressable class="ci-quick-btn ghost" catchtap="onCourseQuickShift" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">换班</view>
+        </view>
       </block>
     </view>
     <view slot="footer" class="ci-foot">
@@ -529,6 +535,11 @@
       <view class="cb-row"><text class="cb-k">分组</text><text class="cb-v">{{courseBrief.groupScope ? courseBrief.groupScope + ' 组' : '全体'}}</text></view>
       <!-- 2026-12-16 方案2：全员可见的纯本地复制次按钮（catchtap 不误关弹层、不发请求、不写库） -->
       <view data-pressable class="cb-copy" catchtap="onCourseBriefCopy" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制上课信息</view>
+      <!-- 2026-12-19 方案3：普通成员也能从课次直达请假（换班入口仅有权者显示） -->
+      <view class="cb-quick">
+        <view data-pressable class="cb-quick-btn" catchtap="onCourseQuickLeave" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">一键请假</view>
+        <view wx:if="{{canShift}}" data-pressable class="cb-quick-btn ghost" catchtap="onCourseQuickShift" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">换班</view>
+      </view>
     </view>
   </bottom-sheet>
 

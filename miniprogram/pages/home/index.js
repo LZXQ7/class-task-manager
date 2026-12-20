@@ -19,6 +19,20 @@ const leaveCopy = require('../../utils/leave-copy');
 const courseCopy = require('../../utils/course-copy');
 // 2026-12-18 通勤细带真源（只读派生）
 const roomStrip = require('../../utils/room-change-strip');
+/** 2026-12-19 方案3：今日课次一键请假/换班预填（只读派生，真源在分包 utils/course-quick-action，
+ *  首屏体积紧张，这里只保留一行派生；请假页解析与校验仍走同一真源）。 */
+function quickPrefillOf(s) {
+  const st = String((s && s.periodTime && s.periodTime.start) || '');
+  const m = /^(\d{1,2}):/.exec(st);
+  const h = m ? +m[1] : -1;
+  const key = h < 0 ? '' : (h < 12 ? 'am' : (h < 18 ? 'pm' : 'eve'));
+  return {
+    date: util.todayStr(),
+    periods: key ? [key] : [],
+    sessionId: Number(s && s.sessionId) || Number(s && s.id) || 0,
+    courseName: String((s && s.name) || '')
+  };
+}
 
 /* 首页不再消费 remote-config 的 homeBanner：远程配置仍在 app.js 全局拉取，
  * 只是顶部横幅随 2026-11-28 作业功能下线一并移除。 */
@@ -251,6 +265,8 @@ Page({
     /** 2026-12-05：普通成员点今日课次弹出的只读课次信息（班委仍直达「课堂情况」） */
     courseBriefShow: false,
     courseBrief: {},
+    /** 2026-12-19 方案3：点开课次时现算的请假/换班预填（只读，不写课表真源） */
+    courseQuickPrefill: { date: '', periods: [], sessionId: 0, courseName: '' },
     courseInfoLoading: false,
     /** 组好的整段文本（一键复制的内容；**唯一真源**，弹层显示与复制都用它） */
     courseInfoText: '',
@@ -448,15 +464,9 @@ Page({
   },
 
   /**
-   * 班委行动卡（2026-11-30）：汇总「需要本人决策」的两类动作。
-   * · 请假数只取 api.leavePendingList（审批人 = 班长/副班长/超管），换班数只取 api.adjustPending
-   *   （确认人 = 生活委员/超管）；**不拿 dutyToday.pendingSwapCount 冒充**——后者对非超管统计的是
-   *   本人相关申请，不是待本人确认的队列。
-   * · 权限沿用后端：超管保持全库口径，其余角色由后端按本班收口；前端只用 app.canApprove /
-   *   app.canSchedule 做入口门控，不传伪造 classId，不放大任何接口权限。
-   * · 两条请求独立静默、不 await、不阻塞 dutyToday 首屏；onShow 重复进入用 _actInFlight 拦截。
-   * · 身份/班级在请求期间变化 → 用序号丢弃旧响应并补拉一次，防串号与残留。
-   * · 失败保留上次成功数字与更新时间并标注失败，绝不清零伪装成「暂无」。
+   * 班委行动卡：请假数取 leavePendingList、换班数取 adjustPending（不拿 pendingSwapCount 冒充）；
+   * 权限沿用后端，前端只做入口门控；两请求静默并行不阻塞首屏，序号丢弃旧响应防串号，
+   * 失败保留上次数字并标注失败、绝不清零。
    */
   _loadCommitteeActions() {
     const app = getApp();
@@ -565,12 +575,17 @@ Page({
     // ⚠️ 辅导员（X 组）**不**给：他们的视角是隐藏学生功能的（见上面 isCounselor 注释），
     //    首页连今日课次都看不到，自然也不该有这个弹窗。
     const canCourseInfo = canLeave && !isCounselor;
+    // 2026-12-19 方案3：换班入口只给有调课权者看（与课表 onCellAction 同一口径）；
+    // 这里只控按钮显隐，目标页仍会再拦一次，前端不代替后端授权（M1）。
+    const prof = (app && app.globalData && app.globalData.profile) || {};
+    const canShift = !!(prof.canShift || (app && app.isSuper && app.isSuper()));
     const patch = {
       canViewClass, isCounselor,
       showPins,
       canLeave,
       showLeaveHome,
       canCourseInfo,
+      canShift,
       leaveHomeMode: isCounselor ? 'counselor' : 'class',
     };
     if (rt) { patch.adminTag = rt.text; patch.adminTier = rt.tier; }
@@ -680,22 +695,8 @@ Page({
   },
 
   /**
-   * 请假卡落地（2026-10-09 修「上午请假过了时间仍显示请假」）。
-   *
-   * 🔴 **这里原来只读 `stat`（日期口径），把后端返回的 `now` 整个丢了** ——
-   *    而 `now` 才是「此刻真在请假时段内」的实时口径。于是上午请假的人到了下午
-   *    卡片上仍然是请假（用户实拍）。后端 2026-10-08 定的口径分层是对的，
-   *    是**首页没用上实时那一套**。
-   *
-   * ⚠️ **数字走实时、名单走日期**（用户 2026-10-09 定）：
-   *    `stat`（今天有生效请假的全列，**含已过时段**）仍给名单 ——
-   *    否则「上午请假、现在已回来」的人会从名单里凭空消失，用户会以为漏了记录；
-   *    已过时段的那几行标 `over: true`（wxml 显示「已过时段」角标）。
-   *    ⚠️ 代价是「卡片数字 ≠ 名单行数」—— 这是**有意的**，与 roster 页
-   *    「今日请假 N 人」的口径分层同源（同一个人身上两个数字各有各的用处）。
-   *
-   * 🔴 老后端没返 `now` 时**不能**回落到 `stat`（那正是这个 bug）——
-   *    宁可不显示数字也不能显示错的。
+   * 请假卡：数字走实时口径 r.now、名单走日期口径 r.stat（含已过时段并标 over）。
+   * 老后端缺 now 时宁可不显示数字，也不能回落 stat（那正是历史 bug 根因）。
    */
   _setLeaveHomeClass(r) {
     const list = (r && r.list) || [];
@@ -807,22 +808,9 @@ Page({
   },
 
   /**
-   * 请假时段到点自动重拉（2026-10-09 需求①）。
-   *
-   * 为什么必须排这个定时器：卡片数字改成**实时口径**后，它得**自己会变** ——
-   * 只靠 onShow 重拉的话，用户盯着首页不动，数字会一直停在旧值
-   * （这正是用户报的现象）。首页已有 STALE_MS=20s 缓存，切回来会重拉，
-   * 但「一直停在首页」这个场景不经过 onShow。
-   *
-   * 排到**下一个刷新点**：三个固定边界（上午 12:00 / 下午 18:00 / 午夜）**以及**
-   * 当天请假记录各时段的开始/结束时刻（startTime/endTime）。
-   * 🔴 只认三个写死边界时，19:00–20:40 这种时段的「开始」和「结束」都不在边界上 ⇒
-   *    到点不翻面（用户报障）。把请假行自身的 startTime/endTime 也当刷新点即可自愈。
-   * 到点重拉一次 leaveBoard，数字自动翻面。多档位只需排最近的那一个，
-   * 翻面后 `_setLeaveHomeClass` 会再排下一次 ⇒ 自然形成链。
-   *
-   * ⚠️ 必须是 setTimeout 链而不是 setInterval：后者在 App 退到后台时
-   *    仍会按墙钟触发，回到前台会补发一串过期请求。
+   * 请假数字实时翻面：用 setTimeout 链（setInterval 在后台会补发过期请求），
+   * 排到下一刷新点 = 固定边界 12:00/18:00/00:00 ∪ 当天请假行自身 start/end，
+   * 到点重拉 leaveBoard 后由 _setLeaveHomeClass 再排下一次。
    */
   _scheduleLeaveWindowTimer() {
     if (this._leaveWinTimer) { clearTimeout(this._leaveWinTimer); this._leaveWinTimer = null; }
@@ -1012,6 +1000,7 @@ Page({
     if (!this.data.canCourseInfo) {
       this.setData({
         courseBriefShow: true,
+        courseQuickPrefill: quickPrefillOf(s),
         courseBrief: {
           name: s.name || '',
           periodText: s.periodTime ? (s.periodTime.start + '-' + s.periodTime.end) : ('第' + s.period + '节'),
@@ -1029,6 +1018,7 @@ Page({
     }
     this.setData({
       courseInfoShow: true,
+      courseQuickPrefill: quickPrefillOf(s),
       courseInfoLoading: true,
       courseInfo: null,
       // 课次信息先摆上（教师名可能为空，此时那一行由 wxml 隐藏）
@@ -1140,6 +1130,32 @@ Page({
     courseCopy.copyCourse(this.data.courseBrief || {});
   },
 
+  /* ---------------- 2026-12-19 方案3：今日课次一键请假 / 换班 ---------------- */
+  /** 预填直达现有请假页：日期取当前真实上课日，时段取起课时间所属 am/pm/eve；
+   *  假条必传与冲突校验完全由请假页既有逻辑承担，这里只导航、不写库。 */
+  onCourseQuickLeave() {
+    const q = this.data.courseQuickPrefill || {};
+    if (!q.date) { util.toast('课次信息还没加载好'); return; }
+    const url = '/pkg-affairs/leave/index?date=' + encodeURIComponent(q.date)
+      + '&periods=' + encodeURIComponent((q.periods || []).join(','))
+      + '&course=' + encodeURIComponent(q.courseName || '');
+    this.setData({ courseBriefShow: false, courseInfoShow: false });
+    wx.navigateTo({ url });
+  },
+  onCourseQuickShift() {
+    const q = this.data.courseQuickPrefill || {};
+    if (!this.data.canShift) { util.toast('你没有修改课表权限'); return; }
+    const sid = Number(q.sessionId) || 0;
+    if (!Number.isSafeInteger(sid) || sid <= 0) { util.toast('该课次暂不支持调课'); return; }
+    this.setData({ courseBriefShow: false, courseInfoShow: false });
+    const app = getApp();
+    if (app && app.globalData) app.globalData._pendingShift = { sid, key: 'week', at: Date.now() };
+    wx.switchTab({ url: '/pages/timetable/index', fail: () => {
+      if (app && app.globalData) app.globalData._pendingShift = null;
+      wx.showToast({ title: '打开课表失败，请重试', icon: 'none' });
+    } });
+  },
+
   /**
    * 2026-12-11 方案2：明日课次只读详情。
    * 🔴 所有身份（含班委/超管）一律只读 —— 明日课次还没到，绝不能进「课堂情况」或去考勤；
@@ -1196,15 +1212,8 @@ Page({
   },
 
   /**
-   * 行内「假条缩略图 / 传假条」（1.0.6 需求①②③）：
-   *   无图 → 直接选图上传；
-   *   有图 → **动作面板**给两个动作：查看大图 / **重新上传**（容错：传错了能重来）。
-   * ⚠️ 为什么不给缩略图绑「长按重传」：长按没有提示、没有确认、还容易和「点击看大图」
-   *    打架；动作面板把两个动作都写出来，用户不用猜。
-   * ⚠️ 辅导员（无登记权）点缩略图只预览，不给「重新上传」—— 后端 requireLeaveRegister
-   *    也会真拦，这里只是别让他看见一个点了会失败的选项。
-   * ⚠️ 撤销从这里拿掉了（需求①）：撤销**只在请假登记弹层里保留**。首页离登记入口太远，
-   *    误触一次要跑好几跳才能补救；补偿入口是弹层底部那行「去请假登记」（见下方）。
+   * 假条缩略图：无图直接上传，有图给「查看大图 / 重新上传」动作面板（不用长按，避免与点击看大图冲突）；
+   * 无登记权者只预览；撤销只在请假登记弹层保留。
    */
   onLeaveHomeImageTap(e) {
     if (this.data.leaveHomeBusy) return;
@@ -1592,16 +1601,8 @@ Page({
   },
 
   /**
-   * 今日课次按分组可见性过滤 + **去重**。
-   *
-   * 去重的来由（2026-10-07 用户实锤）：同一门课在 `session` 表里可能同时存在
-   * 「全体课(group_scope=NULL)」与「A/B 组课」两条**同一天、同一节、同一教室**的记录
-   * （青果导入会这么留）。组别过滤后两条都留下 ⇒ 首页「今日/明日课次」把同一节课
-   * 显示两遍，一条标 A 组、一条标全体（用户原话「显示了两个相同的课」）。
-   *
-   * 口径：按 (日期, 第几节, 课程名) 判重，**保留分组课**（更具体的那条，
-   * 与全班课表按组查看时看到的一致）；只有全体课时才留全体课那条。
-   * 不同日期 / 不同节次 / 不同课名的**不去重**（那些是真的两节课）。
+   * 今日课次按分组过滤 + 去重：同一门课可能同时有全体课与 A/B 组课两条记录（导入遗留），
+   * 按 (日期, 节次, 课程名) 判重并保留更具体的分组课；空组只留全体课，不列 A+B。
    */
   _filterSessions(sessions, tag) {
     const list = Array.isArray(sessions) ? sessions : [];
@@ -1641,20 +1642,8 @@ Page({
   },
 
   /**
-   * 给「今日 / 明日课次」每行补一个稳定的唯一 `key`（渲染层 wx:key 用）。
-   *
-   * 🔴 **为什么必须materialize成字段，不能写在 WXML 里**（2026-10-16 修正）：
-   *   `wx:key` 的值只接受**属性名**（框架内部做 `item[key]` 取值），
-   *   **不接受 `{{ }}` 表达式**。全仓 33 种 wx:key 写法都是裸属性名（`id` / `*this` / `key` …），
-   *   上一版图省事写成 `wx:key="{{item.isPersonal ? 'pid' : 'sessionId'}}"`，
-   *   属于全项目唯一一处「表达式当 key」⇒ 渲染层报错，DevTools 日志：
-   *     `[渲染层错误] Uncaught SyntaxError: Failed to execute 'appendChild' on 'Node': missing ) after argument list`
-   *     `[渲染层错误] Framework inner error (expect FLOW_INITIAL_CREATION end but got FLOW_CREATE_NODE)`
-   *   所以派生值一律在 JS 里算好（与项目铁律「WXML 不做逻辑」一致）。
-   *
-   * 为什么不能用裸 `sessionId`：选修课的 `sessionId` 恒为 0（个人课次没有 session 身份），
-   * 多门选修课会撞同一个 key ⇒ 列表增删时 diff 错位（input 值 / 开关态串行）。
-   * 加前缀区分两个 id 空间：全班课次 `s<sessionId>`、个人选修课 `p<pid>`。
+   * 课次行补稳定唯一 key：wx:key 只接受属性名、不接受表达式（否则渲染层报错）；
+   * 选修课 sessionId 恒 0 会撞 key，故全班课 s<sessionId>、个人选修 p<pid> 分两个 id 空间。
    */
   _withRowKey(arr) {
     return (arr || []).map((s, i) => {
@@ -1668,22 +1657,9 @@ Page({
   },
 
   /**
-   * 把「我」的个人选修课并进首页课次（2026-10-16 用户需求 A）。
-   *
-   * 用户原话：「首页显示的今日课次自己的选修课仅自己可见，明日有选修课也显示到明日课次中」。
-   *
-   * 🔴 为什么首页原本看不到选修课：
-   *   首页课次的数据源是 `duty.home`（值日语义）—— 后端只 JOIN `duty`+`session`+`course`，
-   *   而选修课存在**独立表 `personal_course`**（不驱动值日、不进 `session`），两条链路天然不通。
-   *   课程表页能显示是因为它额外拉了 `electiveList` 并用 `_mergePersonal` 合并；首页此前没接。
-   *
-   * 口径：
-   *  · **仅本人可见** —— `electiveList` 后端已按 `member_id = 本人` 过滤，端上不构造他人课程。
-   *  · **只并今日/明日** —— 其它星期的选修课属于课表页的职责，首页不重复列。
-   *  · **周次过滤** —— `weeks` 为区间（`6-13`）或显式列表时才在对应周出现；空则按 `weekRule` 判。
-   *  · **不参与值日** —— `sessionId: 0`（不挂值日表）、无 duty 归属 ⇒ 不会被算成「我的值日」，
-   *    也不会进「课堂情况」弹层的值日统计。
-   *  · **样式区分** —— 打 `isPersonal` 标记，wxml 可据此加一个「选修」角标。
+   * 把本人选修课并进今日/明日课次（选修课在独立表 personal_course、不驱动值日，
+   * 故需单独合并）：仅本人可见、只并今明、按 weeks/weekRule 过滤周次、sessionId=0 不参与值日，
+   * 打 isPersonal 供 wxml 显示「选修」角标。
    */
   _mergePersonalCourses(list, personal, targetDow, weekNo) {
     const out = Array.isArray(list) ? list.slice() : [];

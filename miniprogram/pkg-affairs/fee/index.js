@@ -73,6 +73,10 @@ Page({
     /** 按「YYYY年M月」派生的分组视图（不落回 feeClass/feeLeague） */
     feeGroups: [],
     feeMatchCount: 0,
+    /* 2026-12-19 方案②：按月 / 按人视图切换（纯展示态，默认按月，切班/切类型复位） */
+    feeViewMode: 'month',
+    feeViewItems: [{ key: 'month', text: '按月' }, { key: 'handler', text: '按人' }],
+    feeHandler: { totalCents: 0, totalText: '0', totalCount: 0, rows: [] },
     /** 2026-12-09 方案三：余额消耗进度条（纯展示派生，不改后端余额口径） */
     feeProgress: { percent: 0, width: '0%', text: '0%', cls: 'empty', over: false, low: false },
     /* 2026-12-18 方案②：近 3 月消费迷你柱 + 最大单笔角标（只读派生，随 _refreshGroups 重算；切班/切类型自动复位） */
@@ -270,7 +274,13 @@ Page({
     const voucher = String(this.data.feeVoucher || 'all');
     const groups = this._deriveGroups(fund.records, this.data.feeSearch, voucher);
     let count = 0;
-    groups.forEach((g) => { count += g.count; });
+    /* 2026-12-19：按人汇总直接吃月度分组已筛好的 records（凭证+关键词同源），
+       不重写筛选逻辑（M1），也不回写 feeClass/feeLeague 真源（M5）。 */
+    const matched = [];
+    groups.forEach((g) => {
+      count += g.count;
+      (g.records || []).forEach((r) => matched.push(r));
+    });
     const kw = String(this.data.feeSearch || '').trim();
     /* 2026-12-16：搜索态或凭证筛选态只算展示层 view，绝不回写折叠态（与搜索态同口径 M5） */
     const filtered = !!kw || voucher !== 'all';
@@ -290,6 +300,7 @@ Page({
       /* 2026-12-18 方案②：柱与角标只从当前经费记录派生，不回写 feeMonthOpen / feeSearch（M5） */
       feeMiniBars: feeMoney.recentSpendBars(fund.records, 3),
       feeBigBadge: feeMoney.bigSpendBadge(fund.records),
+      feeHandler: feeMoney.byHandlerSummary(matched),
       /* 只读摘要：全期对账 + 当前凭证筛选态，随每次重算同步刷新 */
       feeSummaryText: feeMoney.reconcileSummary(fund).text + ' ｜ ' + feeMoney.voucherSummary(fund.records, voucher).text
     };
@@ -404,7 +415,7 @@ Page({
       (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id)) || 0;
     if (!id || id === Number(this.data.feeViewClassId)) return;
     // 2026-12-09：切班复位月度折叠态（默认只展最近 1 月）
-    this.setData({ feeViewClassId: id, feeMonthOpen: {}, feeVoucher: 'all' });
+    this.setData({ feeViewClassId: id, feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month' });
     this._loadFee(true);
   },
   /** 顶端 segmented 切换 班费/团费：仅换展示对象，不重拉（数据已在 _loadFee 一次性拿回） */
@@ -414,7 +425,7 @@ Page({
     const type = e.detail.key;
     if (type !== 'class' && type !== 'league') return;
     if (type === this.data.feeType) return;
-    this.setData({ feeType: type, feeView: 'list', feeViewAnim: 'vp-anim', feeAmount: '', feeNote: '', feeImages: [], feeMonthOpen: {}, feeVoucher: 'all' });
+    this.setData({ feeType: type, feeView: 'list', feeViewAnim: 'vp-anim', feeAmount: '', feeNote: '', feeImages: [], feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month' });
     this._syncActive();
     if (getApp().track) getApp().track.action('fee_open', type);
   },
@@ -507,6 +518,15 @@ Page({
     const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'all');
     if (key !== 'all' && key !== 'with' && key !== 'without') return;
     this.setData({ feeVoucher: key }, () => this._refreshGroups());
+  },
+  /** 2026-12-19 方案②：按月 / 按人胶囊切换（纯展示态，不回写记录、搜索或折叠态） */
+  onFeeViewSwitch(e) {
+    // 原生 <view data-key catchtap> 的 e.detail 只含 x/y，读 e.detail.key 恒空（真机 100% 无反应）；
+    // 与紧邻 onFeeVoucher 同口径读 currentTarget.dataset.key（M1/M3）。
+    const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '');
+    if (key !== 'month' && key !== 'handler') return;
+    if (key === this.data.feeViewMode) return;
+    this.setData({ feeViewMode: key });
   },
 
   /** 2026-12-16 方案3：复制当前对账汇总（全期 + 当前凭证筛选态），整数分口径、不写云端 */

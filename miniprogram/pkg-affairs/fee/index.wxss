@@ -201,6 +201,32 @@
   line-height: 34rpx;
 }
 .fee-voucher.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
+/* 2026-12-19 方案②：按月 / 按人胶囊 + 经手人汇总行（主题令牌深浅色自适应） */
+.fee-view-switch { display: flex; flex-direction: row; gap: 12rpx; margin-top: 16rpx; }
+.fee-view-pill {
+  padding: 8rpx 26rpx;
+  border: 1rpx solid var(--line-1);
+  border-radius: 28rpx;
+  background: var(--fill-soft);
+  color: var(--text-2);
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
+.fee-view-pill.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
+.fee-handler-head { display: flex; flex-direction: row; align-items: center; margin-top: 24rpx; }
+.fee-handler-t { font-size: 26rpx; font-weight: 600; color: var(--brand); }
+.fee-handler-sum { margin-left: auto; font-size: 22rpx; color: var(--text-3); }
+.fee-handler-row {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+  margin-top: 16rpx; padding: 20rpx 24rpx; border-radius: 20rpx; background: var(--fill-soft);
+}
+.fee-handler-l { display: flex; flex-direction: column; min-width: 0; }
+.fee-handler-name { font-size: 27rpx; color: var(--text-1); }
+.fee-handler-cnt { margin-top: 6rpx; font-size: 21rpx; color: var(--text-3); }
+.fee-handler-r { display: flex; flex-direction: column; align-items: flex-end; width: 220rpx; }
+.fee-handler-amt { font-size: 26rpx; font-weight: 600; color: var(--text-1); }
+.fee-handler-bar { width: 180rpx; height: 8rpx; margin-top: 10rpx; border-radius: 8rpx; background: var(--line-1); overflow: hidden; }
+.fee-handler-fill { height: 100%; border-radius: 8rpx; background: var(--brand); }
 .fee-summary {
   display: flex;
   align-items: center;

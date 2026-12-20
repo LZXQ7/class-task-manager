@@ -231,7 +231,7 @@
 .dt-group-row:last-child { border-bottom: none; }
 .dt-group-row.mine { background: var(--brand-light); }
 
-/* ---------- 一键生成 / AI 排班弹层 ---------- */
+/* ---------- 一键生成 / 智能排班弹层 ---------- */
 .ai { padding: 8rpx 32rpx 48rpx; }
 /* v0.7.18 需求④：同上 —— 纯说明文字，不要底色 */
 .ai-tip {

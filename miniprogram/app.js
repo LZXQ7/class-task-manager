@@ -439,7 +439,7 @@ App({
     if (g._sheetMetrics) return g._sheetMetrics;
     /* 胶囊安全上限（1.0.4.4）：面板顶沿不得钻进右上角胶囊底下 ——
      * max-height = 100vh - (胶囊底沿 + 12px)。tall 档（92vh）顶沿 8vh、固定 height
-     * 的大面板（AI 生成 1280 / 加值日生 1240 / 导入 1180rpx）在小屏机型上都会撞，
+     * 的大面板（智能生成 1280 / 加值日生 1240 / 导入 1180rpx）在小屏机型上都会撞，
      * 所以统一在 bottom-sheet 上套这条 inline 上限；取不到胶囊信息时留空，
      * 回退到组件 wxss 的原档位（78vh / 92vh）。 */
     let sheetCapStyle = '';

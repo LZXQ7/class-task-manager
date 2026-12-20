@@ -424,6 +424,17 @@
 
 /* ============ 回收站（2026-09-26 / v0.7.13 需求②） ============ */
 
+/* 2026-12-19 方案1：按天分组头。放在 .nt-wrap 内首个子节点，
+   随卡片一起被 _measureStack 量高，堆叠位置不漂移。 */
+.nt-day {
+  display: block;
+  margin: 12rpx 4rpx 8rpx;
+  font-size: 24rpx;
+  line-height: 32rpx;
+  font-weight: 600;
+  color: var(--brand);
+}
+
 /* 卡片的外层：承担「飞向回收站」的**横向**位移，以及「堆叠」时的 sticky / 层级 / 缩放。
    ⚠️ position: relative 不能省 —— 飞行时靠 z-index 把它抬到其它卡片之上，
    而 z-index 对 static 元素无效；display: block 是防它被放进 flex 行里塌成一列。

@@ -11,7 +11,7 @@ const impersonate = require('../../utils/impersonate');
 const theme = require('../../utils/theme');
 
 /**
- * AI 排班固定 DeepSeek（2026-11-21 收敛）：不再提供多服务商预设 / 接口地址输入，
+ * 智能排班固定 DeepSeek（2026-11-21 收敛）：不再提供多服务商预设 / 接口地址输入，
  * 密钥与模型之外的一切都走 ai-proxy 默认 https://api.deepseek.com。
  * 保存/测试/获取模型时显式传空 baseUrl，强制回落官方默认，顺带冲掉历史自定义地址。
  */
@@ -92,7 +92,7 @@ Page({
     feeInputClass: '',
     feeInputLeague: '',
     feeTotalBusy: false,
-    /* AI 排班设置（自带密钥，跟随本人；仅 DeepSeek，2026-11-21 收敛）。
+    /* 智能排班设置（自带密钥，跟随本人；仅 DeepSeek，2026-11-21 收敛）。
        ⚠️ aiKey 只用于**输入**，永不回填服务端明文（接口只回掩码）。
        接口地址不再展示/输入：固定走 ai-proxy 默认 DeepSeek（见 AI_DEFAULTS）。 */
     aiShow: false,
@@ -286,7 +286,7 @@ Page({
     this.load();
     if (canScheduleNow) {
       this._loadPending();
-      // 「AI 排班设置」行的「已配置」角标（只取掩码，不取明文）
+      // 「智能排班设置」行的「已配置」角标（只取掩码，不取明文）
       this._loadAiSetting();
     }
     // v0.7.32 问题③：超管预取「可切换的测试账号」→ 点「切换测试账号」时立即弹 ActionSheet
@@ -605,7 +605,7 @@ Page({
     });
     /* 2026-12-07：showMore 必须 = 弹层内**实际可见行**的并集，不能用消费登记权 hasAny 代理 ——
        只被单独授予登记权的人会点开一个几乎空的抽屉；漏掉 canSpeech 则学习委员看不到演讲排班。
-       弹层各行条件见 mine/index.wxml：isSuper(切换/绑定) / canSchedule(值日+AI) /
+       弹层各行条件见 mine/index.wxml：isSuper(切换/绑定) / canSchedule(值日+智能) /
        canSpeech(演讲) / showFeeTotalRow(总额)，这里逐项对齐（M1）。 */
     const isSuper = !!(app && app.isSuper && app.isSuper());
     const showFeeTotalRow = r.canSetTotalClass || r.canSetTotalLeague;
@@ -1006,7 +1006,7 @@ Page({
   },
 
   /* ---------------- 其它 ---------------- */
-  /* ---------------- AI 排班设置（需求 D：自带密钥） ----------------
+  /* ---------------- 智能排班设置（需求 D：自带密钥） ----------------
    * 密钥**跟随本人**而非班级，且接口只回掩码 —— 明文一旦保存就再也读不出来，
    * 所以这里只做「覆盖写入」：留空 = 不改，填了 = 覆盖。
    */

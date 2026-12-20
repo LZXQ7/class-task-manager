@@ -78,12 +78,15 @@
 
   <block wx:else>
     <view wx:if="{{demo}}" class="nt-pin">体验版常驻 · 展示演示班全部通知（含历史）</view>
+    <!-- 2026-12-19 方案1：按天时间轴。wx:for 挪到 block 上，分组头作为 .nt-wrap 的**首个子节点**
+         （不是它的兄弟节点）——这样 _measureStack 量 .nt-wrap 高度时一并含分组头，
+         卡片堆叠位置不漂移，左滑 data-index 仍落可见 list 的同一索引。 -->
+    <block wx:for="{{list}}" wx:key="id">
     <view
-      wx:for="{{list}}"
-      wx:key="id"
       class="nt-wrap {{item.flying ? 'nt-fly-x' : ''}}"
       style="{{item.wrapStyle}}"
     >
+      <view wx:if="{{item.showDayLabel}}" class="nt-day">{{item.dayLabel}}</view>
       <!-- 「飞入回收站」分两层走：外层 .nt-wrap **线性**走横向，内层 .nt-item
            **ease-in（越走越快）**走纵向 —— 两条不同的时序曲线合成出来就是一条弧线。
            放在同一个元素上做不到：X 与 Y 只能共用一条 transition-timing-function，
@@ -123,7 +126,7 @@
         </view>
 
         <view class="nt-meta">
-          {{item.publisherName}} · {{item.createdAt}} · {{item.scopeText}}
+          {{item.publisherName}} · {{item.relativeTime || item.createdAt}} · {{item.scopeText}}
         </view>
 
         <!-- 正文（需求⑥ + v0.7.13）：
@@ -209,6 +212,7 @@
       </view>
       </view>
     </view>
+    </block>
     <view class="nt-space"></view>
   </block>
 

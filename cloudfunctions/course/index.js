@@ -563,7 +563,9 @@ const routes = {
       const classId = await guard.resolveClassId(pool, ctx, payload);
       const cfg = await week.getConfig(pool, classId);
       const cal = await week.loadCalendar(pool);
-      const shifts = await week.loadSessionShifts(pool);
+      // 班级级读路由必须按 classId 取调课（与 allSessions / duty / export / adjust 同源，
+      // 2026-12-18 card#972：普通课改动同步全班、个人选修仅本人，读端不得跨班兜底全表）。
+      const shifts = await week.loadSessionShifts(pool, classId);
       const rows = await loadWeekRows(pool, wk, classId);
       // 值日名单只用于展示：查询失败不应让整张课表打不开
       let duties = [];
@@ -736,7 +738,8 @@ const routes = {
       const classId = guard.classIdOf(ctx);
       const cfg = await week.getConfig(pool, classId);
       const cal = await week.loadCalendar(pool);
-      const shifts = await week.loadSessionShifts(pool);
+      // 同上：调课清单按本班 classId 取，避免跨班兜底全表（2026-12-18 card#972 同步范围口径）。
+      const shifts = await week.loadSessionShifts(pool, classId);
       const [rows] = await pool.query(
         `SELECT s.id, s.weeks, s.week_rule, s.day_of_week, s.period,
                 s.group_scope, c.name, c.room, c.teacher

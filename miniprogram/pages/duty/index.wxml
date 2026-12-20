@@ -577,13 +577,9 @@
     </view>
   </bottom-sheet>
 
-  <!-- 一键生成 · 序号轮转 / AI（DeepSeek）自然语言排班 -->
+  <!-- 一键生成 · 序号轮转 / 智能自然语言排班 -->
   <bottom-sheet show="{{aiShow}}" title="一键生成值日表" height="{{1280}}" bind:close="onAiClose">
     <view class="ai">
-      <view class="ai-tip">
-        用一句话描述你的要求。AI 只负责理解意图（跳过谁、从哪节课开始），具体谁排到哪节课由程序按课次先后顺序取最小序号决定；分组、同一人同日不排两次、请假不排、一轮每人只排一次等硬规则也都由程序强制校验。
-      </view>
-
       <textarea
         class="ai-input"
         value="{{aiText}}"
@@ -594,15 +590,12 @@
         bindinput="onAiInput"
       />
 
-
       <view class="ai-meta">
-        <text class="ai-meta-k">模型</text>
-        <text class="ai-meta-v">{{aiModel || 'DeepSeek'}}</text>
         <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-meta-link" bindtap="onAiDiag">自检</text>
       </view>
 
       <view wx:if="{{!aiHasKey}}" class="ai-nokey">
-        还没接入 DeepSeek：管理员需在云函数 ai-proxy 的环境变量里配置 DEEPSEEK_API_KEY。在那之前可以先用下面的「按序号轮转」。
+        还没接入智能生成服务：管理员需先在后台完成配置。在那之前可以先用下面的「按序号轮转」。
       </view>
 
       <!-- 真实错误：不要只在 toast 里闪一下就没了，长文案看不清也不好反馈 -->
@@ -661,7 +654,7 @@
           </view>
         </view>
 
-        <!-- 保洁不进 AI 计划（避免模型把它当普通课次调动），由程序按同一序号轮转补齐，
+        <!-- 保洁不进智能排班计划（避免被当作普通课次调动），由程序按同一序号轮转补齐，
              这里单独列出来，否则用户会以为「没有安排值日保洁」 -->
         <view wx:if="{{aiCleaningPlan.length}}" class="ai-clean">
           <view class="ai-result-head">值日主教室（{{aiCleaningPlan.length}} 个课次，应用后按轮转自动生成）</view>
@@ -674,7 +667,7 @@
           </view>
         </view>
 
-        <view wx:if="{{aiNotes}}" class="ai-notes">AI 说明：{{aiNotes}}</view>
+        <view wx:if="{{aiNotes}}" class="ai-notes">说明：{{aiNotes}}</view>
         <view wx:if="{{aiWarnings.length}}" class="ai-warn">
           <text wx:for="{{aiWarnings}}" wx:key="*this" class="ai-warn-line">· {{item}}</text>
         </view>

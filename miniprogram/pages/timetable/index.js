@@ -39,7 +39,7 @@ const SHIFT_TABS_ALL = [
   { key: 'week', text: '本周' },
   { key: 'multi', text: '多周次' },
   { key: 'date', text: '按日期' },
-  { key: 'ai', text: 'AI 调课' },
+  { key: 'ai', text: '智能调课' },
   { key: 'list', text: '结果' }
 ];
 const SHIFT_TABS_ROOM = SHIFT_TABS_ALL.filter(t => ['week', 'multi', 'list'].indexOf(t.key) >= 0);
@@ -291,7 +291,7 @@ Page({
     offDays: [],               // 「按日期」里勾选的「不上课」的星期（1-7）
     periodChips: [1, 2, 3, 4, 5],   // 节次选择器（新增/编辑课次表单用）；初值=兜底 5，class.list 回来后按本班 period_time 重算（_syncPeriodCount）
 
-    /* AI 智能调课 */
+    /* 智能调课 */
     aiText: '',
     aiBusy: false,
     aiError: '',
@@ -318,7 +318,7 @@ Page({
     saving: false
   },
 
-  onLoad() {
+  onLoad(options) {
     const app = getApp();
     theme.mount(this);   // 深色模式（C-4）：挂 t-light / t-dark 到本页根节点
     // 课表相关的一律用本地常量，不依赖登录返回的 config
@@ -335,8 +335,25 @@ Page({
     this._buildWeekList();
   },
 
+  _takePendingShift(app) {
+    const g = (app && app.globalData) || {}, p = g._pendingShift || null;
+    g._pendingShift = null;
+    if (!p) return;
+    const sid = Number(p.sid) || 0, key = String(p.key || 'week');
+    if (Number.isSafeInteger(sid) && sid > 0 && ['week', 'multi', 'room', 'off', 'list'].indexOf(key) >= 0) {
+      this._pendingShiftSid = sid; this._pendingShiftKey = key;
+    }
+  },
+  _consumePendingShift() {
+    if (!this._pendingShiftSid) return;
+    const sid = this._pendingShiftSid, key = this._pendingShiftKey || 'week';
+    this._pendingShiftSid = 0;
+    this.setData({ cellActionSid: sid }, () => this.onCellAction({ currentTarget: { dataset: { key } } }));
+  },
+
   onShow() {
     const app = getApp();
+    this._takePendingShift(app);
     if (app.track) app.track.pageView('timetable');
     app.setTabBar(1);
     // v0.7.31：不再立即播 —— 等「身份(app.ready) + 首屏数据(loading=false)」就绪、或 READY_MS 兜底超时再统一开播
@@ -393,6 +410,7 @@ Page({
       && this._bootedIsSuper === this.data.isSuper;
     if (booted && sameClass && sameIdentity) {
       this.load();                                       // 本地即时渲染（无 loading、无网络）
+      if (this._pendingShiftSid && (this._courses || []).length) this._consumePendingShift();
       this._syncFromCloud({ classId: this.data.viewClassId }); // 后台静默同步：不进 loading、不重拉班级列表
     } else {
       this._afterAuth();                                 // 首次 / 切班 / 身份变化：完整流程
@@ -683,6 +701,7 @@ Page({
     this.setData({ loading: false });
     // 2026-12-12：总览随每次真源重建（切班/云端同步/切周）一起重算，进度跟随当前周
     this._rebuildCourseOverview();
+    this._consumePendingShift();
   },
 
   /* ---------------- 全学期课程总览（2026-12-12 方案2，纯前端抽屉） ---------------- */
@@ -1858,7 +1877,7 @@ Page({
     );
   },
 
-  /* ④ AI 智能调课 */
+  /* ④ 智能调课 */
   _loadAiPrompt() {
     if (this.data.aiPrompt) return;
     api.aiShiftPrompt({}, { toast: false })
@@ -1896,11 +1915,11 @@ Page({
           aiNotes: (r && r.notes) || '',
           aiWarnings: (r && r.warnings) || []
         });
-        if (!preview.length) util.toast('AI 没有给出需要调整的课次');
+        if (!preview.length) util.toast('没有给出需要调整的课次');
       })
       .catch((e) => {
-        // 不要把错误吞掉：AI 链路的失败原因必须让超管看见
-        this.setData({ aiBusy: false, aiError: (e && (e.errMsg || e.message)) || 'AI 调课失败' });
+        // 不要把错误吞掉：智能链路的失败原因必须让超管看见
+        this.setData({ aiBusy: false, aiError: (e && (e.errMsg || e.message)) || '调课方案生成失败' });
       });
   },
 
@@ -1925,13 +1944,13 @@ Page({
         this.load();
         this._loadShiftItems();
         this.setData({ aiPreview: [], aiOps: [], aiWarnings: [], aiNotes: '' });
-        util.toast('已应用 AI 调课方案');
+        util.toast('已应用调课方案');
         return;
       }
       const op = ops[i];
       api.shiftSet({
         week: wk, sessionIds: op.sessionIds, kind: op.kind,
-        toDay: op.toDay, toPeriod: op.toPeriod, note: op.note || 'AI 调课'
+        toDay: op.toDay, toPeriod: op.toPeriod, note: op.note || '智能调课'
       }, { toast: false })
         .then(() => run(i + 1))
         .catch((e) => {
@@ -1960,7 +1979,7 @@ Page({
           (r && r.error) ? ('错误：' + r.error) : '未发现错误'
         ];
         wx.showModal({
-          title: 'AI 链路自检', content: lines.join('\n'),
+          title: '链路自检', content: lines.join('\n'),
           showCancel: false, confirmColor: '#3370FF'
         });
       })

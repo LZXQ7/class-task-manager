@@ -126,11 +126,25 @@
             hover-stay-time="60"
           >{{item.text}}</view>
         </view>
+        <!-- 2026-12-19 方案②：按月 / 按人视图胶囊（纯展示态，不回写记录/搜索/折叠态） -->
+        <view class="fee-view-switch">
+          <view
+            wx:for="{{feeViewItems}}"
+            wx:key="key"
+            class="fee-view-pill {{feeViewMode === item.key ? 'on' : ''}}"
+            data-key="{{item.key}}"
+            catchtap="onFeeViewSwitch"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >{{item.text}}</view>
+        </view>
         <!-- 整数分只读对账汇总：全期 + 当前筛选态，catchtap 不误触月头折叠 -->
         <view class="fee-summary">
           <text class="fee-summary-t">{{feeSummaryText}}</text>
           <view data-pressable class="fee-summary-copy" catchtap="onFeeCopySummary" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制汇总</view>
         </view>
+        <block wx:if="{{feeViewMode === 'month'}}">
         <view class="fee-month" wx:for="{{feeGroups}}" wx:for-item="grp" wx:for-index="monthIdx" wx:key="key">
           <!-- 2026-12-09 方案三：月头可点折叠/展开（纯展示层）；「复制本月」catchtap 阻断冒泡不误折叠 -->
           <view
@@ -179,6 +193,24 @@
           </view>
           </block>
         </view>
+        </block>
+        <!-- 2026-12-19 方案②：按经手人汇总（金额/笔数/占比，整数分派生，合计=明细合计） -->
+        <block wx:else>
+          <view class="fee-handler-head">
+            <text class="fee-handler-t">经手人汇总</text>
+            <text class="fee-handler-sum">共 {{feeHandler.totalCount}} 笔 · ¥{{feeHandler.totalText}}</text>
+          </view>
+          <view class="fee-handler-row" wx:for="{{feeHandler.rows}}" wx:key="name">
+            <view class="fee-handler-l">
+              <text class="fee-handler-name">{{item.name}}</text>
+              <text class="fee-handler-cnt">{{item.count}} 笔 · 占比 {{item.pctText}}</text>
+            </view>
+            <view class="fee-handler-r">
+              <text class="fee-handler-amt">-¥{{item.amountText}}</text>
+              <view class="fee-handler-bar"><view class="fee-handler-fill" style="width:{{item.pct}}%"></view></view>
+            </view>
+          </view>
+        </block>
         <view class="fee-rec-empty" wx:if="{{!feeMatchCount}}">{{feeSearch ? '没有匹配的消费记录' : '还没有消费记录'}}</view>
        </view>
       </block>

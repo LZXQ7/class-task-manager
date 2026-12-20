@@ -179,7 +179,46 @@ function bigSpendBadge(records) {
   return top;
 }
 
+/**
+ * 2026-12-19 方案②：按经手人汇总（只读整数分派生）。
+ * 输入必须是**当前筛选后的记录**（与月度分组同源）；按 operatorName 聚合金额/笔数/占比。
+ * 不变量：各行 cents 之和 === totalCents === 明细逐笔整数分之和；占比除零 / 空数据一律 0%。
+ * 空经手人归入「未填经手人」，不丢笔数；排序按金额降序、笔数降序、姓名升序稳定展示。
+ */
+function byHandlerSummary(records) {
+  const list = Array.isArray(records) ? records : [];
+  const map = {};
+  const rows = [];
+  let totalCents = 0;
+  list.forEach((r) => {
+    const name = String((r && r.operatorName) || '').trim() || '未填经手人';
+    const cents = toCents(r && r.amount);
+    let row = map[name];
+    if (!row) {
+      row = { name, count: 0, cents: 0 };
+      map[name] = row;
+      rows.push(row);
+    }
+    row.count += 1;
+    row.cents += cents;
+    totalCents += cents;
+  });
+  rows.sort((a, b) => (b.cents - a.cents) || (b.count - a.count) || a.name.localeCompare(b.name));
+  return {
+    totalCents,
+    totalText: moneyText(totalCents),
+    totalCount: list.length,
+    rows: rows.map((r) => {
+      const pct = totalCents > 0 ? Math.round(r.cents / totalCents * 100) : 0;
+      return {
+        name: r.name, count: r.count, cents: r.cents,
+        amountText: moneyText(r.cents), pct, pctText: pct + '%'
+      };
+    })
+  };
+}
+
 module.exports = {
   toCents, fromCents, moneyText, previewBalance, topNotes, COMMON_NOTES,
-  reconcileSummary, hasVoucher, voucherSummary, recentSpendBars, bigSpendBadge
+  reconcileSummary, hasVoucher, voucherSummary, recentSpendBars, bigSpendBadge, byHandlerSummary
 };

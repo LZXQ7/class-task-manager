@@ -602,6 +602,14 @@
   border: 1rpx solid var(--brand);
   border-radius: 999rpx;
 }
+/* 2026-12-19 方案3：课次信息弹层一键请假/换班（内容区，主题令牌深浅色自适应） */
+.ci-quick { display: flex; flex-direction: row; gap: 16rpx; margin-top: 24rpx; }
+.ci-quick-btn {
+  flex: 1; height: 80rpx; display: flex; align-items: center; justify-content: center;
+  border-radius: 999rpx; background: var(--brand); color: var(--text-white);
+  font-size: 28rpx; font-weight: 600;
+}
+.ci-quick-btn.ghost { background: var(--brand-light); color: var(--brand); border: 1rpx solid var(--brand); }
 
 /* ===== 关注的学生（2026-11-14 从成员页迁回首页顶部，仅辅导员）=====
  * ⚠️ 这些类是**首页私有**：WXSS 页面级作用域，成员页的同名样式不会跨页生效。
@@ -794,6 +802,14 @@
   line-height: 40rpx;
   text-align: center;
 }
+/* 2026-12-19 方案3：普通成员课次弹层一键请假/换班 */
+.cb-quick { display: flex; flex-direction: row; gap: 16rpx; margin: 16rpx 32rpx 0; }
+.cb-quick-btn {
+  flex: 1; height: 76rpx; display: flex; align-items: center; justify-content: center;
+  border-radius: 24rpx; background: var(--brand); color: var(--text-white);
+  font-size: 27rpx; font-weight: 600;
+}
+.cb-quick-btn.ghost { background: var(--brand-light); color: var(--brand); border: 1rpx solid var(--brand); }
 
 /* 2026-12-06 未来最近值日预告（.hero.next）：继续走 plain 玻璃底 + 主题令牌字色，
    不新增卡片、不改 st 档位；副文案信息量更大（日期/星期/天数/课次），字号略收避免换行拥挤。

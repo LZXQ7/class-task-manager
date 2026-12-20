@@ -154,17 +154,17 @@ module.exports = {
   /** 调课后 5 秒提醒条 / 通知动作：一次性按当前游标重排值日或演讲 */
   scheduleResync: C('schedule', 'resyncAfterShift'),
 
-  /* ---------- 一键生成 · AI（DeepSeek） ---------- */
+  /* ---------- 一键生成 · 智能（DeepSeek） ---------- */
   scheduleAiPrompt: C('schedule', 'aiPrompt'),
   scheduleAiPlan: C('schedule', 'aiPlan'),
   scheduleAiApply: C('schedule', 'aiApply'),
   scheduleAiCheck: C('schedule', 'aiCheck'),
 
-  /* ---------- AI 智能调课（只算不写库，落库走 shiftSet） ---------- */
+  /* ---------- 智能调课（只算不写库，落库走 shiftSet） ---------- */
   aiShiftPrompt: C('schedule', 'aiShiftPrompt'),
   aiShiftPlan: C('schedule', 'aiShiftPlan'),
 
-  /* ---------- AI 设置（需求 D：自带密钥，跟随本人） ---------- */
+  /* ---------- 智能设置（需求 D：自带密钥，跟随本人） ---------- */
   aiSettingGet: C('schedule', 'aiSettingGet'),
   aiSettingSave: C('schedule', 'aiSettingSave'),
   aiSettingTest: C('schedule', 'aiSettingTest'),

@@ -113,10 +113,10 @@
       <app-icon name="arrow-right" variant="gray" size="{{32}}" />
     </view>
     <!-- 「更多」（2026-10-14 需求①）：低频的管理 / 设置类入口收进这里，让「我的」页保持干净。
-         原本平铺在本卡的 4 项（切换测试账号 / 班级绑定入口 / 手动排班 / AI 排班设置）
+         原本平铺在本卡的 4 项（切换测试账号 / 班级绑定入口 / 手动排班 / 智能排班设置）
          加上从首页班费弹层迁来的「班费总额 / 团费总额」都在弹层里，权限与行为**完全不变**。
          ⚠️ 可见性 = showMore = 弹层内实际可见行的并集（2026-12-07 修正）：
-            isSuper / canSchedule（值日+AI）/ canSpeech（演讲）/ showFeeTotalRow（总额）。
+            isSuper / canSchedule（值日+智能）/ canSpeech（演讲）/ showFeeTotalRow（总额）。
             不能用消费登记权 hasAny 代理，否则只有登记权的人会点开空抽屉；
             也不能漏 canSpeech，否则学习委员看不到演讲排班。
          ⚠️ 弹层内的各行再按原权限二次控制，别指望外层兜底。 -->
@@ -269,12 +269,12 @@
     </view>
   </bottom-sheet>
 
-  <!-- 需求 D：AI 排班设置（自带密钥，跟随本人；仅 DeepSeek）
-       入口受 canSchedule 控（有 AI 排班权限才显示）。接入方式引导 → 密钥 → 模型，
+  <!-- 需求 D：智能排班设置（自带密钥，跟随本人；仅 DeepSeek）
+       入口受 canSchedule 控（有智能排班权限才显示）。接入方式引导 → 密钥 → 模型，
        密钥在模型上方；不展示接口地址（固定走 ai-proxy 默认 https://api.deepseek.com）。 -->
-  <bottom-sheet show="{{aiShow}}" title="AI 排班设置" bind:close="onAiClose">
+  <bottom-sheet show="{{aiShow}}" title="智能排班设置" bind:close="onAiClose">
     <view class="an-wrap">
-      <view class="an-tip">填写你自己的 DeepSeek 密钥，AI 生成值日表时使用「你」的额度。密钥只存一份、不会回显，保存即覆盖。</view>
+      <view class="an-tip">填写你自己的服务密钥，智能生成值日表时使用「你」的额度。密钥只存一份、不会回显，保存即覆盖。</view>
 
       <!-- 接入方式引导：找到 DeepSeek 开放平台 → 充值 → 生成 API KEY → 填入下方 -->
       <view class="an-guide">
@@ -348,7 +348,7 @@
   <!-- ============ 更多（2026-10-14 需求①）============
        低频的管理 / 设置类入口收在这里，让「我的」页保持干净。每一项的行为与原先平铺时
        **完全一致**（沿用各自的 handler 与权限 wx:if），只是换了容器。
-       ⚠️ 会二次开弹层的两项（AI 排班设置 / 切换测试账号）：先关本弹层再开对应弹层 ——
+       ⚠️ 会二次开弹层的两项（智能排班设置 / 切换测试账号）：先关本弹层再开对应弹层 ——
           两个弹层同时显示会互相串触摸事件，也别指望用户在半透明背景上点。
        ⚠️ 跳页的那项（手动排班）同样先关；「班级绑定入口」是开关型，原地生效不用关。 -->
   <bottom-sheet show="{{moreShow}}" title="更多" bind:close="onMoreClose">
@@ -398,10 +398,10 @@
         <view class="mn-mini-tag super">手动</view>
         <app-icon name="arrow-right" variant="gray" size="{{32}}" />
       </view>
-      <!-- AI 排班设置：自带密钥（跟随本人，不是班）。密钥只回掩码，保存即覆盖，不回显明文 -->
+      <!-- 智能排班设置：自带密钥（跟随本人，不是班）。密钥只回掩码，保存即覆盖，不回显明文 -->
       <view data-pressable wx:if="{{canSchedule}}" class="mn-row" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onMoreAi">
         <app-icon name="settings" variant="brand" size="{{40}}" />
-        <text class="mn-row-text">AI 排班设置</text>
+        <text class="mn-row-text">智能排班设置</text>
         <view wx:if="{{aiConfigured}}" class="mn-mini-tag ok">已配置</view>
         <app-icon name="arrow-right" variant="gray" size="{{32}}" />
       </view>

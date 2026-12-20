@@ -496,7 +496,7 @@
     </view>
   </bottom-sheet>
 
-  <!-- 临时调课（超级管理员）：本周 / 多周次 / 按日期 / AI / 结果 -->
+  <!-- 临时调课（超级管理员）：本周 / 多周次 / 按日期 / 智能 / 结果 -->
   <bottom-sheet show="{{shiftShow}}" title="临时调课" height="{{1220}}" bind:close="onShiftClose">
     <view class="ds-form">
 
@@ -659,7 +659,7 @@
         </view>
       </block>
 
-      <!-- ③ AI 智能调课 -->
+      <!-- ③ 智能调课 -->
       <block wx:elif="{{shiftTab === 'ai'}}">
         <view class="f-block">
           <text class="f-label">说说要怎么调</text>
@@ -691,7 +691,7 @@
             <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
               class="ts-btn primary {{aiBusy ? 'off' : ''}}"
               bindtap="onAiPlan"
-            >{{aiBusy ? 'AI 正在想…' : 'AI 生成调课方案'}}</view>
+            >{{aiBusy ? '正在生成…' : '生成调课方案'}}</view>
           </view>
           <view wx:if="{{aiError}}" class="ts-err">{{aiError}}</view>
         </view>
