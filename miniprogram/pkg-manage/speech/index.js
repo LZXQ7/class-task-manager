@@ -87,13 +87,36 @@ Page({
   _applyView() {
     const g = gaps.deriveGaps(this.data.daysRaw, 'speech');
     let shown = g.activeDays;
+    // 按人查排：只在展示副本上收窄，底栏统计/发布仍读 daysRaw 全量
+    const person = gaps.filterBoardByPerson(shown, this.data.personKw);
+    shown = person.activeDays;
     if (this.data.onlyUnfilled) {
       shown = shown.map((d) => Object.assign({}, d, { sessions: (d.sessions || []).filter((s) => s.unfilled) }))
         .filter((d) => d.sessions.length);
     }
-    this.setData({ days: this._decorateDays(shown), unfilledCount: g.unfilledCount });
+    this.setData({
+      days: this._decorateDays(shown), unfilledCount: g.unfilledCount,
+      personHasKw: person.hasKw,
+      personMatchCount: person.matchCount, personSessionCount: person.sessionCount
+    });
   },
-  onToggleUnfilled() { this.setData({ onlyUnfilled: !this.data.onlyUnfilled }, () => this._applyView()); },
+  onToggleUnfilled() {
+    const on = !this.data.onlyUnfilled;
+    this.setData(on
+      ? { onlyUnfilled: true, personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0 }
+      : { onlyUnfilled: false }, () => this._applyView());
+  },
+  onPersonKw(e) {
+    const kw = String((e && e.detail && e.detail.value) || '');
+    // 纯空格不视为有效检索：保留 onlyUnfilled 不被误关，personHasKw 由 _applyView 统一回写
+    const patch = kw.trim()
+      ? { personKw: kw, onlyUnfilled: false }
+      : { personKw: kw };
+    this.setData(patch, () => this._applyView());
+  },
+  onPersonClear() {
+    this.setData({ personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0 }, () => this._applyView());
+  },
 
   _decorateDays(days) {
     return (days || []).map((d) => Object.assign({}, d, {
@@ -123,7 +146,10 @@ Page({
     this.setData({ weekPickerShow: false });
     this.onWeekChange({ detail: { week: wk } });
   },
-  _applyWeek(wk) { this.setData({ week: wk }); this.load(); },
+  _applyWeek(wk) {
+    this.setData({ week: wk, personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0 });
+    this.load();
+  },
   _shiftWeek(delta) { this.onWeekChange({ detail: { week: Number(this.data.week) + delta } }); },
   onSwipeStart(e) { swipe.begin(this, e); },
   onSwipeEnd(e) {

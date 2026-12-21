@@ -213,6 +213,32 @@
   font-size: 23rpx;
   color: var(--success);
 }
+/* 方案3：按人查排输入栏 + 命中计数 + 清空（主题令牌兼容深浅色，与 manual 同款） */
+.ms-person {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12rpx;
+  margin: 12rpx 32rpx 0;
+}
+.ms-person-input {
+  flex: 1;
+  min-width: 0;
+  height: 64rpx;
+  padding: 0 20rpx;
+  background: var(--fill-soft);
+  border: 2rpx solid var(--line-1);
+  border-radius: 32rpx;
+  font-size: 26rpx;
+  color: var(--text-1);
+}
+.ms-person-count { flex: none; font-size: 22rpx; color: var(--brand); }
+.ms-person-clear { flex: none; padding: 8rpx 16rpx; font-size: 24rpx; color: var(--brand); }
+.ms-chip.matched {
+  background: var(--brand-light);
+  border-color: var(--brand);
+}
+.ms-chip.matched .ms-chip-name { color: var(--brand); font-weight: 600; }
 .ms-sess-gap {
   flex-shrink: 0;
   margin-left: 12rpx;

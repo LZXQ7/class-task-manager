@@ -115,10 +115,14 @@ function mutate(src, from, to) {
   if (src.indexOf(from) < 0) return src;
   return src.replace(from, to);
 }
+// 2026-12-21 方案3：schedule-gaps 新增 require('../../utils/member-search')，
+// vm 里 filename 是相对名，原生 require 无法解析，这里按真源路径解析该依赖（M1 同源）。
+const reqForUtil = (id) => (id.indexOf('member-search') >= 0
+  ? require(path.join(ROOT, 'miniprogram/utils/member-search.js')) : require(id));
 function replay(gateSrc, days, kind) {
   // 用 vm 真跑变异后的共享 util（不是正则假判）
   const vm = require('vm');
-  const box = { module: { exports: {} }, exports: {}, require };
+  const box = { module: { exports: {} }, exports: {}, require: reqForUtil };
   vm.runInNewContext(gateSrc, box, { filename: 'schedule-gaps-mutant.js' });
   const mod = box.module.exports;
   return mod.deriveGaps(days, kind).unfilledCount;
@@ -130,7 +134,7 @@ const mutSort = mutate(utilSrc, '.sort((a, b) => (a.w - b.w) || (a.i - b.i)).map
 if (mutSort === utilSrc) fail('④ 变异锚点未命中：sortByLoad');
 else {
   const vm = require('vm');
-  const box = { module: { exports: {} }, exports: {}, require };
+  const box = { module: { exports: {} }, exports: {}, require: reqForUtil };
   vm.runInNewContext(mutSort, box, { filename: 'schedule-gaps-mutant.js' });
   const o = box.module.exports.sortByLoad([{ id: 1 }, { id: 2 }], { 1: { week: 3 }, 2: { week: 0 } });
   p(o[0].id === 1, '④ 变异自证：去掉负载排序 → 顺序回退 → 本门禁会红');

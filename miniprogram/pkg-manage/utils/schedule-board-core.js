@@ -23,6 +23,8 @@ function initData(extra) {
     week: 1, totalWeeks: 16, current: 1, termStart: '',
     weekPickerShow: false, weekList: [], published: false,
     daysRaw: [], unfilledCount: 0, onlyUnfilled: false,
+    // 按人查排（方案3）：展示层筛选态，双页同源、切周复位，绝不写回 daysRaw
+    personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0,
     actSheetShow: false, actName: '', actDate: '', actSid: 0,
     days: [], roster: [], stats: { total: 0, people: 0, sessions: 0 },
     busy: false, swipeCls: '',

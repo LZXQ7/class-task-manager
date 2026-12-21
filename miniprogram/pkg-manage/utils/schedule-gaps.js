@@ -7,6 +7,7 @@
  * 只读展示层：不修改传入的 days、不写 storage、不参与保存/发布的数据口径。
  * 缺口筛选只改变「看到的课次」，发布时仍用后端返回的全量数据。
  */
+const memberSearch = require('../../utils/member-search');
 
 /** 单个槽位需要几个人：值日读 dutyCount，演讲读 need（缺字段按 1 人兜底） */
 function slotNeed(s, kind) {
@@ -74,4 +75,41 @@ function sortByLoad(items, hints) {
   })).sort((a, b) => (a.w - b.w) || (a.i - b.i)).map((x) => x.it);
 }
 
-module.exports = { slotNeed, deriveGaps, loadHints, hintSub, sortByLoad };
+/**
+ * 按人查排（2026-12-21 方案3 · 双页同源只读展示层）
+ * ------------------------------------------------------------
+ * 对标 Jira/Linear 看板按负责人过滤 + Notion/Airtable 视图过滤不改源：
+ * 只在展示副本上收窄课次、为命中成员打 matched:true，绝不改动 daysRaw / 发布数据。
+ * 复用全站 member-search 的姓名/序号匹配口径（M1 单一真源），manual 与 speech 共用本函数。
+ * 返回 { activeDays, matchCount, sessionCount, hasKw }：matchCount=命中人次，sessionCount=命中场次。
+ */
+function filterBoardByPerson(days, kw) {
+  const key = String(kw == null ? '' : kw).trim();
+  const list = Array.isArray(days) ? days : [];
+  if (!key) return { activeDays: list.slice(), matchCount: 0, sessionCount: 0, hasKw: false };
+  let matchCount = 0;
+  let sessionCount = 0;
+  const activeDays = [];
+  list.forEach((d) => {
+    const sessions = [];
+    (d.sessions || []).forEach((s) => {
+      const members = s.members || [];
+      const hits = memberSearch.displayMembers(members, key);
+      if (!hits.length) return;
+      sessionCount += 1;
+      matchCount += hits.length;
+      // 只做课次级收窄：保留命中课次内完整 members 副本（同场搭档不裁掉），
+      // 用 Set 仅给命中成员打 matched:true、未命中搭档打 matched:false。
+      // 裁成员会让 openPicker 的 inSession 丢同场搭档、full/countText 与后端 countText 分裂（暗卷实锤）。
+      const hitSet = new Set(hits);
+      sessions.push(Object.assign({}, s, {
+        members: members.map((m) => Object.assign({}, m, { matched: hitSet.has(m) }))
+      }));
+    });
+    if (!sessions.length) return;
+    activeDays.push(Object.assign({}, d, { sessions }));
+  });
+  return { activeDays, matchCount, sessionCount, hasKw: true };
+}
+
+module.exports = { slotNeed, deriveGaps, loadHints, hintSub, sortByLoad, filterBoardByPerson };
