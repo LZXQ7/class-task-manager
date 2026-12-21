@@ -646,10 +646,10 @@ Page({
     this.setData({ addMembers: this._filterAdd(kw, this._addBase || []) });
   },
 
-  /** 关键词过滤：姓名或学号含关键字（无关键字 = 全量） */
+  /** 关键词过滤：姓名（含拼音首字母）或学号含关键字（无关键字 = 全量） */
   _filterAdd(kw, list) {
     if (!kw) return list;
-    return list.filter(m => m.name.indexOf(kw) >= 0 || m.studentNo.indexOf(kw) >= 0);
+    return list.filter(m => ms.matchName(m.name, kw) || String(m.studentNo || '').indexOf(kw) >= 0);
   },
 
   /** 选人 → 挂到该课次（schedule.addManual，超管）；成功即关弹层并强刷 */

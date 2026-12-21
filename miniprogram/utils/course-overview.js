@@ -173,7 +173,8 @@ function aggregateOverview(sessions, personal, shifts, totalWeeks, currentWeek, 
  *   'elective' 个人选修（row.personal）
  * 与关键词叠加生效：先按 scope 筛，再按 query 筛。
  */
-function filterOverview(rows, query, scope) {
+/** 第四参 nameMatch 可选：页面注入 matchName 支持教师姓名拼音；省略则用纯本地 indexOf，保持本模块零依赖。 */
+function filterOverview(rows, query, scope, nameMatch) {
   const all = Array.isArray(rows) ? rows : [];
   const s = String(scope == null ? 'all' : scope);
   let list = all;
@@ -182,8 +183,11 @@ function filterOverview(rows, query, scope) {
   else if (s === 'elective') list = list.filter(r => !!(r && r.personal));
   const q = String(query == null ? '' : query).trim().toLowerCase();
   if (!q) return list;
+  const match = typeof nameMatch === 'function' ? nameMatch
+    : (n, k) => String(n == null ? '' : n).toLowerCase().indexOf(k) >= 0;
   return list.filter(r => [r && r.name, r && r.teacher, r && r.room]
-    .some(v => String(v == null ? '' : v).toLowerCase().indexOf(q) >= 0));
+    .some(v => String(v == null ? '' : v).toLowerCase().indexOf(q) >= 0)
+    || match(r && r.teacher, q));
 }
 
 /** 课次详情弹层的学期进度行：复用同一套周次展开 + 调课口径 */

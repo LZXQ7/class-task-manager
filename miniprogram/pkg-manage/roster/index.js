@@ -14,6 +14,7 @@
  */
 const api = require('../../utils/api');
 const util = require('../../utils/util');
+const ms = require('../../utils/member-search');
 /** 列表过渡（全班 ⇄ 仅班委）：机制/时长/两阶段 setData 全在该模块，三页共用一份 */
 const listTransition = require('../../utils/list-transition');
 /** 成员名单内存缓存（v0.7.32 问题①）：同班回访先用缓存渲染、再后台刷新（SWR） */
@@ -793,12 +794,11 @@ Page({
    *    （1/10/11/21… 全部命中）。归一 + 整段相等才是「1 号就是 1 号」。
    */
   _histMatch(name, seq, studentNo, q) {
-    const nm = String(name || '').toLowerCase();
     const sq = String(seq || '');
     const sno = String(studentNo || '').toLowerCase();
     const kw = String(q || '').trim().toLowerCase();
     if (!kw) return true;
-    if (nm.indexOf(kw) >= 0) return true;
+    if (ms.matchName(name, kw)) return true;
     // 短学号：两侧都「去前导零」后比（'01'/'1'/'001' ⇒ '1'）。
     // ⚠️ 只有纯数字输入才归一 —— 「0abc」这种不该被当成学号比。
     const nz = (v) => (/^\d+$/.test(v) ? String(Number(v)) : v);
@@ -1149,7 +1149,7 @@ _clockNow() {
     return (rows || [])
       .filter(m => m.groupTag !== 'X')
       .filter(m => !k
-        || String(m.name || '').toLowerCase().indexOf(k) >= 0
+        || ms.matchName(m.name, k)
         || String(m.seq || '').indexOf(k) === 0
         || String(m.studentNo || '').indexOf(k) >= 0)
       .slice(0, 200);
@@ -1558,6 +1558,10 @@ _clockNow() {
      * 每次发起自增一代，只有最新一代的回包允许落到 data；过期回包直接丢弃。
      */
     const gen = (this._rosterGen = (this._rosterGen || 0) + 1);
+    // v1.0.9.67：纯字母关键词（拼音首字母）服务端中文模糊必为空，改拉全量后本地按 matchName 过滤。
+    // 缓存键仍用原 kw（区分「拼音搜索结果」与「全量」），不污染既有中文/学号搜索口径。
+    const pinyinOnly = /^[a-zA-Z]+$/.test(String(kw || '').trim());
+    const serverKw = pinyinOnly ? '' : kw;
     const key = mem.keys.roster(this.data.classId, kw);
     /**
      * 接口档位随身份切换（2026-10-28）：
@@ -1570,7 +1574,7 @@ _clockNow() {
     // v0.7.32 问题①：同班回访先用**内存缓存**同步渲染（不闪骨架），再后台刷新（SWR）
     const cached = mem.read(key);
     if (cached && cached.length) this._applyMemberRows(cached, kw);
-    api.memberList(this._payload({ public: readOnly ? 'read' : 'manage', kw }), { toast: false })
+    api.memberList(this._payload({ public: readOnly ? 'read' : 'manage', kw: serverKw }), { toast: false })
       .then((list) => {
         // 2026-12-15：过期代次的回包直接丢弃，绝不覆盖「清空后」的新态
         if (gen !== this._rosterGen) return;
@@ -1614,12 +1618,15 @@ _clockNow() {
 
   /** 把整理好的名单行落到 data（缓存渲染与网络回填共用同一条路径，避免两套写法漂移） */
   _applyMemberRows(rows, kw) {
+    // 纯字母（拼音首字母）关键词：服务端拉全量后在此本地按姓名首字母过滤，与中文服务端过滤同源落点。
+    const k = String(kw || '').trim();
+    const list = /^[a-zA-Z]+$/.test(k) ? (rows || []).filter(x => ms.matchName(x.name, k)) : (rows || []);
     const patch = {
-      members: rows,
-      viewMembers: this._filterRows(rows, this.data.groupFilter),
-      committeeCount: rows.filter(x => this._isCommittee(x)).length,
-      groupACount: rows.filter(x => x.groupTag === 'A').length,
-      groupBCount: rows.filter(x => x.groupTag === 'B').length,
+      members: list,
+      viewMembers: this._filterRows(list, this.data.groupFilter),
+      committeeCount: list.filter(x => this._isCommittee(x)).length,
+      groupACount: list.filter(x => x.groupTag === 'A').length,
+      groupBCount: list.filter(x => x.groupTag === 'B').length,
       emptyText: EMPTY_TEXT[this.data.groupFilter] || EMPTY_TEXT.ALL,
       membersLoaded: true
     };

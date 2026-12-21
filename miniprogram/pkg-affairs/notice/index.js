@@ -11,6 +11,7 @@
 const api = require('../../utils/api');
 const util = require('../../utils/util');
 const subscribe = require('../../utils/subscribe');
+const ms = require('../../utils/member-search');
 const notice = require('../../utils/notice');
 const theme = require('../../utils/theme');
 // 2026-12-15 方案2：通知正文复制单一真源（折叠态可读全字段，catchtap 不消费未读）
@@ -269,7 +270,8 @@ Page({
       && (!ou || isUnreadForMe(x) || keep[x.id]));
     if (kw) {
       out = out.filter(x => [x.titleText, x.content, x.publisherName]
-        .some(v => String(v == null ? '' : v).toLowerCase().indexOf(kw) >= 0));
+        .some(v => String(v == null ? '' : v).toLowerCase().indexOf(kw) >= 0)
+        || ms.matchName(x.publisherName, kw));
     }
     return out;
   },

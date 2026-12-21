@@ -22,7 +22,12 @@ const bad = (m) => { failed++; console.log('  ✗ ' + m); };
 const check = (c, m) => { if (c) ok(m); else bad(m); };
 
 function load(src) {
-  const sandbox = { module: { exports: {} }, require() { return {}; }, console, wx: {} };
+  // 1.0.9.67：课程总览复用 member-search 单一真源，vm 里按真源路径解析。
+  const sandbox = {
+    module: { exports: {} }, console, wx: {},
+    require(id) { return String(id).indexOf('member-search') >= 0
+      ? require(path.join(ROOT, 'miniprogram/utils/member-search.js')) : {}; }
+  };
   vm.runInNewContext(src, sandbox, { filename: 'module.js' });
   return sandbox.module.exports;
 }
@@ -35,13 +40,13 @@ const courseCopy = load(read('miniprogram/utils/course-copy.js').replace(
 console.log('===== check-course-quick-filter：课表总览快筛与首页课次复制 =====');
 
 /* ① 静态接线 */
-check(/function filterOverview\(rows, query, scope\)/.test(OVERVIEW), 'filterOverview 第三参 scope 已落地');
+check(/function filterOverview\(rows, query, scope, nameMatch\)/.test(OVERVIEW), 'filterOverview 第三参 scope 已落地');
 check(/courseScope:\s*'all'/.test(TIM_JS) && /courseScopeItems:/.test(TIM_JS), '课表页有 scope 初值与胶囊配置');
 ['all', 'current', 'active', 'elective'].forEach(k => {
   check(new RegExp("key: '" + k + "'").test(TIM_JS), '快筛胶囊含 ' + k);
 });
 check(/onCourseScope\(e\)/.test(TIM_JS) && /catchtap="onCourseScope"/.test(TIM_WXML), '快筛 handler 与 WXML 接线');
-check(/courseOverview\.filterOverview\(this\.data\.courseAll, (this\.data\.courseQuery|q), this\.data\.courseScope\)/.test(TIM_JS),
+check(/courseOverview\.filterOverview\(this\.data\.courseAll, (this\.data\.courseQuery|q), this\.data\.courseScope(, ms\.matchName)?\)/.test(TIM_JS),
   '搜索/快筛统一走共享筛选真源并传 scope');
 /* 2026-12-17 方案1：关抽屉在复位 scope 的同时复位空课双段/分组，断言随实现同步、语义不缩水 */
 check(/onCourseClose\(\)\s*\{\s*this\.setData\(\{ courseShow: false, courseScope: 'all', courseTab: 'list', freeGroup: 'ALL' \}\);/

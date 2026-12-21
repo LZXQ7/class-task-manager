@@ -95,7 +95,8 @@ function judge(S) {
     ];
     const replay = (data) => {
       const c = { data: Object.assign({}, data), setData(pt) { Object.assign(this.data, pt); } };
-      new Function(body).call(c);
+      // 1.0.9.67：申请人姓名拼音首字母命中复用 member-search 单一真源，回放注入。
+      new Function('ms', body).call(c, require(path.join(ROOT, 'miniprogram/utils/member-search.js')));
       return c.data.reviewShown;
     };
     p(replay({ reviewFilter: 'ALL', reviewList: list, reviewKw: '张' }).length === 1, '姓名关键词过滤失效');

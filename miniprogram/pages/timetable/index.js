@@ -10,6 +10,7 @@
  */
 const api = require('../../utils/api');
 const util = require('../../utils/util');
+const ms = require('../../utils/member-search');
 const tt = require('../../data/timetable');
 const config = require('../../utils/config');
 const pageAnim = require('../../utils/page-anim');
@@ -706,7 +707,7 @@ Page({
     }
     this.setData({
       courseAll: rows,
-      courseRows: courseOverview.filterOverview(rows, this.data.courseQuery, this.data.courseScope)
+      courseRows: courseOverview.filterOverview(rows, this.data.courseQuery, this.data.courseScope, ms.matchName)
     });
   },
   onCourseOpen() {
@@ -729,20 +730,20 @@ Page({
     if (key !== 'all' && key !== 'current' && key !== 'active' && key !== 'elective') return;
     this.setData({
       courseScope: key,
-      courseRows: courseOverview.filterOverview(this.data.courseAll, this.data.courseQuery, key)
+      courseRows: courseOverview.filterOverview(this.data.courseAll, this.data.courseQuery, key, ms.matchName)
     });
   },
   onCourseInput(e) {
     const q = String((e && e.detail && e.detail.value) || '');
     this.setData({
       courseQuery: q,
-      courseRows: courseOverview.filterOverview(this.data.courseAll, q, this.data.courseScope)
+      courseRows: courseOverview.filterOverview(this.data.courseAll, q, this.data.courseScope, ms.matchName)
     });
   },
   onCourseClear() {
     this.setData({
       courseQuery: '',
-      courseRows: courseOverview.filterOverview(this.data.courseAll, '', this.data.courseScope)
+      courseRows: courseOverview.filterOverview(this.data.courseAll, '', this.data.courseScope, ms.matchName)
     });
   },
 

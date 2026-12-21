@@ -8,6 +8,7 @@
  */
 'use strict';
 const util = require('../../utils/util');
+const memberSearch = require('../../utils/member-search');
 const gaps = require('./schedule-gaps');
 
 function errText(e) {
@@ -134,7 +135,9 @@ function openPicker(page, mode, date, sessionId, rowId, cfg) {
 function filterPicker(page) {
   const kw = String(page.data.kw || '').trim();
   const all = page.pickerAll || [];
-  const list = kw ? all.filter((x) => x.name.indexOf(kw) >= 0 || String(x.seq).indexOf(kw) === 0) : all;
+  // v1.0.9.67：姓名命中统一复用 member-search.matchName（与 name-autocomplete 同源，支持拼音首字母/多音字），
+  // 序号仍按前缀匹配；绝不能退回 name.indexOf(kw)——否则拼音词把 list 清空、点选静默失效（M1+M3）。
+  const list = kw ? all.filter((x) => memberSearch.matchName(x.name, kw) || String(x.seq).indexOf(kw) === 0) : all;
   page.setData({ list });
 }
 

@@ -13,7 +13,11 @@
  *   items = [{ id, name, sub?, disabled? }]
  *
  * ⚠️ 组件自己不做业务过滤规则之外的事：名单从哪来、能不能选、选中后干什么，全归页面。
+ * v1.0.9.67：姓名命中改走 utils/member-search 单一真源（支持拼音首字母与多音字），
+ *   高亮区间由 matchNameRange 派生，parts:[{t,hl}] 结构与 WXML 零改动。
  */
+const ms = require('../../../utils/member-search');
+
 Component({
   options: { addGlobalClass: true },
   properties: {
@@ -80,11 +84,11 @@ Component({
       /* 空关键词 ⇒ 收起下拉（页面初始化 / 清空输入都走这里） */
       this.setData({ list: out, open: !!(out.length || this.properties.showAll) });
     },
-    /** 姓名或附加信息（学号/备注）里包含关键词就算命中 */
+    /** 姓名或附加信息（学号/备注）里包含关键词就算命中（姓名走单一真源，支持拼音首字母） */
     _hit(item, q) {
-      const name = String(item.name || '').toLowerCase();
+      const name = String(item.name || '');
       const sub = String(item.sub || '').toLowerCase();
-      return name.indexOf(q) >= 0 || sub.indexOf(q) >= 0;
+      return ms.matchName(name, q) || sub.indexOf(q) >= 0;
     },
     /** 命中的那段切成高亮片段（姓名优先命中；姓名没命中就高亮 sub） */
     _decorate(item, q) {
@@ -96,12 +100,12 @@ Component({
         o.subParts = [{ t: sub, hl: false }];
         return o;
       }
-      const i = name.toLowerCase().indexOf(q);
-      if (i >= 0) {
+      const r = ms.matchNameRange(name, q);
+      if (r) {
         o.parts = [
-          { t: name.slice(0, i), hl: false },
-          { t: name.slice(i, i + q.length), hl: true },
-          { t: name.slice(i + q.length), hl: false }
+          { t: name.slice(0, r.start), hl: false },
+          { t: name.slice(r.start, r.end), hl: true },
+          { t: name.slice(r.end), hl: false }
         ].filter(p => p.t);
         o.subParts = [{ t: sub, hl: false }];
       } else {

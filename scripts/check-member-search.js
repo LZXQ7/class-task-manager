@@ -25,7 +25,12 @@ const fail = (m) => { bad++; console.log('FAIL  ' + m); };
 function expect(cond, label, problems) { if (!cond) problems.push(label); }
 
 function loadUtil(src) {
-  const sandbox = { module: { exports: {} }, exports: {}, console, String, Number, Array, Object };
+  // 1.0.9.67：member-search 依赖离线拼音首字母真源，vm 里 filename 是相对名，按真源路径解析。
+  const sandbox = {
+    module: { exports: {} }, exports: {}, console, String, Number, Array, Object,
+    require: (id) => (id === './pinyin-initials'
+      ? require(path.join(ROOT, 'miniprogram/utils/pinyin-initials.js')) : {})
+  };
   vm.runInNewContext(src, sandbox, { filename: 'member-search.js' });
   return sandbox.module.exports;
 }
@@ -80,6 +85,21 @@ function judge(X) {
   ms.displayMembers(rows, '韩');
   expect(JSON.stringify(rows) === before, 'noMutation', p);
 
+  // ①b 1.0.9.67：拼音首字母 / 多音字 / 生僻字 / 高亮区间 / 原有中文回归
+  expect(ms.matchName('示例成员01', 'sal') && ms.matchName('示例成员01', 'syl') &&
+    ms.matchName('示例成员01', 'SAL') && ms.matchName('示例成员01', 'SYL'), 'pinyinSong', p);
+  expect(ms.matchName('示例成员01', 'al') && ms.matchName('示例成员01', 'yl'), 'pinyinSub', p);
+  expect(ms.matchName('示例成员13', 'my') && !ms.matchName('示例成员13', 'mm'), 'pinyinMeng', p);
+  expect(ms.matchName('单田芳', 's') && ms.matchName('单田芳', 'c') &&
+    ms.matchName('艾霖', 'al') && ms.matchName('艾霖', 'yl'), 'pinyinPolyphone', p);
+  expect(ms.matchName('王曦', 'wx') && ms.matchName('陈玥', 'cy'), 'pinyinRare', p);
+  const rr = ms.matchNameRange('示例成员01', 'yl');
+  expect(!!rr && rr.start === 1 && rr.end === 3, 'pinyinRange', p);
+  const cr = ms.matchNameRange('张小明', '明');
+  expect(!!cr && cr.start === 2 && cr.end === 3, 'cnRange', p);
+  expect(!ms.matchName('韩梅梅', 'HAN'), 'pinyinNoFalsePositive', p);
+  expect(ms.displayMembers([{ name: '示例成员01' }, { name: '示例成员13' }], 'sal').length === 1, 'displayPinyin', p);
+
   // ② duty-sheet：搜索只派生展示数组，原 candidates 不动
   expect(/require\('\.\.\/\.\.\/utils\/member-search'\)/.test(X.sheetJs), 'sheetUtilWired', p);
   expect(/candidateKw: ''/.test(X.sheetJs) && /displayCandidates: \[\]/.test(X.sheetJs), 'sheetState', p);
@@ -132,6 +152,10 @@ mutate('学号/尾号匹配整段被删',
   { util: S.util.replace("if (no && no.indexOf(digits) >= 0) return true;", '') }, 'studentNoMatch');
 mutate('前导零序号匹配被删（07 漏人）',
   { util: S.util.replace('if (m.seqText) seqs.push(String(m.seqText).replace(/\\D/g, \'\'));', '') }, 'tailMatch');
+mutate('拼音首字母命中被删（displayMembers 不再复用真源）',
+  { util: S.util.replace('if (initialsRange(m.name, kw)) return true;', '') }, 'displayPinyin');
+mutate('拼音前缀剪枝被删（多字首字母失配）',
+  { util: S.util.replace('if (k.indexOf(np) === 0) next.push(np);', '') }, 'pinyinSong');
 mutate('duty-sheet 搜索不再作用于展示数组',
   { sheetJs: S.sheetJs.replace('displayCandidates: ms.displayMembers(this.data.candidates, this.data.candidateKw)', 'displayCandidates: this.data.candidates') }, 'sheetDisplayDerived');
 mutate('duty-sheet 候选网格退回原数组（搜索白输）',

@@ -8,6 +8,7 @@
 const api = require('../../utils/api');
 const util = require('../../utils/util');
 const request = require('../../utils/request');
+const ms = require('../../utils/member-search');
 const theme = require('../../utils/theme');
 // 2026-12-19 方案3：今日课次预填直达（白名单解析，假条必传与冲突校验原样保留）
 const courseQuick = require('../utils/course-quick-action');
@@ -267,7 +268,7 @@ Page({
       shown = shown.filter((x) => {
         const hay = [x.name, x.startDate, x.endDate, x.reasonText]
           .map((v) => String(v == null ? '' : v).toLowerCase()).join(' ');
-        return hay.indexOf(kw) >= 0;
+        return hay.indexOf(kw) >= 0 || ms.matchName(x.name, kw);
       });
     }
     this.setData({ reviewShown: shown });

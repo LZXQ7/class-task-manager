@@ -27,11 +27,7 @@ function dateOfWeekDay(termStart, week, weekday) {
   return fmtDate(base);
 }
 
-/**
- * 本地今天 'YYYY-MM-DD'（1.0.7 历史请假「近N 天」用）。
- * ⚠️ **不要**写 `new Date().toISOString().slice(0,10)` —— 那是 UTC，东八区凌晨会退到昨天。
- * ⚠️ 后端能回today 时优先用后端的（同一个理由：后端在云上，时区基准才是权威）。
- */
+/** 本地今天（东八区安全；勿用 toISOString 的 UTC 日期） */
 function todayStr() {
   const d = new Date();
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());

@@ -96,12 +96,12 @@ const rosWxss = read('miniprogram/pkg-manage/roster/index.wxss'); const apiSrc =
 const schSrc = read('cloudfunctions/schedule/index.js'); const manWxml = read('miniprogram/pkg-manage/manual/index.wxml'); const manJs = read('miniprogram/pkg-manage/manual/index.js');
 console.log('── ① 查看人员页「全班 / 仅班委 / A组 / B组」筛选'); has(rosJs, /_isCommittee\s*\(/, 'roster 有 _isCommittee 判据');
 has(rosJs, /_isCommittee\(x\)[\s\S]{0,120}?role === 'ADMIN' \|\| x\.role === 'MONITOR'[\s\S]{0,80}?groupTag !== 'X'/, '班委判据 = ADMIN/MONITOR 且非辅导员（测试账号由服务端过滤，见 check-test-account-hidden）');
-has(rosJs, /_filterRows\s*\(/, 'roster 有 _filterRows 过滤器'); has(rosJs, /viewMembers:\s*this\._filterRows\(rows, this\.data\.groupFilter\)/, '_loadMembers 同时算出 viewMembers');
-has(rosJs, /committeeCount:\s*rows\.filter\(x => this\._isCommittee\(x\)\)\.length/, '统计班委人数（chip 角标）'); has(rosJs, /this\.data\.members\.find\(x => x\.id === id\)/, '详情查找仍走全量 members（筛选只影响展示）');
+has(rosJs, /_filterRows\s*\(/, 'roster 有 _filterRows 过滤器'); has(rosJs, /viewMembers:\s*this\._filterRows\(list, this\.data\.groupFilter\)/, '_loadMembers 同时算出 viewMembers');
+has(rosJs, /committeeCount:\s*list\.filter\(x => this\._isCommittee\(x\)\)\.length/, '统计班委人数（chip 角标）'); has(rosJs, /this\.data\.members\.find\(x => x\.id === id\)/, '详情查找仍走全量 members（筛选只影响展示）');
 has(rosWxml, /wx:for="\{\{viewMembers\}\}"/, '列表渲染 viewMembers'); has(rosWxml, /data-scope="ALL"[\s\S]{0,90}?全班/, '有「全班」chip 且走 onFilterScope');
 has(rosWxml, /data-scope="COMMITTEE"[\s\S]{0,90}?仅班委/, '有「仅班委」chip 且走 onFilterScope'); has(rosWxml, /data-scope="A"[\s\S]{0,90}?A 组/, '有「A 组」chip 且走 onFilterScope');
 has(rosWxml, /data-scope="B"[\s\S]{0,90}?B 组/, '有「B 组」chip 且走 onFilterScope'); has(rosJs, /onFilterScope\s*\(/, '四个 chip 共用一个作用域切换入口');
-has(rosJs, /groupACount:\s*rows\.filter\(x => x\.groupTag === 'A'\)\.length/, '统计 A 组人数（chip 角标）'); has(rosJs, /groupBCount:\s*rows\.filter\(x => x\.groupTag === 'B'\)\.length/, '统计 B 组人数（chip 角标）');
+has(rosJs, /groupACount:\s*list\.filter\(x => x\.groupTag === 'A'\)\.length/, '统计 A 组人数（chip 角标）'); has(rosJs, /groupBCount:\s*list\.filter\(x => x\.groupTag === 'B'\)\.length/, '统计 B 组人数（chip 角标）');
 has(rosJs, /emptyText:\s*EMPTY_TEXT\[this\.data\.groupFilter\]/, '空态文案随作用域变化（不会「筛A组却提示暂无班委」）'); has(rosWxml, /wx:if="\{\{membersLoaded && !viewMembers\.length\}\}"/, '筛选后为空有占位提示（骨架加载完才判空，避免闪现）');
 has(rosWxss, /\.mb-chip\.on\s*\{/, '筛选 chip 选中态样式已定义'); console.log('\n── ② 人员详情「设置班委」（超管 + 辅导员）'); has(rosWxml, /canManage && !mDetailIsSelf[\s\S]{0,180}?onOpenPosition/, '「设为班委」入口对超管 + 辅导员开放（且排除自己）');
 has(rosWxml, /mDetail\.groupTag !== 'X'[\s\S]{0,80}?!mDetail\.isSuper/, '「设为班委」排除辅导员与超管'); has(rosWxml, /<bottom-sheet show="\{\{posShow\}\}" title="设置班委"/, '有设置班委弹层');

@@ -36,7 +36,10 @@ function methodBody(src, name) {
 }
 function compileModule(src) {
   const mod = { exports: {} };
-  new Function('module', 'exports', src)(mod, mod.exports);
+  // 1.0.9.67：member-search 新增离线拼音真源依赖，按真源路径解析（其余依赖维持原样）。
+  const req = (id) => (id === './pinyin-initials'
+    ? require(path.join(ROOT, 'miniprogram/utils/pinyin-initials.js')) : require(id));
+  new Function('module', 'exports', 'require', src)(mod, mod.exports, req);
   return mod.exports;
 }
 

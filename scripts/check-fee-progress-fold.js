@@ -137,7 +137,9 @@ function fails(S) {
   ck(!!refresh2 && !!deriveBody && !!foldBody2, '能抽到 _refreshGroups / _deriveGroups / onFeeMonthTap 方法体');
   if (refresh2 && deriveBody && foldBody2) {
     // 2026-12-16 方案3：_deriveGroups 新增第三参 voucher（默认 all），回放签名同步
-    const derive = new Function('return function(records, keyword, voucher){' + deriveBody + '\n};')();
+    // 1.0.9.67：经手人姓名拼音首字母命中复用 member-search 单一真源，回放注入真源。
+    const derive = new Function('ms', 'return function(records, keyword, voucher){' + deriveBody + '\n};')(
+      require(path.join(ROOT, 'miniprogram/utils/member-search.js')));
     // 2026-12-16 方案3：_refreshGroups 同步刷新只读汇总摘要，回放注入 feeMoney 单一真源替身
     const feeMoneyStub = {
       reconcileSummary: () => ({ text: '' }),

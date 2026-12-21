@@ -42,7 +42,7 @@ function judge(src) {
   p(/Number\.isInteger\(tw\) && tw > 0 && tw !== wk/.test(util), '同周 MOVE 未保留原周');
   p(/const weeks = isPersonal\s*\n\s*\? expandWeeks\(it\.weeks, totalWeeks\)/.test(util), '个人选修课未跳过班级调课');
   p(/course\.personal\s*\n\s*\? expandWeeks\(course\.weeks, totalWeeks\)/.test(util), '详情进度 personal 未跳过班级调课');
-  p(/function filterOverview\(rows, query, scope\)/.test(util), 'util 缺 filterOverview(rows, query, scope)');
+  p(/function filterOverview\(rows, query, scope, nameMatch\)/.test(util), 'util 缺 filterOverview(rows, query, scope)');
   p(/function progressForCourse\(course, shifts, totalWeeks, currentWeek\)/.test(util), 'util 缺 progressForCourse');
   p(/if \(a > 0 && b >= a\)/.test(util), '周次区间解析丢了上界校验');
   p(/if \(kind === 'OFF'\) delete set\[wk\];/.test(util), '调课 OFF 未从周次集合删除');
@@ -65,7 +65,7 @@ function judge(src) {
     '重算未按 _showPersonal 门控个人选修 / 未传 viewGroup 隔离（切班切组串课）');
   p(/const pg = courseOverview\.progressForCourse\(co, tt\.sessShifts\(\), this\.data\.totalWeeks, this\.data\.week\);\n\s*this\.setData\(\{ detail: Object\.assign\(\{\}, co, \{ progressText: pg\.text \}\) \}\)/.test(js),
     '_ensureDuties 回填详情未重算 progressText（学期进度被清成 —）');
-  p(/courseOverview\.filterOverview\(this\.data\.courseAll, (this\.data\.courseQuery|q), this\.data\.courseScope\)/.test(js),
+  p(/courseOverview\.filterOverview\(this\.data\.courseAll, (this\.data\.courseQuery|q), this\.data\.courseScope(, ms\.matchName)?\)/.test(js),
     '搜索/快筛未复用共享筛选函数');
   p(/courseOverview\.progressForCourse\(course, tt\.sessShifts\(\), this\.data\.totalWeeks, this\.data\.week\)/.test(js),
     '详情进度未复用共享真源');
@@ -92,8 +92,10 @@ function judge(src) {
 /* 执行回放：真跑共享纯函数 */
 function loadUtil(src) {
   const m = { exports: {} };
-  const fn = new Function('module', 'exports', stripJs(src) + '\nreturn module.exports;');
-  return fn(m, m.exports);
+  // 1.0.9.67：course-overview 的 teacher 命中复用 member-search 单一真源，按真源路径解析。
+  const fn = new Function('module', 'exports', 'require', stripJs(src) + '\nreturn module.exports;');
+  return fn(m, m.exports, (id) => (id === './member-search'
+    ? require(path.join(ROOT, 'miniprogram/utils/member-search.js')) : {}));
 }
 const U = loadUtil(stripJs(read('miniprogram/utils/course-overview.js')));
 function replay(u) {

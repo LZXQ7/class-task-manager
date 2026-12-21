@@ -10,6 +10,7 @@
 const api = require('../../utils/api');
 const util = require('../../utils/util');
 const request = require('../../utils/request');
+const ms = require('../../utils/member-search');
 const theme = require('../../utils/theme');
 const feeMoney = require('../utils/fee-money');
 
@@ -245,7 +246,8 @@ Page({
     const kw = String(keyword || '').trim().toLowerCase();
     const matched = kw ? byVoucher.filter((r) =>
       String(r.note || '').toLowerCase().indexOf(kw) >= 0 ||
-      String(r.operatorName || '').toLowerCase().indexOf(kw) >= 0
+      String(r.operatorName || '').toLowerCase().indexOf(kw) >= 0 ||
+      ms.matchName(r.operatorName, kw)
     ) : byVoucher;
     const map = {};
     const groups = [];

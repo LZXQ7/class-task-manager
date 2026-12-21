@@ -19,6 +19,7 @@
 const api = require('../../utils/api');
 const util = require('../../utils/util');
 const theme = require('../../utils/theme');
+const ms = require('../../utils/member-search');
 // 2026-12-09 方案二：课堂情况 / 考勤汇报文本单一真源（首页与考勤页共用）
 const courseInfoText = require('../../utils/course-info-text');
 // 2026-12-15 方案3：今/昨/前快捷日期纯函数（只读现算不落 storage，原 quickPills 零回归）
@@ -484,7 +485,7 @@ Page({
       if (sf && c.cardStatus !== sf) return false;
       if (this.data.onlyAbnormal && c.cardStatus === 'normal') return false;
       if (!key) return true;
-      return String(c.name || '').toLowerCase().indexOf(key) >= 0 ||
+      return ms.matchName(c.name, key) ||
         String(c.noText || '').indexOf(key) >= 0 ||
         String(c.studentNo || '').slice(-2).indexOf(key) >= 0;
     });

@@ -44,7 +44,9 @@ function loadComponent(src) {
   const desc = {};
   const sandbox = {
     module: { exports: {} },
-    require: () => ({}),
+    // 1.0.9.67：姓名命中/高亮区间改走 member-search 单一真源，vm 里按真源路径解析。
+    require: (id) => (String(id).indexOf('member-search') >= 0
+      ? require(path.join(ROOT, 'miniprogram/utils/member-search.js')) : {}),
     Component: (d) => { Object.assign(desc, d); },
     wx: {},
     console, Math, Object, Array, Number, String, JSON, setTimeout, clearTimeout
@@ -129,6 +131,13 @@ function behaviorProbes() {
   // 输入事件也要抛给页面（页面要同步关键词）
   out.inputEvent = inst6.events.filter(e => e.name === 'input').length === 1;
 
+  // 1.0.9.67：拼音首字母（多音字）命中 ⇒ 列出并高亮对应汉字区间
+  const inst7 = makeInst(desc, { items: [{ id: 7, name: '示例成员01', sub: '1 号' }], max: 8 });
+  inst7.onInput({ detail: { value: 'syl' } });
+  const l7 = inst7.data.list || [];
+  out.pinyinFilter = l7.length === 1 && l7[0].name === '示例成员01';
+  out.pinyinHighlight = !!(l7[0] && (l7[0].parts || []).some(x => x.hl === true && x.t === '示例成员01'));
+
   return out;
 }
 
@@ -159,6 +168,8 @@ check(bp.showAll, 'showAll 时空关键词列出全部候选');
 check(bp.maxLimit, '最多显示 max 条');
 check(bp.pick, '点某项抛出 pick 事件并带 id');
 check(bp.inputEvent, '输入变化抛 input 事件给页面');
+check(bp.pinyinFilter, '拼音首字母（多音字）命中即列出候选');
+check(bp.pinyinHighlight, '拼音命中时高亮对应的中文汉字区间');
 
 console.log('── ③ 变异自证');
 function mutate(src, from, to) {
@@ -167,16 +178,30 @@ function mutate(src, from, to) {
 }
 const mutants = [
   {
-    name: '高亮位置算错（index 少 1）', expect: 'highlight',
+    name: '高亮位置算错（区间起点少 1）', expect: 'highlight',
     build: () => {
-      const m = mutate(JS, '{ t: name.slice(i, i + q.length), hl: true },', '{ t: name.slice(i + 1, i + q.length), hl: true },');
+      const m = mutate(JS, '{ t: name.slice(r.start, r.end), hl: true },', '{ t: name.slice(r.start + 1, r.end), hl: true },');
       return m === null ? null : { js: m };
     }
   },
   {
     name: '命中判定只看姓名（按学号搜不到人）', expect: 'matchSub',
     build: () => {
-      const m = mutate(JS, 'return name.indexOf(q) >= 0 || sub.indexOf(q) >= 0;', 'return name.indexOf(q) >= 0;');
+      const m = mutate(JS, 'return ms.matchName(name, q) || sub.indexOf(q) >= 0;', 'return ms.matchName(name, q);');
+      return m === null ? null : { js: m };
+    }
+  },
+  {
+    name: '拼音首字母命中失效（退回纯中文 indexOf）', expect: 'pinyinFilter',
+    build: () => {
+      const m = mutate(JS, 'return ms.matchName(name, q) || sub.indexOf(q) >= 0;', 'return name.indexOf(q) >= 0 || sub.indexOf(q) >= 0;');
+      return m === null ? null : { js: m };
+    }
+  },
+  {
+    name: '拼音命中不高亮汉字区间', expect: 'pinyinHighlight',
+    build: () => {
+      const m = mutate(JS, 'const r = ms.matchNameRange(name, q);', 'const r = null;');
       return m === null ? null : { js: m };
     }
   },
@@ -220,6 +245,11 @@ function runWith(over) {
   const inst2 = makeInst(desc, { items: CANDS, max: 8 });
   inst2.onInput({ detail: { value: '12' } });
   res.matchSub = (inst2.data.list || []).length === 1;
+  const inst7 = makeInst(desc, { items: [{ id: 7, name: '示例成员01', sub: '1 号' }], max: 8 });
+  inst7.onInput({ detail: { value: 'syl' } });
+  const l7 = inst7.data.list || [];
+  res.pinyinFilter = l7.length === 1;
+  res.pinyinHighlight = !!(l7[0] && (l7[0].parts || []).some(x => x.hl === true && x.t === '示例成员01'));
   return res;
 }
 

@@ -5,6 +5,7 @@
 const api = require('../../utils/api');
 const util = require('../../utils/util');
 const theme = require('../../utils/theme');
+const ms = require('../../utils/member-search');
 
 /**
  * 名单缓存（v0.7.17 需求①）：token → 脱敏名单。
@@ -266,7 +267,7 @@ Page({
 
   _applyFilter() {
     const kw = this.data.kw.trim();
-    const src = kw ? this.data.roster.filter(x => x.name.indexOf(kw) >= 0 || (x.studentNoMasked || '').indexOf(kw) >= 0) : this.data.roster;
+    const src = kw ? this.data.roster.filter(x => ms.matchName(x.name, kw) || (x.studentNoMasked || '').indexOf(kw) >= 0) : this.data.roster;
     const a = src.filter(x => x.groupTag === 'A');
     const b = src.filter(x => x.groupTag === 'B');
     const t = src.filter(x => x.groupTag === 'X');   // 教职工（辅导员等），不参与 A/B 分组

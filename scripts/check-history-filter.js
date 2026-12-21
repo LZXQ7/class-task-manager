@@ -44,7 +44,7 @@ function compile(fileSrc, name, deps) {
   const factory = names.length
     ? new Function(names.join(','), 'return (' + plain + ');')
     : new Function('return (' + plain + ');');
-  return names.length ? factory.apply(null, [util]) : factory();
+  return names.length ? factory.apply(null, names.map((n) => DEPS[n])) : factory();
 }
 
 /* ================= util 真跑（别用假实现，否则测的是假数据） ================= */
@@ -65,6 +65,9 @@ const util = new Function('module',
   utilMethod('pad') + utilMethod('parseDate') + utilMethod('fmtDate') +
   utilMethod('todayStr') + utilMethod('dateAddDays') +
   'return { todayStr, dateAddDays };')({});
+// 1.0.9.67：历史请假姓名搜索复用 member-search 单一真源（含拼音首字母），注入真函数。
+const ms = require(path.join(ROOT, 'miniprogram/utils/member-search.js'));
+const DEPS = { util, ms };
 
 /* ================= 假页面 ================= */
 /** 五个方法互相调用（_applyHistoryFilter → _historyFiltered / _histDateLabel → _histWeekday，
@@ -74,7 +77,7 @@ const METHODS = [
   ['_histWeekday', []],
   ['_histSub', []],
   ['_histDateLabel', ['util']],
-  ['_histMatch', []],
+  ['_histMatch', ['ms']],
   ['_applyHistoryFilter', ['util']]
 ];
 

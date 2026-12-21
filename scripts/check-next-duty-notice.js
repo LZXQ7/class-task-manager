@@ -56,6 +56,8 @@ function method(name, src) {
 }
 // nextDutyText 里用到模块级 WEEK_CN，抽段真跑时注入（与生产同值）
 global.WEEK_CN = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+// 1.0.9.67：通知发布人姓名拼音首字母命中复用 member-search 单一真源，抽段真跑时注入。
+global.ms = require(path.join(ROOT, 'miniprogram/utils/member-search.js'));
 function topFn(name, src) {
   const re = new RegExp('\\nfunction ' + name + '\\(([^)]*)\\) \\{([\\s\\S]*?)\\n\\}');
   const m = src.match(re);
