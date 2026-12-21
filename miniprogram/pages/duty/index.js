@@ -14,6 +14,7 @@ const swipe = require('../../utils/swipe');
 const impersonate = require('../../utils/impersonate');
 const theme = require('../../utils/theme');
 const ms = require('../../utils/member-search');
+const aiDiag = require('../../utils/ai-diag');
 
 /** 数据新鲜度窗口：切换回本页时，只要在这个窗口内拉过数据，就直接复用、不再发起请求 */
 const STALE_MS = 20000;
@@ -337,9 +338,8 @@ Page({
     aiBusy: false,
     aiError: '',
     aiDiag: null,
-    /* 自检面板默认**折叠**：以前 _checkAi 会把诊断结果直接塞进 aiDiag，
-     * 用户一开「一键生成」弹层就先看到一大块 IP / HTTP 状态 / 环境变量，
-     * 像报错页。现在只有显式点「自检」才出现，且出现时也是收起状态。 */
+    aiDiagFailed: false,
+    /* 自检面板默认折叠：仅显式点自检才出现，且收起。 */
     aiDiagOpen: false,
     aiDiagBrief: '',
     aiModel: '',
@@ -1556,9 +1556,10 @@ Page({
 
   /* ---------------- 管理员 · 一键生成（序号轮转 / 智能） ---------------- */
   onAiOpen() {
+    this._diagErr = '';
     this.setData({
       aiShow: true, aiBusy: false, aiError: '', aiDiag: null,
-      aiDiagOpen: false, aiDiagBrief: '',
+      aiDiagOpen: false, aiDiagBrief: '', aiDiagFailed: false,
       aiPlan: [], aiCleaningPlan: [], aiWarnings: [], aiNotes: [], aiSkipSeqs: []
     });
     this._checkAi();
@@ -1959,53 +1960,38 @@ Page({
       });
   },
 
-  /** 诊断结果压成一行摘要，收起态也能一眼看出结论 */
-  _briefDiag(d) {
-    if (!d) return '';
-    const parts = [];
-    parts.push(d.hasKey ? '密钥已配置' : '缺密钥');
-    if (d.egress) parts.push(d.egress + (d.httpStatus ? (' / HTTP ' + d.httpStatus) : ''));
-    if (d.error) parts.push('有错误');
-    else if (d.reply) parts.push('往返成功');
-    return parts.join(' · ');
-  },
+  _briefDiag(d) { return aiDiag.brief(d, ''); },
 
-  /**
-   * 自检：真实往返一次大模型（点它会真的花钱，但能一次定位到底是
-   * 出口不通、缺密钥、包部署不对，还是模型本身在报错）。
-   * 结果**默认收起**，只露一行摘要；要看明细点展开。
-   */
   onAiDiag() {
     if (this.data.aiBusy) return;
-    this.setData({ aiBusy: true, aiError: '', aiDiag: null, aiDiagOpen: false, aiDiagBrief: '' });
+    this._diagErr = '';
+    this.setData({ aiBusy: true, aiError: '', aiDiag: null, aiDiagOpen: false, aiDiagBrief: '', aiDiagFailed: false });
     api.scheduleAiCheck({ probe: true }, { toast: false, loading: '自检中' })
       .then((r) => this.setData({
-        aiBusy: false,
-        aiDiag: r || null,
-        aiDiagOpen: false,
-        aiDiagBrief: this._briefDiag(r)
+        aiBusy: false, aiDiag: r || null, aiDiagOpen: false,
+        aiDiagBrief: this._briefDiag(r), aiDiagFailed: aiDiag.failed(r, '')
       }))
-      .catch((e) => this.setData({ aiBusy: false, aiError: this._errText(e) }));
+      .catch((e) => {
+        this._diagErr = this._errText(e);
+        this.setData({
+          aiBusy: false, aiError: '', aiDiag: null,
+          aiDiagBrief: aiDiag.brief(null, this._diagErr), aiDiagFailed: true
+        });
+      });
   },
 
   onAiDiagToggle() {
+    if (!this.data.aiDiagFailed) return;
     this.setData({ aiDiagOpen: !this.data.aiDiagOpen });
   },
 
   onAiCopyDiag() {
-    const d = this.data.aiDiag || {};
-    let s = '模型：' + (d.model || '-') + '\n通路：' + (d.route || '-') +
-      '\n出口：' + (d.egress || '-') + '（HTTP ' + (d.httpStatus || 0) + '）' +
-      '\n有密钥：' + (d.hasKey ? '是' : '否') +
-      '\n部署包含 seqOf：' + (d.hasSeqOf ? '是' : '否') +
-      '\n环境变量：' + JSON.stringify(d.env || {});
-    if (d.reply) s += '\n真实往返：成功（' + (d.probeMs || 0) + 'ms）返回 ' + d.reply;
-    if (d.error) s += '\n错误：' + d.error;
-    if (this.data.aiError) s += '\n本次失败：' + this.data.aiError;
-    wx.setClipboardData({ data: s, success: () => util.toast('已复制自检信息') });
+    const d = this.data.aiDiag || {}, e = this.data.aiError || this._diagErr || '';
+    if (!aiDiag.failed(d, e)) { util.toast('自检成功，无需诊断码'); return; }
+    const s = aiDiag.encode(aiDiag.payload(d, e, 'duty', '/pages/duty/index'));
+    wx.setClipboardData({ data: s, success: () => util.toast('已复制诊断码'), fail: () => util.toast('复制失败，请重试') });
   },
 
-  /** 把云函数回来的错误压成一行可读文本（带错误码，便于对照排查） */
   _errText(e) {
     const code = e && (e.errCode !== undefined ? e.errCode : e.code);
     const msg = (e && (e.errMsg || e.message)) || '未知错误';

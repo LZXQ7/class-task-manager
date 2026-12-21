@@ -193,8 +193,9 @@ const segCheckAi = iCheckAi >= 0 ? ui.slice(iCheckAi, ui.indexOf('_briefDiag', i
 ok(iCheckAi > 0 && segCheckAi.indexOf('aiDiag:') < 0,
   '前端：_checkAi 不再把诊断结果塞进 aiDiag（否则一开弹层就展开）');
 ok(/aiDiagOpen: false/.test(ui), '前端：自检结果默认收起（aiDiagOpen 初值 false）');
-ok(/wx:if="\{\{aiDiagOpen\}\}" class="ai-diag-body"/.test(wxml),
-  '前端：明细挂在 aiDiagOpen 下（wx:if 真不渲染，不是靠隐藏）');
+ok(/wx:if="\{\{aiDiagFailed && aiDiagOpen\}\}" class="ai-diag-body"/.test(wxml) &&
+  /wx:if="\{\{aiDiagFailed\}\}" class="ai-diag-arrow"/.test(wxml),
+  '前端：明细仅失败态可展开（wx:if 真不渲染，成功态无空展开）');
 
 console.log('');
 console.log('通过=' + pass + ' 失败=' + fail);

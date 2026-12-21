@@ -420,8 +420,7 @@
   word-break: break-all;
 }
 .t-dark .ai-err-t,
-.t-dark .ai-err-msg,
-.t-dark .ai-diag-v.err { color: var(--danger); }
+.t-dark .ai-err-msg { color: var(--danger); }
 .ai-err-bar { display: flex; margin-top: 16rpx; }
 .ai-err-btn {
   margin-right: 28rpx;
@@ -431,9 +430,7 @@
 }
 .ai-err-btn:active { opacity: 0.6; }
 
-/* 自检面板（2026-10-28 改为默认收起）
- * 收起态 = 一行「自检结果 · 结论 · 展开」，点整行切换；
- * 明细在 .ai-diag-body 里，展开才渲染（wx:if，不是隐藏），列表长度不受影响。 */
+/* 自检面板：默认收起，只露成败+原因；明细 wx:if 真不渲染 */
 .ai-diag {
   margin-top: 20rpx;
   padding: 18rpx 22rpx;
@@ -468,20 +465,6 @@
 }
 .ai-diag-arrow:active { opacity: 0.6; }
 .ai-diag-body { margin-top: 14rpx; }
-.ai-diag-row { display: flex; margin-bottom: 8rpx; }
-.ai-diag-k {
-  flex-shrink: 0;
-  width: 190rpx;
-  font-size: 22rpx;
-  color: var(--text-3);
-}
-.ai-diag-v {
-  flex: 1;
-  font-size: 22rpx;
-  color: var(--text-1);
-  word-break: break-all;
-}
-.ai-diag-v.err { color: #CF1322; }
 .ai-diag-copy {
   display: block;
   margin-top: 10rpx;

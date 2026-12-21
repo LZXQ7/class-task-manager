@@ -50,7 +50,8 @@ const seqOf = week.seqOf;
  * ============================================================ */
 const AI_PROXY = process.env.AI_PROXY === undefined ? 'ai-proxy' : String(process.env.AI_PROXY);
 const AI_BASE = String(process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, '');
-const AI_MODEL = String(process.env.DEEPSEEK_MODEL || 'deepseek-chat');
+// 实际调用模型在 callAi 内硬锁 deepseek-chat；展示值同步锁定，避免 DEEPSEEK_MODEL 配置漂移（2026-12-20）。
+const AI_MODEL = 'deepseek-chat';
 const AI_TIMEOUT_MS = Number(process.env.DEEPSEEK_TIMEOUT_MS || 15000);
 
 /** 走代理时密钥在 ai-proxy 侧，这里只关心代理是否可用 */
@@ -346,7 +347,9 @@ function looksReasoning(model) { return REASONING_HINT.test(String(model || ''))
 /** 调 DeepSeek：默认经 ai-proxy 转发，密钥不落在本函数（aiCfg 来自本班自带配置） */
 async function callAi(messages, timeoutMs, aiCfg) {
   const cfg = aiCfg || {};
-  const model = cfg.model || AI_MODEL;
+  // 实际调用模型统一锁定 deepseek-chat（2026-12-20）：不再读 ai_setting.model、
+  // 也不受 DEEPSEEK_MODEL 环境变量覆盖，确保永不走推理模型/其它模型。
+  const model = 'deepseek-chat';
   const body = {
     model,
     temperature: 0.2,
@@ -2026,11 +2029,9 @@ const routes = {
     handler: async (payload, ctx) => {
       const out = {
         route: AI_PROXY ? ('proxy:' + AI_PROXY) : 'direct',
-        // ⚠️ 必须显示**实际会用的模型**，而不是常量 AI_MODEL：
-        // 真正发出去的模型由 resolveAiCfg 从库里读（ai_setting.model，缺省才回落 AI_MODEL）。
-        // 之前这里恒显示 'deepseek-chat'，而库里配的是 'deepseek-flash' ——
-        // 排查「AI 排课不能用」时会被这个显示值带偏（2026-10-07）。
-        base: AI_BASE, model: AI_MODEL, modelSource: 'default',
+        // 模型已硬锁定 deepseek-chat（callAi 内），这里只回显实际生效值；
+        // 库中配置仅作诊断参考字段 configuredModel，绝不写进 out.model / out.error。
+        base: AI_BASE, model: AI_MODEL, modelSource: 'locked', configuredModel: '',
         egress: 'skip', httpStatus: 0, hasKey: aiAvailable(), error: '', reply: '',
         hasSeqOf: typeof week.seqOf === 'function',
         env: {
@@ -2041,22 +2042,12 @@ const routes = {
           AI_PROXY_TOKEN: !!process.env.AI_PROXY_TOKEN
         }
       };
-      // 读一次本班/本人配置，让自检显示的模型与真实调用一致（读失败不影响自检其它项）
+      // 读一次本班/本人配置，仅作诊断参考（读失败不影响自检其它项）
       let aiCfg = null;
       try {
         aiCfg = await resolveAiCfg(getPool(), ctx);
-        if (aiCfg && aiCfg.model) { out.model = aiCfg.model; out.modelSource = 'ai_setting'; }
+        if (aiCfg && aiCfg.model) out.configuredModel = aiCfg.model;
         if (aiCfg && aiCfg.baseUrl) out.base = String(aiCfg.baseUrl).replace(/\/+$/, '');
-        // 🔴 选到推理模型时**当场**给出警告，而不是等排课失败才发现
-        // （2026-10-07：库里配着 deepseek-flash，自检全绿但 AI 排课一直报「返回内容为空」）。
-        // 实测推理模型在本架构不可用：思考长度不可控（flash 2779~13531，5 倍方差），
-        // 而schedule→ai-proxy 的 55s 是硬超时 ⇒ 加预算只会从「空返回」变成「撞超时」。
-        out.reasoningModel = looksReasoning(out.model);
-        if (out.reasoningModel) {
-          out.error = '当前模型「' + out.model + '」是推理模型，本架构下不可用：'
-            + '思考会吃掉输出预算，而调用超时 55s 是硬上限，加预算也救不了。'
-            + '请把模型改成 deepseek-chat（非推理模型，实测 1~2 秒、结果稳定）';
-        }
       } catch (e) {
         out.error = '读取 AI 配置失败：' + String((e && e.errMsg) || (e && e.message) || e).slice(0, 120);
       }

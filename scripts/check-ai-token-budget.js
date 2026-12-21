@@ -182,7 +182,8 @@ if (parseStart >= 0 && parseEnd > parseStart) {
 
 /* ========== ③ aiCheck 显示实际模型 ========== */
 check('aiCheck 用 resolveAiCfg 读库拿真实模型', /aiCfg = await resolveAiCfg/.test(schedCode));
-check('aiCheck 把真实模型写进 out.model', /out\.model = aiCfg\.model/.test(schedCode));
+check('aiCheck 不把库配置写进 out.model（仅 configuredModel 诊断参考）',
+  !/out\.model = aiCfg\.model/.test(schedCode) && /configuredModel/.test(schedCode));
 check('aiCheck 标注模型来源（便于分辨是库配还是默认）', /modelSource/.test(schedCode));
 /* ⚠️ 只能判aiCheck 这一段，不能全文件 indexOf —— aiShiftPlan（另一个路由）
  * 合法地自己读一次库（那里没有可复用的 aiCfg）。 */
@@ -250,8 +251,9 @@ check('存在推理模型识别函数 looksReasoning（保守匹配）',
   /flash|pro|reason|r1|think/i.test(schedCode));
 check('callAi 命中推理模型 + length 时给出「换模型」的可执行建议',
   /looksReasoning\(model\)/.test(schedCode) && /deepseek-chat（非推理模型/.test(schedCode));
-check('aiCheck 选到推理模型时**当场**告警（out.reasoningModel）',
-  /out\.reasoningModel = looksReasoning\(out\.model\)/.test(schedCode));
+check('aiCheck 不因库中推理模型误报失败（模型已锁定 deepseek-chat）',
+  !/out\.reasoningModel = looksReasoning\(out\.model\)/.test(schedCode) &&
+  !/out\.error = '当前模型/.test(schedCode));
 /* ⚠️ 这条是本轮真踩的坑：ping 分支原本 `out.error = d.error || ''` 会**覆盖**掉
  * 上面写好的推理模型警告 —— 而出口 ping 一切正常恰恰是推理模型场景的常态，
  * 于是又变成「自检全绿但排课失败」。判据钉死必须用累加。 */
@@ -259,7 +261,7 @@ const aiCheckPingSeg = (() => {
   const a = schedCode.indexOf("out.httpStatus = d.httpStatus || 0;");
   return a >= 0 ? schedCode.slice(a, a + 400) : '';
 })();
-check('aiCheck 的 ping 分支用累加而非覆盖（推理模型警告不会被抹掉）',
+check('aiCheck 的 ping 分支用累加而非覆盖（上游错误不被空串抹掉）',
   /out\.error = \[out\.error, d\.error \|\| ''\]/.test(aiCheckPingSeg),
   aiCheckPingSeg.match(/out\.error =[^\n]*/g) || '(未找到)');
 

@@ -29,6 +29,7 @@ const courseOverview = require('../../utils/course-overview');
 const courseCopy = require('../../utils/course-copy');
 const freeSlots = require('../../utils/free-slots');
 const scheduleConflict = require('../../utils/schedule-conflict');
+const aiDiag = require('../../utils/ai-diag');
 
 const SHIFT_TABS_ALL = [
   { key: 'week', text: '本周' },
@@ -1916,23 +1917,23 @@ Page({
   onAiCheck() {
     if (this.data.aiBusy) return;
     this.setData({ aiBusy: true, aiError: '' });
+    const show = (d, errText) => {
+      const bad = aiDiag.failed(d, errText);
+      const opt = { title: '链路自检', content: aiDiag.brief(d, errText), confirmColor: '#3370FF', confirmText: '知道了', showCancel: bad };
+      if (bad) {
+        opt.cancelText = '复制诊断码';
+        this._diagCode = aiDiag.encode(aiDiag.payload(d, errText, 'timetable', '/pages/timetable/index'));
+      }
+      opt.success = (res) => {
+        if (bad && res.cancel && this._diagCode) {
+          wx.setClipboardData({ data: this._diagCode, success: () => util.toast('已复制诊断码'), fail: () => util.toast('复制失败，请重试') });
+        }
+      };
+      wx.showModal(opt);
+    };
     api.scheduleAiCheck({ probe: false }, { toast: false })
-      .then((r) => {
-        this.setData({ aiBusy: false });
-        const lines = [
-          '通道：' + ((r && r.route) || '-'),
-          '模型：' + ((r && r.model) || '-'),
-          '出口：' + ((r && r.egress) || '-') + ((r && r.httpStatus) ? (' HTTP ' + r.httpStatus) : ''),
-          '密钥：' + ((r && r.hasKey) ? '已配置' : '缺失'),
-          '公共模块：' + ((r && r.hasSeqOf === false) ? '缺少 seqOf，请重新同步部署' : '正常'),
-          (r && r.error) ? ('错误：' + r.error) : '未发现错误'
-        ];
-        wx.showModal({
-          title: '链路自检', content: lines.join('\n'),
-          showCancel: false, confirmColor: '#3370FF'
-        });
-      })
-      .catch((e) => this.setData({ aiBusy: false, aiError: (e && e.errMsg) || '自检失败' }));
+      .then((r) => { this.setData({ aiBusy: false }); show(r, ''); })
+      .catch((e) => { this.setData({ aiBusy: false }); show(null, (e && e.errMsg) || '自检失败'); });
   },
 
   /* ⑤ 调课结果 */

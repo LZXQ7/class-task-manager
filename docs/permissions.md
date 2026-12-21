@@ -1,6 +1,6 @@
 # 权限体系说明（2026-12-07 · 唯一真源版）
 
-> 本文只描述**现役口径**。唯一机器可读真源是 `cloudfunctions/common/perms-registry.js`（经 `scripts/sync-common.js` 同步到各云函数 `common/`）。本文与 `DECISIONS.md` 的当日条目一起看。
+> 本文只描述**现役口径**。唯一机器可读真源是 `cloudfunctions/common/perms-registry.js`（Stage 4C 起源码树只留真源、0 副本，部署期按需物化；改后 `scripts/sync-common.js --for <fn>` 物化、`--clean` 清理）。本文与 `DECISIONS.md` 的当日条目一起看。
 
 ## 一、新功能/调权怎么接（一处配置）
 
@@ -17,6 +17,7 @@
 | `duty.schedule` | 值日排班 / 换班审批 / AI 排班 | 超管、生活委员 | 暂无（见第四节） |
 | `speech.schedule` | 课前演讲排班 | 超管、生活委员、学习委员 | `speech_perm` |
 | `course.shift` | 临时调课 | 超管、学生班委 | `shift_perm` |
+| `course.edit` | 修改课表 | 超管、班长兼团支书、副班长 | `timetable_perm` |
 | `course.publish` | 课表发布到全班 | 超管、班长兼团支书、副班长 | — |
 | `leave.register` | 代登记 / 撤销请假 | 超管、学生班委 | — |
 | `leave.view` | 请假看板 | 超管、学生班委、辅导员 | — |
@@ -51,6 +52,6 @@ ALTER TABLE member ADD COLUMN duty_schedule_perm TINYINT NOT NULL DEFAULT 0;
 
 ## 五、本轮安全边界
 
-- 无 grant 权限的后台账号新增成员时，`feePerms` / `speechPerm` / `shiftPerm` / `approvePerm` 四项一律静默剥离（`addMember` 与 `updateMember` 双闸）。
+- 无 grant 权限的后台账号新增成员时，`feePerms` / `speechPerm` / `shiftPerm` / `approvePerm` / `timetablePerm` 五项一律静默剥离（`addMember` 与 `updateMember` 双闸）。
 - 所有能力只决定入口显隐，真正拦截永远在云函数守卫侧。
 - 只读能力清单接口挂 `members.view`，不写库、不进演示写名单。

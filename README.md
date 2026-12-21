@@ -38,14 +38,15 @@
 │   ├── pages/                # 主包 6 页：home, timetable, duty, mine, classinfo, bind
 │   ├── pkg-manage/           # 分包：roster, attendance, attendance-history, classes, manual, speech
 │   ├── pkg-affairs/          # 分包：notice, leave, fee, doc, webview
-│   ├── pkg-tools/            # 分包：tool-lottery, tool-shuffle
+│   ├── pkg-tools/            # 分包：tool-lottery, tool-shuffle, tool-aa
 │   ├── components/           # 自定义组件（avatar-tag 等）
 │   ├── utils/                # config.js（APP_VERSION 常量）、各类工具
 │   └── data/                 # 静态数据（timetable.js 等）
 ├── cloudfunctions/           # 云函数
 │   ├── common/               # 共享模块（真源）→ 改后 sync-common + 全量重部署
-│   ├── adjust/  ai-proxy/  audit-receiver/  auth/  class/  course/
-│   ├── cron-weekly/  duty/  export/  media/  member/  poster/  schedule/
+│   ├── adjust/  ai-proxy/  audit-receiver/  auth/  class/  config/  core/
+│   ├── course/  cron-weekly/  duty/  export/  fee/  media/  member/  poster/
+│   ├── schedule/  stat/
 │   └── admin-web/            # 超管网页后台（Express）
 ├── scripts/                  # 门禁 / 验证 / 迁移 / 部署脚本（见 §8、§9）
 ├── docs/                     # 产品、设计、接入文档
@@ -129,8 +130,7 @@ node scripts/deploy-admin-web.js
   > ⚠️ **`tcb db execute` 一次只支持单条 SQL**，不支持 `;` 多语句（多语句会 1064 整体回滚）。
   > `CREATE` 与 `INSERT` 必须拆成两次调用。
 - 批量脚本 `run_sql_file.sh` 已随 1.0.9.48 归档至 `docs/archive/legacy-scripts-20261214/`，现役只有上面的 `tcb db execute` 单条通道（要查史看归档）。
-- **动生产库铁律**：只读探测 → 核行数 → 动手 → 复核。优先在真 MySQL 语义下用
-  `scripts/verify-*-db.js`（mysql-memory-server 本地真库）验证后再上线。
+- **动生产库铁律**：只读探测 → 核行数 → 动手 → 复核；真 MySQL 语义的本地验证脚本已随 1.0.9.48 归档至 `docs/archive/legacy-scripts-20261214/`，现役只用上面的 `tcb db execute` 单条通道。
 
 ---
 
@@ -142,7 +142,7 @@ node scripts/deploy-admin-web.js
 | `bash scripts/check_closeout.sh` | 发版收尾复核（D1–D7 七项：版本常量 / 文档 / 门禁 / 深色 / 审核后关闭等） |
 | `node scripts/check-<xxx>.js` | 单门口禁（批跑红时**必须单跑复核**） |
 
-门禁覆盖 250+ 项（`scripts/check-*.js`，由 `run_all_gates.sh` 自动发现）：页面注册、wxss 官方 wcsc 真编译、
+门禁覆盖 201 个检查脚本（`scripts/check-*.js`，由 `run_all_gates.sh` 自动发现，Stage 3 套件合并后实数）：页面注册、wxss 官方 wcsc 真编译、
 云函数触发器覆盖、班级数据隔离、权限委托、AI 预算、admin-web 网关前缀 / 导入 DDL、HTML 课表解析器、
 代码铁律（`check-code-iron-rules`）等。
 

@@ -127,10 +127,10 @@ function audit(S) {
   need('personClass', count(w, /class="sp-person"/g) === 4);
 
   /* ⑤ 明确不做的东西（用户原话裁掉方案 1 的群发文案）。
-     ⚠️ 页面原有「复制自检信息」是诊断入口，与排班/群发无关，保留；只拦新增的剪贴板入口。 */
+     ⚠️ 页面原有「复制诊断码」是诊断入口（2026-12-20 由「复制自检信息」改名，仅文案），与排班/群发无关，保留；只拦新增的剪贴板入口。 */
   const all = j + w + css;
   need('noClipboard', !/setClipboardData|clipboard/i.test(w + css)
-    && count(j, /setClipboardData/g) === 1 && /已复制自检信息/.test(j));
+    && count(j, /setClipboardData/g) === 1 && /已复制诊断码/.test(j));
   need('noBulkText', !/一键群发|复制排班|群发文案/.test(all));
 
   return bad;

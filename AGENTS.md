@@ -1,5 +1,5 @@
 # AGENTS.md · 本仓库唯一热入口（≤80 行）
-> 状态真源 `HANDOFF.md`【主线状态】；复发规则 `RULES-RECURRENCE.md`（M1~M6 六节齐全，严禁删节）；逐条口径 `DECISIONS.md`（需求原话/我理解的口径/触发文件/确认结果）；过程细节 `.workbuddy/memory/DETAILS.md`、`MEMORY-DETAIL.md`。换会话先读本文件 + `PROGRESS.md` 续做。
+> 状态真源 `HANDOFF.md`【主线状态】；复发规则 `RULES-RECURRENCE.md`（M1~M6 六节齐全，严禁删节）；逐条口径 `DECISIONS.md`（需求原话/我理解的口径/触发文件/确认结果）；过程细节 `.workbuddy/memory/DETAILS.md`、`.workbuddy/memory/MEMORY-DETAIL.md`。换会话先读本文件 + `PROGRESS.md` 续做。
 > 冷备份 `.workbuddy/archive-ai-templates-20261213/`（旧编辑器模板、旧 CODEBUDDY.md 等 648 文件 + 4 空目录，含 MANIFEST；git 忽略，禁当真源）。本文件取代旧 CODEBUDDY.md 的导航职能。
 
 ## 场景路由（仅本小程序+CloudBase；多余模板不铺）
