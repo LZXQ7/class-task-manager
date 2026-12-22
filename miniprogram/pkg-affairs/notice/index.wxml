@@ -52,6 +52,8 @@
       <view wx:if="{{keyword}}" data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onClearKeyword" class="nt-search-clear">清空</view>
     </view>
     <view data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onToggleOnlyUnread" class="nt-unread-toggle {{onlyUnread ? 'on' : ''}}">仅未读</view>
+    <!-- 2026-12-22 方案3：仅看星标全数据态常驻防困死，与分类/搜索/仅未读自由叠加 -->
+    <view data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onToggleOnlyStarred" class="nt-star-toggle {{onlyStarred ? 'on' : ''}}">仅星标</view>
   </view>
 
   <skeleton wx:if="{{loading}}" type="card" rows="{{3}}" height="{{220}}" />
@@ -208,6 +210,10 @@
         <!-- 2026-12-15 方案2：轻量复制通知正文（catchtap 阻断，绝不误触发 onOpen 消费未读 / resync） -->
         <view data-pressable class="nt-copy" data-id="{{item.id}}" catchtap="onNoticeCopy" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
           <text class="nt-copy-t">复制通知</text>
+        </view>
+        <!-- 2026-12-22 方案3：本机重要通知星标（catchtap 隔离，绝不误消未读红点 / 待收到） -->
+        <view data-pressable class="nt-star {{item.starred ? 'on' : ''}}" data-id="{{item.id}}" catchtap="onStarTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
+          <text class="nt-star-t">{{item.starred ? '已星标' : '星标'}}</text>
         </view>
       </view>
       </view>

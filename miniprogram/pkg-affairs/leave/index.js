@@ -12,6 +12,8 @@ const ms = require('../../utils/member-search');
 const theme = require('../../utils/theme');
 // 2026-12-19 方案3：今日课次预填直达（白名单解析，假条必传与冲突校验原样保留）
 const courseQuick = require('../utils/course-quick-action');
+// 2026-12-22 方案1：天数即时统计 + 已有假条重叠软提醒（纯函数单一真源，零新请求）
+const leaveRange = require('../utils/leave-range-check');
 
 /** 左滑删除区总露出宽度（px），与通知页 BTN_WIDTH 同口径 */
 const LV_BTN_WIDTH = 88;
@@ -129,6 +131,10 @@ Page({
     submitting: false,
     /** 2026-12-01 方案3：区间已发布排班冲突软提示（不阻断提交） */
     conflictInfo: { count: 0, dutyCount: 0, speechCount: 0, items: [], summary: '' },
+    /** 2026-12-22 方案1：天数即时统计 + 倒挂标红 + 已有假条重叠软提醒（只读派生，不阻断提交） */
+    leaveDaysText: '',
+    dateReversed: false,
+    overlapInfo: { count: 0, summary: '', items: [] },
     /** 2026-12-01 方案3：站内驳回弹层（快捷理由 + 可选短句，不填也能驳回） */
     rejectSheetShow: false,
     rejectLeaveId: 0,
@@ -204,6 +210,7 @@ Page({
       statusClass: STATUS_CLASS[x.status] || '',
       periodsText: x.periodsText || periodRangeText(x.periods),
       reasonText: reasonDisplay(x.reason, x.reasonNote),
+      daysText: leaveRange.daysLabelOf(x.startDate, x.endDate),
       imgUrl: ''
     });
   },
@@ -214,6 +221,7 @@ Page({
       .then((r) => {
         const list = ((r && r.list) || []).map((x) => this._decorate(x));
         this.setData({ myList: list, loading: false });
+        this._recalcRange();   // myList 刷新后同法重算重叠软提醒（零新请求）
         this._refreshImages('myList');
       })
       .catch(() => this.setData({ loading: false }));
@@ -363,7 +371,23 @@ Page({
    * 2026-12-01 方案3：选/改日期后拉本人「已发布值日/演讲」冲突（软提示）。
    * 严格只读、失败静默；用序号丢弃在途旧响应，防快速改日期时旧结果盖掉新选择（M3 串号）。
    */
+  /** 2026-12-22 方案1：天数短标 / 倒挂标红 / 已有假条重叠软提醒的唯一派生口（只读 myList，零新请求） */
+  _recalcRange() {
+    const { startDate, endDate, leavePeriods, myList } = this.data;
+    const reversed = leaveRange.isReversed(startDate, endDate);
+    const daysText = leaveRange.daysLabelOf(startDate, endDate);
+    const hits = reversed ? [] : leaveRange.findOverlaps(
+      { startDate, endDate, periods: leavePeriods }, myList || []
+    );
+    this.setData({
+      dateReversed: reversed,
+      leaveDaysText: daysText,
+      overlapInfo: { count: hits.length, summary: leaveRange.overlapSummaryOf(hits), items: hits }
+    });
+  },
+
   _loadConflicts() {
+    this._recalcRange();   // 所有日期/时段/重提/刷新入口统一经此重算（锚点与回调结构不变）
     const seq = (this._conflictSeq || 0) + 1;
     this._conflictSeq = seq;
     const { startDate, endDate } = this.data;
@@ -405,7 +429,7 @@ Page({
       periodPmOn: norm.indexOf('pm') >= 0,
       periodEveOn: norm.indexOf('eve') >= 0,
       leavePeriodHint: hint
-    }, cb);
+    }, () => { if (cb) cb(); else this._recalcRange(); });
   },
 
   onPeriodTap(e) {

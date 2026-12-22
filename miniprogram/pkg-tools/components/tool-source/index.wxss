@@ -27,10 +27,62 @@
   justify-content: space-between;
   margin-top: 14rpx;
 }
+/* 2026-12-22 方案2：名单快搜 + 「只看已排除」胶囊 + 无命中专属空态（深浅色统一令牌） */
+.ts-search {
+  display: flex;
+  align-items: center;
+  height: 60rpx;
+  margin-top: 14rpx;
+  padding: 0 16rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 999rpx;
+}
+.ts-search-i {
+  flex: 1;
+  min-width: 0;
+  height: 60rpx;
+  font-size: 24rpx;
+  color: var(--text-1);
+}
+.ts-search-ph { color: var(--text-3); }
+.ts-search-x {
+  flex-shrink: 0;
+  padding-left: 12rpx;
+  font-size: 22rpx;
+  color: var(--text-3);
+}
 .ts-ex-count {
+  padding: 6rpx 18rpx;
+  background: var(--fill-soft);
+  border: 1rpx solid var(--line-1);
+  border-radius: 999rpx;
   font-size: 22rpx;
   line-height: 32rpx;
   color: var(--text-3);
+}
+.ts-ex-count.on {
+  font-weight: 600;
+  color: var(--brand);
+  background: var(--brand-light);
+  border-color: var(--brand);
+}
+.ts-view-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 20rpx;
+  padding: 24rpx 0;
+}
+.ts-view-empty-t { font-size: 24rpx; line-height: 34rpx; color: var(--text-3); }
+.ts-view-empty-x {
+  margin-top: 12rpx;
+  padding: 8rpx 24rpx;
+  background: var(--brand-light);
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--brand);
 }
 .ts-restore {
   padding: 6rpx 18rpx;

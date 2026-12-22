@@ -45,6 +45,9 @@
               hover-stay-time="60"
             >{{item.text}}</view>
           </view>
+          <!-- 2026-12-22 方案1：天数即时统计 + 倒挂行内红字（纯本地派生） -->
+          <view wx:if="{{dateReversed}}" class="lv-date-err">结束日期早于开始日期</view>
+          <view wx:elif="{{leaveDaysText}}" class="lv-days-badge">{{leaveDaysText}}</view>
         </view>
 
         <!-- 2026-12-01 方案3：区间内已发布值日/演讲冲突，软提示不阻断提交 -->
@@ -52,6 +55,13 @@
           <text class="lv-conflict-t">排班冲突提醒</text>
           <text class="lv-conflict-s">{{conflictInfo.summary}}</text>
           <text class="lv-conflict-n">仅为提示，不影响提交；如需换班请找审批人协调</text>
+        </view>
+
+        <!-- 2026-12-22 方案1：已有 PENDING / APPROVED 假条重叠软提醒（只读 myList，不阻断提交） -->
+        <view wx:if="{{overlapInfo.count > 0}}" class="lv-overlap">
+          <text class="lv-overlap-t">已有假条时间重叠（{{overlapInfo.count}} 条）</text>
+          <text class="lv-overlap-s">{{overlapInfo.summary}}</text>
+          <text class="lv-overlap-n">仅为提醒，不影响提交；请核对日期与时段</text>
         </view>
 
         <view class="lv-field">
@@ -181,6 +191,8 @@
           <view class="lv-row-head">
             <text class="lv-row-name">{{item.name}}</text>
             <text wx:if="{{item.className}}" class="lv-row-cls">{{item.className}}</text>
+            <!-- 2026-12-22 方案1：待审批跨天卡片同行展示「共 N 天」短标 -->
+            <text wx:if="{{item.endDate !== item.startDate && item.daysText}}" class="lv-days-inline">{{item.daysText}}</text>
           </view>
           <view class="lv-row-sub">{{item.startDate}}<text wx:if="{{item.endDate !== item.startDate}}"> ~ {{item.endDate}}</text> · {{item.periodsText}} · {{item.reasonText}}</view>
           <view data-pressable wx:if="{{item.imgUrl || item.image}}" class="lv-thumb-wrap" data-fid="{{item.image}}" bindtap="onPreviewImage" hover-class="press-dim" hover-stay-time="60">

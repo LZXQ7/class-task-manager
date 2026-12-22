@@ -12,9 +12,15 @@
       <text class="ts-hint">点成员可临时排除（请假 / 不参与），只影响本次</text>
     </view>
     <segmented items="{{groupItems}}" value="{{group}}" width="{{480}}" bind:change="onGroupChange" />
+    <!-- 2026-12-22 方案2：紧凑拼音快搜（中文 / 拼音首字母 / 多音字 / 尾号，catchtap 清空不误触） -->
+    <view class="ts-search">
+      <input class="ts-search-i" value="{{searchKw}}" placeholder="搜姓名 / 拼音 / 尾号" placeholder-class="ts-search-ph" confirm-type="search" bindinput="onSearchInput" />
+      <view wx:if="{{searchKw}}" data-pressable class="ts-search-x" catchtap="onSearchClear" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">清空</view>
+    </view>
     <!-- 2026-12-13：当前组排除计数 / 一键全部恢复 / 请假自动排除开关（按权限显示，普通成员不渲染） -->
+    <!-- 2026-12-22 方案2：「只看已排除」胶囊与搜索可叠加，N=0 自动复位全量 -->
     <view class="ts-ex-row">
-      <text class="ts-ex-count">已排除 {{excludedCount}} 人</text>
+      <view data-pressable class="ts-ex-count {{onlyExcluded ? 'on' : ''}}" bindtap="onToggleOnlyExcluded" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">只看已排除（{{excludedCount}}）</view>
       <view data-pressable class="ts-restore" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onRestoreAll">全部恢复</view>
     </view>
     <view wx:if="{{canLeaveView && leaveTodayCount > 0}}" class="ts-leave-row">
@@ -26,7 +32,11 @@
     </view>
     <view wx:if="{{loading}}" class="ts-hint">名单加载中…</view>
     <view wx:if="{{loadFailed}}" class="ts-err">名单没拉到，可用「自定义」或「数字范围」先抽</view>
-    <view wx:if="{{!loading && !displayMembers.length}}" class="ts-hint">该组没有可参与的班级成员</view>
+    <view wx:if="{{!loading && !loadFailed && !displayMembers.length && (hasSearchKw || onlyExcluded)}}" class="ts-view-empty">
+      <text class="ts-view-empty-t">没有符合条件的成员</text>
+      <view data-pressable class="ts-view-empty-x" catchtap="onViewClear" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">一键清空筛选</view>
+    </view>
+    <view wx:elif="{{!loading && !displayMembers.length}}" class="ts-hint">该组没有可参与的班级成员</view>
     <view wx:if="{{displayMembers.length}}" class="ts-members">
       <view
         wx:for="{{displayMembers}}"

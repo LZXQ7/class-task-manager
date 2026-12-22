@@ -167,6 +167,33 @@
 .lv-conflict-n { margin-top: 6rpx; font-size: 22rpx; line-height: 32rpx; color: var(--text-3); }
 .lv-conflict-row { margin-top: 12rpx; }
 
+/* 2026-12-22 方案1：天数即时统计 / 倒挂红字 / 已有假条重叠软提醒（深浅色走既有令牌） */
+.lv-date-err { margin-top: 10rpx; font-size: 22rpx; line-height: 32rpx; color: var(--danger); }
+.lv-days-badge {
+  display: inline-block;
+  margin-top: 10rpx;
+  padding: 4rpx 16rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--brand);
+  background: var(--brand-light);
+  border-radius: 999rpx;
+}
+.lv-days-inline {
+  flex-shrink: 0;
+  margin-left: 12rpx;
+  padding: 2rpx 12rpx;
+  font-size: 20rpx;
+  line-height: 30rpx;
+  color: var(--brand);
+  background: var(--brand-light);
+  border-radius: 999rpx;
+}
+.lv-overlap { display: flex; flex-direction: column; margin-top: 12rpx; padding: 16rpx 20rpx; background: var(--warning-bg); border-radius: 16rpx; }
+.lv-overlap-t { font-size: 24rpx; font-weight: 600; color: var(--warning); }
+.lv-overlap-s { margin-top: 6rpx; font-size: 24rpx; line-height: 34rpx; color: var(--text-1); }
+.lv-overlap-n { margin-top: 6rpx; font-size: 22rpx; line-height: 32rpx; color: var(--text-3); }
+
 /* 2026-12-01 方案3：上传后就地缩略预览（本地临时路径，点开放大核对） */
 .lv-shot-wrap { display: inline-flex; flex-direction: column; align-items: center; margin-top: 16rpx; }
 .lv-shot { width: 160rpx; height: 160rpx; border-radius: 12rpx; background: var(--bg-fill); }

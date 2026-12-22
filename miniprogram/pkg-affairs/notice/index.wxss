@@ -409,6 +409,32 @@
   background: var(--bg-fill); border-radius: 999rpx;
 }
 .nt-copy-t { line-height: 32rpx; }
+/* 2026-12-22 方案3：仅看星标开关 + 卡片星标按钮（深浅色统一令牌） */
+.nt-star-toggle {
+  flex-shrink: 0;
+  margin-left: 8rpx;
+  height: 64rpx;
+  line-height: 60rpx;
+  padding: 0 14rpx;
+  font-size: 24rpx;
+  color: var(--text-2, #4E5969);
+  background: var(--bg-fill, #F2F3F5);
+  border: 2rpx solid transparent;
+  border-radius: var(--r-sm);
+}
+.nt-star-toggle.on {
+  color: var(--brand, #3370FF);
+  border-color: var(--brand, #3370FF);
+  font-weight: 600;
+}
+.nt-star {
+  display: inline-flex; align-items: center;
+  margin-top: 12rpx; margin-left: 12rpx; padding: 6rpx 16rpx;
+  font-size: 22rpx; color: var(--text-3);
+  background: var(--bg-fill); border-radius: 999rpx;
+}
+.nt-star.on { color: var(--brand); background: var(--brand-light); font-weight: 600; }
+.nt-star-t { line-height: 32rpx; }
 /* 系统事件动作按钮（调课后重排值日/演讲） */
 .nt-resync-btn { margin-top: 16rpx; }
 .nt-space { height: 40rpx; }

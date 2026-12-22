@@ -19,6 +19,8 @@ const noticeCopy = require('../../utils/notice-copy');
 // 2026-12-19 方案1：按天时间轴 + 相对时间（纯派生，不改 _all 真源与未读消费）
 const noticeTimeline = require('../utils/notice-timeline');
 const unreadCopy = require('../utils/notice-unread-copy');
+// 2026-12-22 方案3：重要通知本机星标收藏（按 classId 分域、仅存数字 ID、对账清理）
+const noticeStar = require('../utils/notice-star');
 /** 左滑删除区总露出宽度（px，包含删除区本身 + 与卡片的间距；
  *  WXSS 里 .nt-del-zone 实际宽度更小，靠 right 留出间距） */
 const BTN_WIDTH = 88;
@@ -65,11 +67,13 @@ const STACK_DIM = 0.18;     // 每深一层暗 18%
  * 2026-12-06 空态文案：在 JS 算好，WXML 只绑定（避免深层嵌套三元触发 wcc 编译错，
  * 也符合「WXML 不做逻辑」的项目铁律）。优先级：无搜索结果 → 暂无未读 → 分类为空 → 没内容。
  */
-function emptyTextOf(keyword, onlyUnread, activeFilter, viewClassName) {
+function emptyTextOf(keyword, onlyUnread, activeFilter, viewClassName, onlyStarred) {
   // 2026-12-07：与 _visible 的关键词口径完全同源（先 String(null→'') 再 trim），
   // 纯空格不再误报「没有找到相关通知」，空态与列表保持一致。
   const kw = String(keyword == null ? '' : keyword).trim();
   if (kw) return { title: '没有找到相关通知', desc: '换个关键词试试，或点「清空」' };
+  // 2026-12-22 方案3：无星标专属空态（开关常驻，可随时关闭）
+  if (onlyStarred) return { title: '还没有星标通知', desc: '点通知卡片底部的「星标」收藏重要通知' };
   if (onlyUnread) return { title: '没有未读通知', desc: '关掉「仅未读」就能看到全部通知' };
   if (activeFilter !== 'all') return { title: '这个分类还没有通知', desc: '切换上面的分类看看其它通知' };
   return {
@@ -122,6 +126,8 @@ Page({
     /* 2026-12-06 方案三：关键词搜索 + 仅看未读（纯前端，_all 仍是唯一真源） */
     keyword: '',
     onlyUnread: false,
+    /** 2026-12-22 方案3：仅看星标（与分类/搜索/仅未读自由叠加，全数据态常驻） */
+    onlyStarred: false,
     emptyTitle: '还没有通知',
     emptyDesc: '班委发布的通知会出现在这里',
     /* 1.0.8.85：左滑删除二次确认。删除是软删（进回收站可恢复），但仍是 destructive
@@ -213,10 +219,17 @@ Page({
     // 缓存优先：**只要缓存里有就先同步渲染**，不再因 FRESH_MS 过期退回骨架。
     // 过期与否只影响「要不要后台再拉一次」，不影响首屏（解决「打开很慢」）。
     // 缓存按班级分槽（classId=0 是全局槽）：按班看时不能拿全局列表先顶，否则会闪一下别班的通知。
+    // ⚠️ 星标视图态初始化刻意放在 read 之后：check-notice-v2 的 onLoad→read(0) 窗口 900 字，
+    //    前置代码会把它撑破（历史红项，新增红必须避免）。
     const cached = notice.read(0, vc);
+    // 2026-12-22 方案3：本机星标视图态（按 classId 分域，切班随 load 重读，零跨班串号）
+    this._onlyStarred = false;
+    this._starSet = {};
     if (cached) {
       this._all = notice.toItems(cached);
-      const cet = emptyTextOf(this.data.keyword, this.data.onlyUnread, this.data.activeFilter, vn);
+      const scope = this._starScope();
+      this._syncStars((this._all || []).map((x) => x.id).concat(noticeStar.readStars(wx, scope.cid, scope.demo)));
+      const cet = emptyTextOf(this.data.keyword, this.data.onlyUnread, this.data.activeFilter, vn, this._onlyStarred);
       this.setData({ loading: false, emptyTitle: cet.title, emptyDesc: cet.desc, list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) });
       this._syncCounts();
     }
@@ -233,8 +246,13 @@ Page({
     // 仅在发生切换时重拉，避免每次切 Tab 都打接口。
     if (gView && gView !== Number(this._viewClassId)) {
       this._viewClassId = gView;
+      // 2026-12-22 方案3 rework：切班递增请求代次 + 复位星标视图态，
+      // 在途 load / _loadRecycleCount 回包按代次丢弃，绝不拿旧班 _all 清空新班星标（M5）
+      this._loadGen = (this._loadGen || 0) + 1;
+      this._onlyStarred = false;
+      this._starSet = {};
       this.setData({ ackDetailShow: false, ackDetailCanCopy: false, ackDetailId: 0 });
-      this.setData({ viewClassId: gView, viewClassName: '', navTitle: '通知' });
+      this.setData({ viewClassId: gView, viewClassName: '', navTitle: '通知', onlyStarred: false });
       this.load();
     }
   },
@@ -268,6 +286,10 @@ Page({
     const keep = this._readKeep || {};
     let out = (this._all || []).filter(x => (f === 'all' || x.kind === f)
       && (!ou || isUnreadForMe(x) || keep[x.id]));
+    // 2026-12-22 方案3：仅看星标只缩展示数组，_all 真源与 isUnreadForMe 未读口径零改动
+    if (this._onlyStarred) {
+      out = out.filter((x) => !!this._starSet[String(x.id)]);
+    }
     if (kw) {
       out = out.filter(x => [x.titleText, x.content, x.publisherName]
         .some(v => String(v == null ? '' : v).toLowerCase().indexOf(kw) >= 0)
@@ -285,11 +307,12 @@ Page({
     clearTimeout(this._kwTimer);   // 2026-12-07：显式筛选先生效，取消在途防抖，消除 180ms 竞态
     this._passed = 0;
     this._readKeep = {};
-    const et = emptyTextOf(kw, ou, f, this.data.viewClassName);
+    const et = emptyTextOf(kw, ou, f, this.data.viewClassName, this._onlyStarred);
     this.setData({
       activeFilter: f,
       onlyUnread: ou,
       keyword: kw,
+      onlyStarred: this._onlyStarred,
       emptyTitle: et.title,
       emptyDesc: et.desc,
       list: withSwipe(this._visible(f, ou, kw))
@@ -323,6 +346,56 @@ Page({
   /** 2026-12-06「仅看未读」开关：新值显式下传，不依赖 setData 生效后再读 */
   onToggleOnlyUnread() {
     this._applyFilter(this.data.activeFilter, !this.data.onlyUnread, this.data.keyword);
+  },
+
+  /** 2026-12-22 方案3：「仅看星标」开关（全数据态常驻，先同步视图态再统一重算） */
+  onToggleOnlyStarred() {
+    this._onlyStarred = !this._onlyStarred;
+    this._applyFilter(this.data.activeFilter, this.data.onlyUnread, this.data.keyword);
+  },
+
+  /** 2026-12-22 方案3 rework：星标存储域单一真源（班号 + 演示域隔离）。
+   *  首页入口不带 classId（_viewClassId=0），回落 profile.classId 才能与班级信息页同域；
+   *  体验演示班（globalData.demo）走独立前缀，绝不与正式班串槽清空正式班星标（M1/M5）。 */
+  _starScope() {
+    const app = getApp();
+    const gd = (app && app.globalData) || {};
+    const p = gd.profile || {};
+    return { cid: Number(this._viewClassId) || Number(p.classId) || 0, demo: !!gd.demo };
+  },
+
+  /** 2026-12-22 方案3：读本机星标 + 与有效 ID 集合对账 + 给 _all 打 starred 标记（M3 本地状态对账） */
+  _syncStars(validIds) {
+    const scope = this._starScope();
+    const stars = noticeStar.reconcileStars(wx, scope.cid, validIds, scope.demo);
+    this._starSet = noticeStar.starSetOf(stars);
+    this._all = (this._all || []).map((x) => Object.assign({}, x, {
+      starred: noticeStar.isStarred(this._starSet, x.id)
+    }));
+  },
+
+  /**
+   * 2026-12-22 方案3：单条通知星标切换。
+   * catchtap 已阻断冒泡，这里绝不碰 onOpen / msgRead / _markRead / onResync / 左滑手势；
+   * 就地路径 setData 打标，不重建 list 数组（防子节点 tap 丢失）。
+   */
+  onStarTap(e) {
+    const id = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || 0);
+    if (!id) return;
+    const scope = this._starScope();
+    const stars = noticeStar.toggleStar(wx, scope.cid, id, scope.demo);
+    this._starSet = noticeStar.starSetOf(stars);
+    const on = noticeStar.isStarred(this._starSet, id);
+    this._all = (this._all || []).map((x) => (Number(x.id) === id ? Object.assign({}, x, { starred: on }) : x));
+    const patch = {};
+    (this.data.list || []).forEach((x, i) => {
+      if (Number(x.id) === id) patch['list[' + i + '].starred'] = on;
+    });
+    if (Object.keys(patch).length) this.setData(patch);
+    // 仅看星标态下取消星标：该条立即从列表收敛
+    if (this._onlyStarred && !on) {
+      this.setData({ list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) }, () => this._restackSoon());
+    }
   },
 
   /**
@@ -488,8 +561,17 @@ Page({
     });
   },
 
+  /** 2026-12-22 方案3 rework：请求代次 + 发起时星标域双重守卫，切班/切演示域在途回包一律丢弃（M5） */
+  _staleGen(gen, scope) {
+    const now = this._starScope();
+    return gen !== this._loadGen || scope.cid !== now.cid || scope.demo !== now.demo;
+  },
+
   load(done) {
     clearTimeout(this._kwTimer);   // 2026-12-07：整批重拉取消在途防抖，避免旧词回写覆盖新列表
+    const gen = (this._loadGen || 0) + 1;
+    this._loadGen = gen;
+    const scope = this._starScope();
     // 「有没有内容」必须取**全量真源 _all**，不能取 data.list —— 后者在通知中心升级后
     // 只是「当前分类的可见切片」：切到空分类它就是 0，任何一次 load()（切班 onShow /
     // 一键已读失败重试 / 恢复 / 900ms 重试）都会据此把 loading 打成 true、筛选条消失；
@@ -502,15 +584,18 @@ Page({
     const vc = Number(this._viewClassId) || 0;
     api.msgList(vc ? { classId: vc } : {}, { toast: false })
       .then((list) => {
+        if (this._staleGen(gen, scope)) return;
         this._retriedOnce = false;
         notice.write(list, vc);
         // 2026-11-29 方案2：不再推进 seen 游标（红点点开才消），角标只认 notice_msg_read
         this._all = notice.toItems(list);
         this._syncCounts();
+        // 2026-12-22 方案3：先按主列表 ∪ 本机既有星标对账（不清软删恢复项），随后回收站回包再精确对账
+        this._syncStars((this._all || []).map((x) => x.id).concat(noticeStar.readStars(wx, scope.cid, scope.demo)));
         // 列表整批换掉 → 堆叠从头算（不重置的话，旧的第几层会挂到新列表上）
         this._passed = 0;
         this._readKeep = {};   // 下拉刷新 / 切班重进 = 显式收敛，暂留的已读卡片在此移除
-        const etLoad = emptyTextOf(this.data.keyword, this.data.onlyUnread, this.data.activeFilter, this.data.viewClassName);
+        const etLoad = emptyTextOf(this.data.keyword, this.data.onlyUnread, this.data.activeFilter, this.data.viewClassName, this._onlyStarred);
         this.setData({ loading: false, emptyTitle: etLoad.title, emptyDesc: etLoad.desc, list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) }, () => {
           // 渲染完再量：此时可能已经滚了一段，但首卡还没被钉住（_passed=0）→ 量得到自然位置
           this._measureStack(() => this._applyPile(this._lastScroll || 0));
@@ -519,6 +604,7 @@ Page({
         if (done) done();
       })
       .catch(() => {
+        if (this._staleGen(gen, scope)) return;
         // media 带重依赖冷启动偶发超时（2026-09-25 用户见「通知没加载出来」）：
         // 无缓存内容时先静默重试一次，仍失败才亮错误态
         if (!hasContent && !this._retriedOnce) {
@@ -789,11 +875,23 @@ Page({
       .catch(() => { this._restoring = false; });
   },
 
-  /** 进页面时把回收站条数取回来（让右下角垃圾桶能显示角标，否则用户不知道有东西可回收） */
+  /** 进页面时把回收站条数取回来（让右下角垃圾桶能显示角标，否则用户不知道有东西可回收）；
+   *  2026-12-22 方案3：顺带用「全量通知 ∪ 回收站」ID 并集对本机星标精确对账——
+   *  软删进回收站再恢复仍保留星标，彻底清空 / 已不存在的过期 ID 自动清理（M3）。 */
   _loadRecycleCount() {
+    const gen = this._loadGen || 0;
+    const scope = this._starScope();
     api.msgRecycleList({}, { toast: false })
-      .then((list) => this.setData({ recycleCount: (list || []).length }))
-      .catch(() => {});
+      .then((list) => {
+        if (this._staleGen(gen, scope)) return;
+        this.setData({ recycleCount: (list || []).length });
+        const ids = (this._all || []).map((x) => x.id).concat((list || []).map((x) => x.id));
+        this._syncStars(ids);
+        if (this._onlyStarred) {
+          this.setData({ list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) }, () => this._restackSoon());
+        }
+      })
+      .catch((e) => { console.warn('[notice] 回收站条数加载失败', e && e.message ? e.message : e); });
   },
 
   /**
@@ -811,6 +909,11 @@ Page({
       api.msgRecycleClear({}, { loading: '清空中' })
         .then((r) => {
           this.setData({ recycleList: [], recycleCount: 0 });
+          // 清空回收站后已彻底删除的星标 ID 再无恢复可能，按当前域对账清理（M3）
+          this._syncStars((this._all || []).map((x) => x.id));
+          if (this._onlyStarred) {
+            this.setData({ list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) }, () => this._restackSoon());
+          }
           util.toast('已清空 ' + ((r && r.cleared) || n) + ' 条');
         })
         .catch(() => {});

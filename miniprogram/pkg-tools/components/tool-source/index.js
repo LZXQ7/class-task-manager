@@ -11,6 +11,8 @@
 const api = require('../../../utils/api');
 const rt = require('../../utils/random-tools');
 const util = require('../../../utils/util');
+// 2026-12-22 方案2：名单快搜复用主包单一真源（中文/拼音首字母/多音字/学号尾号）
+const ms = require('../../../utils/member-search');
 
 const MODES = [
   { key: 'class', text: '班级名单' },
@@ -38,6 +40,41 @@ function tailOf(x) {
   return rt.pad2(seq).slice(-2);
 }
 
+/** 2026-12-22 方案2 rework：名单展示视图的单一派生真源（M1）。
+ *  _emit（真源变更 + 上报父页）与 _syncDisplay（纯视图刷新，不打断抽奖滚动）同源调用；
+ *  hasSearchKw 用 trim 后判定，空组输纯空格不误入「没有符合条件的成员」空态（M5）。 */
+function viewOf(d) {
+  const group = d.group || 'ALL';
+  const groupMembers = (d.members || []).filter(m => group === 'ALL' || String(m.groupTag || '') === group);
+  // 「当前组已排除 N 人」按展示层同源派生：同一键空间（裸 id），不另写一套口径（M1）。
+  const ex = Object.assign({}, d.manualExcluded || {}, d.autoExcluded || {});
+  const excludedCount = groupMembers.filter((m) => {
+    const k = String(m.id);
+    return !!(ex[k] || ex['m:' + k]);
+  }).length;
+  const kw = String(d.searchKw || '').trim().toLowerCase();
+  // 仅纯数字关键词快搜尾号/序号，杜绝「不存在1」「z1」抠数字误命中全部无关同学（M3）
+  const digits = /^\d+$/.test(kw) ? kw : '';
+  let displayMembers = groupMembers;
+  if (d.onlyExcluded && excludedCount > 0) {
+    displayMembers = displayMembers.filter((m) => {
+      const k = String(m.id);
+      return !!(ex[k] || ex['m:' + k]);
+    });
+  }
+  if (kw) {
+    displayMembers = displayMembers.filter((m) => ms.matchName(m.name, kw)
+      || (!!digits && (String(m.tail || '').indexOf(digits) >= 0
+        || String(m.seq == null ? '' : m.seq).indexOf(digits) >= 0)));
+  }
+  // N=0 时自动复位「只看已排除」，避免空态困死（M5）
+  return {
+    displayMembers, excluded: ex, excludedCount,
+    onlyExcluded: !!(d.onlyExcluded && excludedCount > 0),
+    hasSearchKw: !!kw
+  };
+}
+
 Component({
   options: { addGlobalClass: true },
   properties: {
@@ -52,6 +89,11 @@ Component({
     group: 'ALL',
     members: [],
     displayMembers: [],
+    /** 2026-12-22 方案2：名单拼音快搜 + 只看已排除，仅过滤展示数组，绝不改 items/selectedCount/excludedCount 真源（M5） */
+    searchKw: '',
+    onlyExcluded: false,
+    /** 纯视图筛选态（trim 后判空），供 WXML 专属空态判定，纯空格不误入空态（M5） */
+    hasSearchKw: false,
     /** 排除态拆成两套真源：手动临时排除（点 chip）与「今日请假」自动排除。
      *  关开关只撤回自动那套，绝不误清手动排除（M5 状态语义不漂移）。excluded 是二者合并后的展示真源。 */
     manualExcluded: {},
@@ -80,7 +122,7 @@ Component({
       this._leaveMemberIds = {};
       this.setData({
         manualExcluded: {}, autoExcluded: {}, excluded: {}, excludedCount: 0,
-        leaveExcludeOn: false, leaveTodayCount: 0
+        leaveExcludeOn: false, leaveTodayCount: 0, searchKw: '', onlyExcluded: false
       }, () => { this._loadMembers(); this._maybeLoadLeave(); });
     }
   },
@@ -168,10 +210,11 @@ Component({
       this.setData({ leaveExcludeOn: on, autoExcluded: on ? this._autoMap() : {} }, () => this._emit());
     },
 
-    /** 全部恢复：撤回所有手动与自动排除并关闭开关，计数归零 */
+    /** 全部恢复：撤回所有手动与自动排除并关闭开关，计数归零，同时复位展示筛选 */
     onRestoreAll() {
       this.setData({
-        manualExcluded: {}, autoExcluded: {}, excluded: {}, excludedCount: 0, leaveExcludeOn: false
+        manualExcluded: {}, autoExcluded: {}, excluded: {}, excludedCount: 0,
+        leaveExcludeOn: false, searchKw: '', onlyExcluded: false
       }, () => this._emit());
       wx.showToast({ title: '已恢复全部', icon: 'none' });
     },
@@ -232,32 +275,59 @@ Component({
         items = rt.parseCustom(d.customText);
         label = '自定义条目';
       }
-      // 展示数组只按当前组过滤；excluded 的人保留可见但置灰（靠 chip 的 off 类），
-      // 不能连同排除一起滤掉，否则用户以为名单里的人消失了。
-      const group = d.group || 'ALL';
-      const displayMembers = (d.members || []).filter(m => group === 'ALL' || String(m.groupTag || '') === group);
-      // 「当前组已排除 N 人」按展示层同源派生：同一键空间（裸 id），不另写一套口径（M1）。
-      const ex = Object.assign({}, d.manualExcluded || {}, d.autoExcluded || {});
-      const excludedCount = displayMembers.filter((m) => {
-        const k = String(m.id);
-        return !!(ex[k] || ex['m:' + k]);
-      }).length;
+      // 2026-12-22 方案2 rework：视图派生统一走 viewOf 单一真源（M1），
+      // 与 _syncDisplay 完全同源；items/selectedCount 奖池真源不变、不因搜索中断抽奖（M5）
+      const v = viewOf(d);
       this.setData({
         items, label, rangeError, selectedCount: items.length,
-        displayMembers, excluded: ex, excludedCount
+        displayMembers: v.displayMembers, excluded: v.excluded,
+        excludedCount: v.excludedCount, onlyExcluded: v.onlyExcluded,
+        hasSearchKw: v.hasSearchKw
       });
       // 2026-12-16：补 empty 标志——自定义清空后 mode|label 仍相同，父页据此判源失效（M5）
       this.triggerEvent('change', { items, label, mode: d.mode, count: items.length, empty: !items.length });
     },
 
+    /** 2026-12-22 方案2 rework：纯视图刷新（搜索/清空/只看已排除/一键清空筛选）——
+     *  只重算展示数组，绝不 triggerEvent('change')，杜绝中断父页正在滚动的抽奖（M1/M3）。 */
+    _syncDisplay() {
+      const v = viewOf(this.data);
+      this.setData({
+        displayMembers: v.displayMembers, excluded: v.excluded,
+        excludedCount: v.excludedCount, onlyExcluded: v.onlyExcluded,
+        hasSearchKw: v.hasSearchKw
+      });
+    },
+
     onModeChange(e) {
       const key = (e && e.detail && e.detail.key) || 'class';
-      this.setData({ mode: key }, () => this._emit());
+      this.setData({ mode: key, searchKw: '', onlyExcluded: false }, () => this._emit());
     },
 
     onGroupChange(e) {
       const key = (e && e.detail && e.detail.key) || 'ALL';
-      this.setData({ group: key }, () => this._emit());
+      this.setData({ group: key, searchKw: '', onlyExcluded: false }, () => this._emit());
+    },
+
+    /** 2026-12-22 方案2：名单快搜（中文 / 拼音首字母 / 多音字 / 纯数字尾号，复用 member-search 单一真源）
+     *  纯视图刷新，不 triggerEvent('change')，抽奖滚动中搜索不中断（M3） */
+    onSearchInput(e) {
+      this.setData({ searchKw: String((e && e.detail && e.detail.value) || '') }, () => this._syncDisplay());
+    },
+
+    /** catchtap 清空搜索，不误触模式切换 */
+    onSearchClear() {
+      this.setData({ searchKw: '' }, () => this._syncDisplay());
+    },
+
+    /** 「只看已排除」胶囊切换（N=0 时 viewOf 自动复位为全量） */
+    onToggleOnlyExcluded() {
+      this.setData({ onlyExcluded: !this.data.onlyExcluded }, () => this._syncDisplay());
+    },
+
+    /** 无命中专属空态的一键清空：搜索词与仅看已排除一起复位 */
+    onViewClear() {
+      this.setData({ searchKw: '', onlyExcluded: false }, () => this._syncDisplay());
     },
 
     onMemberTap(e) {
