@@ -83,7 +83,9 @@ function openPicker(page, mode, date, sessionId, rowId, cfg) {
       });
     });
     const all = Object.keys(byMember).map((k) => byMember[k]).filter((x) => x[cfg.swapRowKey]);
-    page.pickerAll = all.map((x) => Object.assign({}, x, { seqText: '', disabled: false, badge: '', badgeBad: false }));
+    // v1.0.9.68：全量候选同步落入与 pickerItems 同源的 sub（SWAP = x.where），
+    // 供 filterPicker 按课次/分组提示过滤；两处 sub 必须同源，否则过滤与高亮漂移（M1）。
+    page.pickerAll = all.map((x) => Object.assign({}, x, { seqText: '', sub: x.where, disabled: false, badge: '', badgeBad: false }));
     page._swapCandidates = all;
     page.setData({
       pickerShow: true, pickerMode: mode, pickerSession: session, [pickerIdKey]: rowId,
@@ -108,18 +110,23 @@ function openPicker(page, mode, date, sessionId, rowId, cfg) {
     return Object.assign({}, r, { seqText: r.seq ? String(r.seq) : '·', disabled, badge, badgeBad: disabled });
   });
 
-  page.pickerAll = all;
   const hints = gaps.loadHints(page.data.daysRaw, date);
-  const acItems = gaps.sortByLoad(all.map((r) => ({
-    id: r.id,
-    name: r.name,
+  // v1.0.9.68：先为每个全量候选算出与 pickerItems 同源的 sub（序号/分组/测试/负载软提示），
+  // 一并挂在 pickerAll 上供 filterPicker 过滤；sortByLoad 只重排只读展示副本，不改全量真源。
+  const withSub = all.map((r) => Object.assign({}, r, {
     sub: gaps.hintSub(
       (r.seq ? String(r.seq) + ' 号 · ' : '') +
       (cfg.showTestTag && r.test ? '测试账号 · ' : '') +
       (r.groupTag || '') + ' 组' +
       (r.badge ? ' · ' + r.badge : ''),
       hints[r.id]
-    ),
+    )
+  }));
+  page.pickerAll = withSub;
+  const acItems = gaps.sortByLoad(withSub.map((r) => ({
+    id: r.id,
+    name: r.name,
+    sub: r.sub,
     disabled: r.disabled
   })), hints);
 
@@ -137,14 +144,23 @@ function filterPicker(page) {
   const all = page.pickerAll || [];
   // v1.0.9.67：姓名命中统一复用 member-search.matchName（与 name-autocomplete 同源，支持拼音首字母/多音字），
   // 序号仍按前缀匹配；绝不能退回 name.indexOf(kw)——否则拼音词把 list 清空、点选静默失效（M1+M3）。
-  const list = kw ? all.filter((x) => memberSearch.matchName(x.name, kw) || String(x.seq).indexOf(kw) === 0) : all;
+  // v1.0.9.68：与 name-autocomplete._hit 完全同源——姓名走 matchName（拼音/多音字），
+  // 序号仅前缀（x.seq != null 守卫防 SWAP 下 undefined 被 "u" 误命中），
+  // 附加信息 sub 大小写不敏感包含。任一漏一条即「下拉高亮但点了没反应」静默失效（M1+M3）。
+  const list = kw ? all.filter((x) =>
+    memberSearch.matchName(x.name, kw) ||
+    (x.seq != null && String(x.seq).indexOf(kw) === 0) ||
+    String(x.sub || '').toLowerCase().indexOf(kw.toLowerCase()) >= 0
+  ) : all;
   page.setData({ list });
 }
 
 function pickMember(page, e, onSubmit) {
   if (page.data.submitting) return;
   const id = Number(e.currentTarget.dataset.id);
-  const item = (page.data.list || []).find((x) => x.id === id);
+  // v1.0.9.68：优先查全量 pickerAll（列表仅过滤展示态）——任何过滤失配/竞态都不致查无 id 静默 return；
+  // 仍保留 disabled/badge 校验，已在此课次/已请假/跨组的人照旧拦截并提示（M3）。
+  const item = (page.pickerAll || page.data.list || []).find((x) => x.id === id);
   if (!item || item.disabled) {
     if (item && item.badge) util.toast(item.badge + '，不可选择');
     return;

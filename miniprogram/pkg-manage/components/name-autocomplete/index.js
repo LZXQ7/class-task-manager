@@ -28,8 +28,8 @@ Component({
        * ⚠️ 空值 ⇒ 只清空、不展开下拉（页面初始化时 value='' 不该弹出一个空列表）。 */
       observer(v) { this._filter(v); }
     },
-    /** 候选：[{ id, name, sub?, disabled? }] */
-    items: { type: Array, value: () => [] },
+    /** 候选：[{ id, name, sub?, disabled? }]（只读，组件不原地写数组） */
+    items: { type: Array, value: [] },
     placeholder: { type: String, value: '搜索姓名或学号' },
     /** 最多显示多少条 */
     max: { type: Number, value: 8 },

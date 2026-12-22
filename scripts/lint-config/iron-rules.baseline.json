@@ -1,8 +1,5 @@
 {
-  "R02": {
-    "miniprogram/pkg-manage/components/name-autocomplete/index.js": 1,
-    "miniprogram/components/radial-menu/index.js": 1
-  },
+  "R02": {},
   "R03": {
     "cloudfunctions/adjust/index.js": 3,
     "cloudfunctions/admin-web/lib/mod-config.js": 1,

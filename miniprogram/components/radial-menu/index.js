@@ -29,8 +29,8 @@ Component({
     /** 触点（px，页面坐标系） */
     x: { type: Number, value: 0 },
     y: { type: Number, value: 0 },
-    /** 菜单项：[{ key, label, icon? }] */
-    items: { type: Array, value: () => [] },
+    /** 菜单项：[{ key, label, icon? }]（只读，组件不原地写数组） */
+    items: { type: Array, value: [] },
     /** 展开半径（px） */
     radius: { type: Number, value: RADIUS },
     /** 底部让位（px）：悬浮 tabBar 占位；菜单下沿不得越过它（2026-11-28） */
