@@ -31,6 +31,9 @@ const courseCopy = require('../../utils/course-copy');
 const freeSlots = require('../../utils/free-slots');
 const scheduleConflict = require('../../utils/schedule-conflict');
 const aiDiag = require('../../utils/ai-diag');
+const demoFixed = require('../../utils/demo-fixed-plan');
+const textClean = require('../../utils/ai-text-clean');
+const DEMO_AI_PROMPT = '演示班级固定提示词：请描述要调整的课程、星期与节次（例如「把周三第3节调到周五第3节」），演示态不会真正调用智能服务。';
 
 const SHIFT_TABS_ALL = [
   { key: 'week', text: '本周' },
@@ -1830,6 +1833,7 @@ Page({
 
   /* ④ 智能调课 */
   _loadAiPrompt() {
+    if (util.isDemo()) { this.setData({ aiPrompt: DEMO_AI_PROMPT }); return; }
     if (this.data.aiPrompt) return;
     api.aiShiftPrompt({}, { toast: false })
       .then(r => this.setData({ aiPrompt: (r && r.prompt) || '' }))
@@ -1844,6 +1848,7 @@ Page({
   onAiPromptClose() { this.setData({ aiPromptShow: false }); },
   onAiPromptInput(e) { this.setData({ aiPrompt: e.detail.value }); },
   onAiPromptReset() {
+    if (util.isDemo()) { this.setData({ aiPrompt: DEMO_AI_PROMPT }); return; }
     api.aiShiftPrompt({}, { toast: false })
       .then(r => this.setData({ aiPrompt: (r && r.prompt) || '' }))
       .catch(() => {});
@@ -1851,6 +1856,12 @@ Page({
 
   onAiPlan() {
     if (this.data.aiBusy) return;
+    // 演示班短路必须早于 !text：空输入也能一键出固定名单（与 duty onSpAiParse 同源）
+    if (util.isDemo()) {
+      const fixed = demoFixed.shiftPlan();
+      this.setData({ aiBusy: false, aiPreview: fixed.preview, aiOps: fixed.operations, aiWarnings: fixed.warnings, aiNotes: fixed.notes, aiError: '' });
+      return;
+    }
     const text = String(this.data.aiText || '').trim();
     if (!text) { util.toast('请先说说要怎么调课'); return; }
     this.setData({
@@ -1863,14 +1874,14 @@ Page({
           aiBusy: false,
           aiPreview: preview,
           aiOps: (r && r.operations) || [],
-          aiNotes: (r && r.notes) || '',
-          aiWarnings: (r && r.warnings) || []
+          aiNotes: textClean.clean((r && r.notes) || ''),
+          aiWarnings: textClean.cleanList((r && r.warnings) || [])
         });
         if (!preview.length) util.toast('没有给出需要调整的课次');
       })
       .catch((e) => {
         // 不要把错误吞掉：智能链路的失败原因必须让超管看见
-        this.setData({ aiBusy: false, aiError: (e && (e.errMsg || e.message)) || '调课方案生成失败' });
+        this.setData({ aiBusy: false, aiError: textClean.clean((e && (e.errMsg || e.message)) || '调课方案生成失败') });
       });
   },
 
@@ -1882,6 +1893,7 @@ Page({
     const ops = this.data.aiOps || [];
     if (!ops.length) { util.toast('没有可应用的方案'); return; }
     if (this.data.shiftSaving) return;
+    if (util.isDemo()) { util.toast(util.readonlyHint()); return; }
     const wk = this.data.week;
     this.setData({ shiftSaving: true, aiError: '' });
     // 一个操作可能包含多节课次，逐个写；某一步失败就停下并如实说明「前几步已生效」
@@ -1907,8 +1919,8 @@ Page({
         .catch((e) => {
           this.setData({
             shiftSaving: false,
-            aiError: '第 ' + (i + 1) + ' 步写入失败：' + ((e && e.errMsg) || '未知原因')
-              + '（前面的步骤已生效，可在「结果」里撤销）'
+            aiError: textClean.clean('第 ' + (i + 1) + ' 步写入失败：' + ((e && e.errMsg) || '未知原因')
+              + '（前面的步骤已生效，可在「结果」里撤销）')
           });
         });
     };
@@ -1918,7 +1930,13 @@ Page({
   onAiCheck() {
     if (this.data.aiBusy) return;
     this.setData({ aiBusy: true, aiError: '' });
+    if (util.isDemo()) {
+      this.setData({ aiBusy: false });
+      wx.showModal({ title: '链路自检', content: '自检成功', confirmColor: '#3370FF', confirmText: '知道了', showCancel: false });
+      return;
+    }
     const show = (d, errText) => {
+      errText = textClean.clean(errText);
       const bad = aiDiag.failed(d, errText);
       const opt = { title: '链路自检', content: aiDiag.brief(d, errText), confirmColor: '#3370FF', confirmText: '知道了', showCancel: bad };
       if (bad) {

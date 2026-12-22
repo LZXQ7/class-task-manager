@@ -15,6 +15,8 @@ const impersonate = require('../../utils/impersonate');
 const theme = require('../../utils/theme');
 const ms = require('../../utils/member-search');
 const aiDiag = require('../../utils/ai-diag');
+const demoFixed = require('../../utils/demo-fixed-plan');
+const textClean = require('../../utils/ai-text-clean');
 
 /** 数据新鲜度窗口：切换回本页时，只要在这个窗口内拉过数据，就直接复用、不再发起请求 */
 const STALE_MS = 20000;
@@ -1138,6 +1140,7 @@ Page({
   },
   /* ---- 演讲：按序号轮转生成 / 清空 / 发布 / 撤回 ---- */
   onSpGenerate() {
+    if (util.isDemo()) { util.toast(util.readonlyHint()); return; }
     if (this._spBusy) return;
     this._spBusy = true;
     wx.showLoading({ title: '正在生成…', mask: true });
@@ -1231,6 +1234,11 @@ Page({
   onSpAiClose() { this.setData({ spAiShow: false, spAiRows: [] }); },
   onSpAiInput(e) { this.setData({ spAiText: e.detail.value }); },
   onSpAiParse() {
+    if (util.isDemo()) {
+      const fixed = demoFixed.speechPlan();
+      this.setData({ spAiBusy: false, spAiError: '', spAiRows: fixed.rows, spAiPending: fixed.pending, spAiShort: fixed.short, spAiNotes: fixed.notes });
+      return;
+    }
     const text = String(this.data.spAiText || '').trim();
     if (!text) { util.toast('请先描述你的安排'); return; }
     if (this.data.spAiBusy) return;
@@ -1238,18 +1246,19 @@ Page({
     wx.showLoading({ title: '正在理解…', mask: true });
     api.speechAiParse({ week: this.data.week, text }, { toast: false }).then((r) => {
       this.setData({
-        spAiBusy: false, spAiError: (r && r.redError) || '',
+        spAiBusy: false, spAiError: textClean.clean((r && r.redError) || ''),
         spAiRows: (r && r.rows) || [], spAiPending: (r && r.pending) || null,
         spAiShort: (r && r.short) || 0,
-        spAiNotes: ((r && r.notes) || []).join('；')
+        spAiNotes: textClean.cleanList((r && r.notes) || []).join('；')
       });
       wx.hideLoading();
     }).catch((e) => {
-      this.setData({ spAiBusy: false, spAiError: (e && e.errMsg) || '解析失败，请换个说法再试' });
+      this.setData({ spAiBusy: false, spAiError: textClean.clean((e && e.errMsg) || '解析失败，请换个说法再试') });
       wx.hideLoading();
     });
   },
   onSpAiApply() {
+    if (util.isDemo()) { util.toast(util.readonlyHint()); return; }
     if (!this.data.spAiRows.length) { util.toast('没有可确认的安排'); return; }
     if (this._spBusy) return;
     this._spBusy = true;
@@ -1258,7 +1267,7 @@ Page({
         this._spBusy = false;
         this.setData({ spAiShow: false });
         util.toast('已生成草稿，确认无误后发布给全班'); this.loadSpeech();
-      }).catch((e) => { this._spBusy = false; util.toast((e && e.errMsg) || '应用失败'); });
+      }).catch((e) => { this._spBusy = false; util.toast(textClean.clean((e && e.errMsg) || '应用失败')); });
   },
 
   /* ---- 演讲：点人名 → 动作菜单（取消该场 / 换人） ----
@@ -1944,6 +1953,7 @@ Page({
 
   /** 真正探测一次「出口有没有配密钥」，避免只在代理模式下盲目显示可用 */
   _checkAi() {
+    if (util.isDemo()) { this.setData({ aiHasKey: true }); return; }
     api.scheduleAiCheck({}, { toast: false })
       .then((r) => {
         /* 🔴 只取「有没有密钥 / 什么模型」，**不要**把 r 塞进 aiDiag ——
@@ -1966,6 +1976,10 @@ Page({
     if (this.data.aiBusy) return;
     this._diagErr = '';
     this.setData({ aiBusy: true, aiError: '', aiDiag: null, aiDiagOpen: false, aiDiagBrief: '', aiDiagFailed: false });
+    if (util.isDemo()) {
+      this.setData({ aiBusy: false, aiDiag: { ok: true }, aiDiagOpen: false, aiDiagBrief: '自检成功', aiDiagFailed: false });
+      return;
+    }
     api.scheduleAiCheck({ probe: true }, { toast: false, loading: '自检中' })
       .then((r) => this.setData({
         aiBusy: false, aiDiag: r || null, aiDiagOpen: false,
@@ -1995,12 +2009,20 @@ Page({
   _errText(e) {
     const code = e && (e.errCode !== undefined ? e.errCode : e.code);
     const msg = (e && (e.errMsg || e.message)) || '未知错误';
-    return (code !== undefined && code !== null ? '[' + code + '] ' : '') + msg;
+    return textClean.clean((code !== undefined && code !== null ? '[' + code + '] ' : '') + msg);
   },
 
   onAiRun() {
     if (this.data.aiBusy) return;
     this.setData({ aiBusy: true, aiError: '', aiPlan: [], aiCleaningPlan: [], aiWarnings: [], aiNotes: '' });
+    if (util.isDemo()) {
+      const fixed = demoFixed.dutyPlan();
+      this.setData({
+        aiBusy: false, aiError: '', aiPlan: fixed.plan, aiCleaningPlan: fixed.cleaningPlan,
+        aiWarnings: fixed.warnings, aiNotes: fixed.notes, aiSkipSeqs: fixed.skipSeqs, aiModel: ''
+      });
+      return;
+    }
     api.scheduleAiPlan({
       week: this.data.week,
       text: this.data.aiText
@@ -2020,8 +2042,8 @@ Page({
           aiError: '',
           aiPlan: plan,
           aiCleaningPlan: cleaning,
-          aiWarnings: (r && r.warnings) || [],
-          aiNotes: (r && r.notes) || '',
+          aiWarnings: textClean.cleanList((r && r.warnings) || []),
+          aiNotes: textClean.clean((r && r.notes) || ''),
           aiSkipSeqs: (r && r.skipSeqs) || [],
           aiModel: (r && r.model) || this.data.aiModel
         });
@@ -2034,6 +2056,7 @@ Page({
 
   onAiApply() {
     if (this.data.aiBusy || !this.data.aiPlan.length) return;
+    if (util.isDemo()) { util.toast(util.readonlyHint()); return; }
     this.setData({ aiBusy: true, aiError: '' });
     this._invalidateManual();
     api.scheduleAiApply({
@@ -2061,6 +2084,7 @@ Page({
   /** 不用智能方案：直接按序号轮转生成（原有逻辑） */
   onGenerate() {
     if (this._busyGate()) return;
+    if (util.isDemo()) { util.toast(util.readonlyHint()); return; }
     /*
      * 用 confirmStrict 而不是 confirm：后者把「取消」和「弹窗没弹出来」都压成 false，
      * 调用方一句 `if (!ok) return;` 就变成「点了没反应」。这里对 fail 必须给一句话。

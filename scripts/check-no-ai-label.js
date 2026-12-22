@@ -24,8 +24,17 @@ const FILES = {
   ttJs: 'miniprogram/pages/timetable/index.js',
   mineWxml: 'miniprogram/pages/mine/index.wxml',
   mineJs: 'miniprogram/pages/mine/index.js',
-  legal: 'miniprogram/data/legal.js'
+  legal: 'miniprogram/data/legal.js',
+  requestJs: 'miniprogram/utils/request.js'
 };
+
+// 云函数面向用户文案源（2026-12-22）：BizError/fail/warnings 的字符串字面量零 AI 字眼
+const CF_FILES = {
+  sched: 'cloudfunctions/schedule/index.js',
+  core: 'cloudfunctions/common/schedule-core.js',
+  proxy: 'cloudfunctions/ai-proxy/index.js'
+};
+const SRC = Object.assign({}, FILES, CF_FILES);
 
 // 独立「AI」字眼：AI 后跟中文/空格+中文，或「AI」夹在中文之间；大小写 AI/ai 均可命中文案
 // 命中形如：AI 调课 / AI 生成 / AI 说明 / AI 排班 / 用 AI 排 / 「AI / AI 正在 / 已按 AI
@@ -64,6 +73,7 @@ function collectVisible(S) {
   out.ttJs = jsVisibleStrings(S.ttJs).join(' | ');
   out.mineJs = jsVisibleStrings(S.mineJs).join(' | ');
   out.legal = jsVisibleStrings(S.legal).join(' | ');
+  out.requestJs = jsVisibleStrings(S.requestJs).join(' | ');
   return out;
 }
 
@@ -74,10 +84,14 @@ function badHits(S) {
     const m = vis[k].match(AI_WORD);
     if (m) hits.push(k + ' → ' + m.slice(0, 6).join(' / '));
   });
+  Object.keys(CF_FILES).forEach((k) => {
+    const m = jsVisibleStrings(S[k]).join(' | ').match(AI_WORD);
+    if (m) hits.push('cloud:' + k + ' → ' + m.slice(0, 6).join(' / '));
+  });
   return hits;
 }
 
-const load = () => { const o = {}; Object.keys(FILES).forEach(k => { o[k] = read(FILES[k]); }); return o; };
+const load = () => { const o = {}; Object.keys(SRC).forEach(k => { o[k] = read(SRC[k]); }); return o; };
 
 // 结构断言：一键排班弹层灰注与模型展示已移除，自检入口保留
 function structFails(S) {
@@ -87,6 +101,19 @@ function structFails(S) {
   need(!/ai-meta-k|ai-meta-v|aiModel \|\| 'DeepSeek'/.test(S.dutyWxml), '一键排班弹层模型展示仍在');
   need(/bindtap="onAiDiag"/.test(S.dutyWxml), '自检入口 onAiDiag 被误删');
   need(!/AI 说明/.test(S.dutyWxml), '预览区「AI 说明」前缀仍在');
+  need(/textClean\.clean\(/.test(S.dutyJs) && /textClean\.clean\(/.test(S.ttJs) && /textClean\.clean\(/.test(S.mineJs),
+    '前端错误展示层缺去字眼兜底清洗');
+  // 2026-12-22 rework：request.js 用户可见报错 toast 单一真源清洗 + 回包 warnings/notes/error 清洗
+  need(/const cleanText\s*=/.test(S.requestJs) && /title:\s*cleanText\(/.test(S.requestJs),
+    '结构 → request.js 报错 toast 未走 cleanText 兜底清洗');
+  need(/aiWarnings:\s*textClean\.cleanList\(/.test(S.dutyJs) && /aiNotes:\s*textClean\.clean\(/.test(S.dutyJs),
+    '结构 → 值日 aiWarnings/aiNotes 回包未清洗');
+  need(/spAiError:\s*textClean\.clean\(/.test(S.dutyJs) && /spAiNotes:\s*textClean\.cleanList\(/.test(S.dutyJs),
+    '结构 → 演讲 spAiError/spAiNotes 回包未清洗');
+  need(/aiWarnings:\s*textClean\.cleanList\(/.test(S.ttJs) && /aiNotes:\s*textClean\.clean\(/.test(S.ttJs),
+    '结构 → 课表 aiWarnings/aiNotes 回包未清洗');
+  need((S.mineJs.match(/textClean\.clean\(\(d && d\.error\)/g) || []).length >= 2,
+    '结构 → 我的两处 d.error 回包未全部清洗');
   return out;
 }
 
@@ -110,7 +137,15 @@ variant('按钮注入 AI 字眼', V => { V.ttWxml = V.ttWxml.replace('生成调�
 variant('隐私政策注入 AI 字眼', V => { V.legal = V.legal.replace('相关服务密钥', 'AI 服务密钥'); });
 variant('弹层灰注复原', V => { V.dutyWxml = V.dutyWxml.replace('<view class="ai">', '<view class="ai">\n<view class="ai-tip">AI 说明</view>'); });
 variant('弹层模型展示复原', V => { V.dutyWxml = V.dutyWxml.replace('<view class="ai">', '<view class="ai">\n<text class="ai-meta-v">DeepSeek</text>'); });
+variant('云函数错误文案注入字眼', V => { V.sched = V.sched.replace('智能排班失败', 'AI 排班失败'); });
+variant('云函数告警文案注入字眼', V => { V.core = V.core.replace('智能返回了不存在的课次', 'AI 返回了不存在的课次'); });
+variant('前端清洗调用移除', V => { V.dutyJs = V.dutyJs.replace(/textClean\.clean\(/g, 'String('); });
+variant('request.js 报错清洗移除', V => { V.requestJs = V.requestJs.replace(/title:\s*cleanText\(/g, 'title: String('); });
+variant('值日 warnings 清洗移除', V => { V.dutyJs = V.dutyJs.replace(/aiWarnings:\s*textClean\.cleanList\(/g, 'aiWarnings: ('); });
+variant('演讲 notes 清洗移除', V => { V.dutyJs = V.dutyJs.replace(/spAiNotes:\s*textClean\.cleanList\(/g, 'spAiNotes: ('); });
+variant('课表 notes 清洗移除', V => { V.ttJs = V.ttJs.replace(/aiNotes:\s*textClean\.clean\(/g, 'aiNotes: ('); });
+variant('我的 d.error 清洗移除一处', V => { V.mineJs = V.mineJs.replace(/textClean\.clean\(\(d && d\.error\)/, 'String((d && d.error)'); });
 
-console.log('变异自证：' + caught + '/5 抓到');
-if (base.length || caught !== 5) { console.log('[FAIL] 零 AI 字眼门禁未通过'); process.exit(1); }
+console.log('变异自证：' + caught + '/13 抓到');
+if (base.length || caught !== 13) { console.log('[FAIL] 零 AI 字眼门禁未通过'); process.exit(1); }
 console.log('[PASS] 零 AI 字眼门禁 静态 + 结构 + 变异自证 全部通过');

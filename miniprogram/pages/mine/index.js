@@ -9,6 +9,7 @@ const pageAnim = require('../../utils/page-anim');
 const config = require('../../utils/config');
 const impersonate = require('../../utils/impersonate');
 const theme = require('../../utils/theme');
+const textClean = require('../../utils/ai-text-clean');
 
 /**
  * 智能排班固定 DeepSeek（2026-11-21 收敛）：不再提供多服务商预设 / 接口地址输入，
@@ -1038,14 +1039,14 @@ Page({
         const models = (d && d.models) || [];
         this.setData({ aiBusy: false });
         if (!models.length) {
-          this.setData({ aiTestResult: (d && d.error) || '该接口未返回可用模型（可能不支持 /models）' });
+          this.setData({ aiTestResult: textClean.clean((d && d.error) || '该接口未返回可用模型（可能不支持 /models）') });
         } else {
           this._setModelOptions(models);
         }
       })
       .catch((e) => {
         this.setData({ aiBusy: false });
-        util.toast(String((e && e.errMsg) || e || '获取失败'));
+        util.toast(textClean.clean(String((e && e.errMsg) || e || '获取失败')));
       });
   },
   /** picker 选中：e.detail.value 是下标，回填 aiModel；列表保留，随时可再点重选 */
@@ -1089,10 +1090,10 @@ Page({
           aiBusy: false,
           aiTestResult: okEgress
             ? '连通正常（HTTP ' + (d.httpStatus || 0) + '）'
-            : '未连通：' + ((d && d.error) || '未知原因')
+            : '未连通：' + textClean.clean((d && d.error) || '未知原因')
         });
       })
-      .catch((e) => this.setData({ aiBusy: false, aiTestResult: '未连通：' + String((e && e.errMsg) || e || '') }));
+      .catch((e) => this.setData({ aiBusy: false, aiTestResult: textClean.clean('未连通：' + String((e && e.errMsg) || e || '')) }));
   },
   onAiSave() {
     if (this.data.aiBusy) return;
@@ -1118,7 +1119,7 @@ Page({
       })
       .catch((e) => {
         this.setData({ aiBusy: false });
-        util.toast(String((e && e.errMsg) || e || '保存失败'));
+        util.toast(textClean.clean(String((e && e.errMsg) || e || '保存失败')));
       });
   },
   onAiClear() {
@@ -1134,7 +1135,7 @@ Page({
           })
           .catch((e) => {
             this.setData({ aiBusy: false });
-            util.toast(String((e && e.errMsg) || e || '清除失败'));
+            util.toast(textClean.clean(String((e && e.errMsg) || e || '清除失败')));
           });
       })
       .catch(() => {});

@@ -38,11 +38,7 @@ function quickPrefillOf(s) {
  * 只是顶部横幅随 2026-11-28 作业功能下线一并移除。 */
 const FEED_PLAY_MAX = 5;
 
-/**
- * 请假类型（2026-12-02）：与后端 adjust.LEAVE_REASONS 逐字同口径。
- * 后端 leaveBoard 已下发 reason / reasonNote；老记录空串或白名单外的值一律归 OTHER，
- * 避免「筛全部能看见、筛其他反而消失」的漏项。
- */
+/** 请假类型：与后端 adjust.LEAVE_REASONS 同口径；空串/白名单外归 OTHER，避免筛「其他」漏项。 */
 const LEAVE_TYPE_FILTERS = [
   { key: 'ALL', text: '全部' },
   { key: 'PUBLIC', text: '公假' },
@@ -66,13 +62,8 @@ function decorateLeaveType(x) {
   });
 }
 
-/**
- * 今日课次「下一节 / 进行中」派生（2026-12-05 方案2，纯函数、只吃参数）。
- * · 进行中（start ≤ now < end）：「进行中 · 剩XX分」
- * · 下一节：未开始且开始最早的那节；距开课 ≤60 分「XX分后」，否则「下一节」
- * · 已结束 / 无节次时间：不打标，保持既有完成态视觉
- * 只认 periodTime，保洁课（无 periodTime）自然不参与，与 _doneAt/_currentAt 同口径。
- */
+/** 今日课次「下一节/进行中」派生（纯函数）：进行中「剩XX分」/未开始最早节「XX分后」/已结束不打标；
+ * 只认 periodTime，保洁课不参与，与 _doneAt/_currentAt 同口径。 */
 function minsOfTime(t) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || ''));
   return m ? (Number(m[1]) * 60 + Number(m[2])) : null;

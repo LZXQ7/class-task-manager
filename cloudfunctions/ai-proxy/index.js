@@ -256,8 +256,8 @@ exports.main = async (event) => {
 
   // ---- 令牌校验 ----
   const expect = String(process.env.AI_PROXY_TOKEN || '');
-  if (!expect) return fail(41003, 'AI 代理未配置共享令牌（AI_PROXY_TOKEN）');
-  if (String((event && event.token) || '') !== expect) return fail(40003, '无权调用 AI 代理');
+  if (!expect) return fail(41003, '智能服务未配置共享令牌（AI_PROXY_TOKEN）');
+  if (String((event && event.token) || '') !== expect) return fail(40003, '无权调用智能服务');
   // 接口地址与密钥：班级自带优先，缺省回落到平台环境变量。
   // 「能否回落」由 schedule 侧按身份决定（超管才可借平台额度），本函数只做兜底。
   let ep;
@@ -268,7 +268,7 @@ exports.main = async (event) => {
   }
   const apiKey = String((event && event.apiKey) || '').trim() || process.env.DEEPSEEK_API_KEY || '';
   if (!apiKey) {
-    return fail(41004, ep.custom ? '未配置密钥' : 'AI 代理未配置密钥（DEEPSEEK_API_KEY）');
+    return fail(41004, ep.custom ? '未配置密钥' : '智能服务未配置密钥（DEEPSEEK_API_KEY）');
   }
 
   // 兜底限长：调用方漏传 max_tokens 时不能放任上游用默认 4096 —— 函数间调用

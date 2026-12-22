@@ -31,20 +31,10 @@ function pullRemoteConfig() {
   remoteConfig.loadRemoteConfig().catch(() => {});
 }
 
-/**
- * 身份缓存（v0.7.32 问题①）
- * ------------------------------------------------------------
- * 过去 `profile` 只在内存（globalData），冷启动首屏必为 null —— 于是「身份门控」的卡片
- * （首页「本班请假」`showLeaveHome`、管理卡 `isAdmin`、我的页管理卡…）首帧**不在 DOM 里**，
- * 要等 auth 回来才被创建 ⇒ Tab 入场动画早已播完，它们才「独自冒出来」。
- * 现在登录成功后把 member 落一份 storage，启动时**同步**读出来先占位：卡片首帧就在 DOM 里，
- * 跟着入场动画一起出现；auth 回来后再用真身覆盖（数值上等价，只是时序提前）。
- * ⚠️ 解绑 / 身份失效（_handleUnbound）必须清掉，绝不能让人看到上一位成员的身份。
- */
+/** 身份缓存：登录成功后落 storage，启动同步占位让门控卡片首帧就在 DOM，随入场动画一起出现；
+ * auth 回来后真身覆盖。解绑/身份失效（_handleUnbound）必须清，防看到上一位成员身份。 */
 const PROFILE_CACHE_KEY = 'profileCache';
-/** 读缓存：{ profile, switched, demo, realIsSuper }
- *  （switched = 模拟态；demo = 切换体验版态，见 utils/impersonate.js；
- *    realIsSuper = 真实绑定身份是超管，2026-11-13 用于「更多」里两枚超管专属入口的可见性） */
+/** 读缓存：{ profile, switched(模拟态), demo(体验版态), realIsSuper(真实超管身份) } */
 function readCachedAuth() {
   try {
     const v = wx.getStorageSync(PROFILE_CACHE_KEY);
@@ -58,19 +48,9 @@ function writeCachedAuth(profile, switched, demo, realIsSuper) {
   } catch (e) { /* 缓存失败不影响主流程 */ }
 }
 
-/**
- * 全局配置缓存（与身份缓存同款思路，2026-11-01 修「选修课首屏显示第x节」）
- * ------------------------------------------------------------
- * 首页合并本人选修课时用 `globalData.config.periodTime`（节次→起止时间）补时间；
- * 但该字段是 `login` **异步**返回后才赋值的。老用户 `profile` 已被 readCachedAuth
- * 同步还原 ⇒ onShow 时 profile 非空、config 仍 null ⇒ 首屏合并拿到空 periodTime
- * ⇒ 选修课时间退化成「第N节」，且「身份指纹没变」导致 app.ready() 重跑被跳过 ⇒
- * 卡在「第N节」直到切页再 load（login 早已返回，config 已到）。
- * 与 profile 一样：login 成功后把 config 落 storage，onLaunch 同步还原占位，
- * 首屏合并即拿到（按班静态的）节次时间表，login 回来后用真身覆盖。
- * ⚠️ 跨班（超管切班）场景：缓存只存最近一次的 config；切到另一班时 login 返回新班 config
- *    立即覆盖，仅首屏那一瞬可能短暂显示上班节次表，登录后自愈（选修课时间本就极少跨班差异）。
- */
+/** 全局配置缓存（同身份缓存）：config.periodTime 异步赋值，老用户 profile 已同步还原而 config 仍 null
+ * ⇒ 选修课退化「第N节」且 app.ready() 被跳过。login 后落 storage、onLaunch 同步占位，登录回来真身覆盖。
+ * 跨班只存最近一次 config，切班首屏一瞬可能显示上班节次表，登录后自愈。 */
 const CONFIG_CACHE_KEY = 'appConfigCache';
 function readCachedConfig() {
   try {
@@ -235,21 +215,8 @@ App({
     }
   },
 
-  /**
-   * 新版本检测（v1.0.5 前置能力）
-   * ------------------------------------------------------------
-   * 微信的包更新机制：只有**冷启动**才检查新版本 → 后台静默下载 → 本次仍跑旧包 →
-   * 下一次冷启动才切到新包。不接 getUpdateManager 时用户全程无感知，表现为
-   * 「线上已发布，打开还是旧版」。这里补上官方唯一手段：
-   * onUpdateReady → 弹「立即重启」（showCancel:false，官方允许范围内最强制）→
-   * applyUpdate() 立刻用新包重启，跳过「等下一次冷启动」。
-   *
-   * onLaunch / onShow 都会调本函数（热启动也尽早触发下载），但：
-   *   · 回调只绑一次（_umBound），否则 onUpdateReady 会弹多次窗；
-   *   · checkForUpdate 主动检查按 60s 节流，避免每次切前台都打一次微信接口。
-   * 开发者工具测不出来（onUpdateReady 不触发），真机验证：自定义编译勾选
-   * 「下次编译时模拟更新」。
-   */
+  /** 新版本检测：onUpdateReady 弹「立即重启」并 applyUpdate，跳过等下次冷启动。
+   * 回调只绑一次（_umBound），checkForUpdate 按 60s 节流；真机验证勾选「下次编译时模拟更新」。 */
   _checkUpdate() {
     if (typeof wx.getUpdateManager !== 'function') return;   // 基础库 < 1.9.90
     const um = wx.getUpdateManager();
@@ -290,21 +257,9 @@ App({
     try { theme.resync(); } catch (e) { /* 主题不可用不该拖垮回前台 */ }
   },
 
-  /**
-   * 回前台时重新核对身份（v0.7.17 需求④）
-   * ------------------------------------------------------------
-   * 「被超管解绑」只发生在服务端，而**课表页是 100% 本地渲染、一次云调用都不发** ——
-   * 只靠 needBind 事件会漏掉它：用户停在课表上被解绑，回前台什么也不会发生。
-   * 所以每次回前台补一次 auth.login（20s 节流）：未绑定就地清身份 + 回绑定页。
-   * 首次启动不归这里管（authChecked 还是 false，由 onLaunch 的 _bootstrap 负责）。
-   */
-  /**
-   * 节流式身份重校（**唯一实现**）：App.onShow（回前台）调它；四个 tab 页调下面同名的
-   * `recheckAuth()` 薄封装（要它的返回值）。
-   * v0.7.32 问题②：过去只在回前台时重校 ⇒「超管把某同学设为班委」后，那位同学只要
-   * **不杀进程、也不回前台**，他的手机就永远看不到班委专属按钮。现在页面 onShow 也会调。
-   * @returns {Promise<boolean>} 本次是否真的重校了、且身份发生了变化
-   */
+  /** 节流式身份重校（唯一实现）：App.onShow 与四 tab 页 onShow 都调（要返回值）。
+   * 课表页 100% 本地渲染不发云调用，被超管解绑只靠 needBind 会漏，故回前台补 auth.login（20s 节流）。
+   * 首次启动由 onLaunch 的 _bootstrap 负责。@returns 本次是否真重校且身份变化 */
   _recheckAuth() {
     const g = this.globalData;
     if (!g.authChecked || g._unbinding) return Promise.resolve(false);

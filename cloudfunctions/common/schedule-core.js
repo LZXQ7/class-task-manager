@@ -808,11 +808,11 @@ function validatePlan(ctx, raw, subMap, avoidPairs) {
     return s && seqs.some(x => s.has(x));
   });
 
-  // AI 建议的人选仅用于事后解释，不参与配对
+  // 智能建议的人选仅用于事后解释，不参与配对
   const suggested = new Set();
   (Array.isArray(raw && raw.assignments) ? raw.assignments : []).forEach((it) => {
     const sid = Number(it && it.sessionId);
-    if (!byId.has(sid)) { warnings.push('AI 返回了不存在的课次 #' + sid + '，已忽略'); return; }
+    if (!byId.has(sid)) { warnings.push('智能返回了不存在的课次 #' + sid + '，已忽略'); return; }
     (Array.isArray(it.memberSeqs) ? it.memberSeqs : []).forEach((v) => {
       const q = Number(v);
       if (rosterBySeq.has(q)) suggested.add(q);
@@ -991,7 +991,7 @@ function validatePlan(ctx, raw, subMap, avoidPairs) {
   plan.forEach(p => p.memberSeqs.forEach(q => { (p.kept ? keptSeqs : localSeqs).add(q); }));
   const aiOnly = Array.from(suggested).filter(q => !localSeqs.has(q) && !keptSeqs.has(q));
   if (aiOnly.length) {
-    warnings.push('AI 建议的 ' + aiOnly.sort((a, b) => a - b).join('、')
+    warnings.push('智能建议的 ' + aiOnly.sort((a, b) => a - b).join('、')
       + ' 号与「按课次先后取最小可用号」的顺位不一致，已按序号顺序重新配对');
   }
   if (avoidPairs && avoidPairs.length) {

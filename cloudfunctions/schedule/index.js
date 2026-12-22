@@ -238,7 +238,7 @@ async function callDeepSeekDirect(body, timeoutMs, apiKey) {
   }
 }
 
-/* ---------------- AI 设置（需求 D：各班自带密钥） ---------------- */
+/* ---------------- 智能排班设置（需求 D：各班自带密钥） ---------------- */
 
 /** 密钥掩码：明文在库里只存一次，**接口永不回传明文** */
 function maskKey(key) {
@@ -298,7 +298,7 @@ async function resolveAiCfg(pool, ctx) {
   const s = await loadAiSetting(pool, me && me.id);
   const key = (s && s.api_key) || '';
   if (!key && !guard.isSuper(me)) {
-    throw new BizError(40009, '你还没有配置自己的 AI 密钥；平台密钥仅超级管理员可用');
+    throw new BizError(40009, '你还没有配置自己的服务密钥；平台密钥仅超级管理员可用');
   }
   return { baseUrl: (s && s.base_url) || '', apiKey: key, model: (s && s.model) || '' };
 }
@@ -363,7 +363,7 @@ async function callAi(messages, timeoutMs, aiCfg) {
   if (!AI_PROXY) {
     // 直连模式没有出口函数兜底：自带密钥直接带上，否则仍需平台密钥
     const key = cfg.apiKey || process.env.DEEPSEEK_API_KEY || '';
-    if (!key) throw new BizError(40009, 'AI 未配置：请设置 DEEPSEEK_API_KEY 或为本班配置密钥');
+    if (!key) throw new BizError(40009, '服务未配置：请设置 DEEPSEEK_API_KEY 或为本班配置密钥');
     return callDeepSeekDirect(body, timeoutMs, key);
   }
   // 客户端云函数调用最多等 20s，后端不能拖到 45s 才报错 —— 那时客户端早已断开，
@@ -388,7 +388,7 @@ async function callAi(messages, timeoutMs, aiCfg) {
     const msg = String((e && e.message) || e);
     if (/timed?\s*out|timeout/i.test(msg)) {
       throw new BizError(40010, '模型 15 秒内没有返回（客户端最多等 20 秒，已提前中止）。'
-        + '请检查「我的 → AI 设置」是否选了推理模型，改用 deepseek-chat；'
+        + '请检查「我的 → 智能排班设置」是否选了推理模型，改用 deepseek-chat；'
         + '若只是偶发，直接再点一次「智能排班」即可自动重试。');
     }
     throw e;
@@ -406,13 +406,13 @@ async function callAi(messages, timeoutMs, aiCfg) {
     if (looksReasoning(model) && d0.finishReason === 'length') {
       throw new BizError(40010, '你配置的模型「' + model + '」是推理模型，'
         + '思考会吃掉输出预算，而本架构的调用超时是 55s 硬上限，加预算也救不了。'
-        + '请到「我的 → AI 设置」把模型改成 deepseek-chat（非推理模型，实测 1~2 秒、结果稳定）。'
+        + '请到「我的 → 智能排班设置」把模型改成 deepseek-chat（非推理模型，实测 1~2 秒、结果稳定）。'
         + diag);
     }
-    throw new BizError(r.errCode || 40010, (r.errMsg || 'AI 代理调用失败') + diag);
+    throw new BizError(r.errCode || 40010, (r.errMsg || '智能服务调用失败') + diag);
   }
   const d = r.data || {};
-  if (!d.content) throw new BizError(40010, 'AI 返回内容为空');
+  if (!d.content) throw new BizError(40010, '智能返回内容为空');
   return { content: d.content, usage: d.usage || null };
 }
 
@@ -604,23 +604,23 @@ function validateShiftPlan(ctx, raw) {
 
   (Array.isArray(raw && raw.operations) ? raw.operations : []).forEach((o) => {
     const kind = o && o.kind === 'MOVE' ? 'MOVE' : (o && o.kind === 'OFF' ? 'OFF' : '');
-    if (!kind) { warnings.push('AI 返回了无法识别的操作类型，已忽略一条'); return; }
+    if (!kind) { warnings.push('智能返回了无法识别的操作类型，已忽略一条'); return; }
     const rawIds = (Array.isArray(o.sessionIds) ? o.sessionIds : []).map(Number).filter(Boolean);
     const miss = rawIds.filter(id => !byId.has(id));
-    if (miss.length) warnings.push('AI 提到了本周不存在的课次 #' + miss.join('、') + '，已忽略');
+    if (miss.length) warnings.push('智能提到了本周不存在的课次 #' + miss.join('、') + '，已忽略');
     let toDay = null;
     let toPeriod = null;
     if (kind === 'MOVE') {
       toDay = Number(o.toDay);
       toPeriod = Number(o.toPeriod);
       if (!(toDay >= 1 && toDay <= 7) || !(toPeriod >= 1 && toPeriod <= 5)) {
-        warnings.push('AI 给的调课目标「周' + o.toDay + ' 第' + o.toPeriod + '节」不合法，已忽略该操作');
+        warnings.push('智能给的调课目标「周' + o.toDay + ' 第' + o.toPeriod + '节」不合法，已忽略该操作');
         return;
       }
     }
     const keep = [];
     rawIds.filter(id => byId.has(id)).forEach((id) => {
-      if (touched.has(id)) { warnings.push('课次 #' + id + ' 被 AI 安排了多次，只保留第一条'); return; }
+      if (touched.has(id)) { warnings.push('课次 #' + id + ' 被智能安排了多次，只保留第一条'); return; }
       touched.add(id);
       keep.push(id);
     });
@@ -2049,7 +2049,7 @@ const routes = {
         if (aiCfg && aiCfg.model) out.configuredModel = aiCfg.model;
         if (aiCfg && aiCfg.baseUrl) out.base = String(aiCfg.baseUrl).replace(/\/+$/, '');
       } catch (e) {
-        out.error = '读取 AI 配置失败：' + String((e && e.errMsg) || (e && e.message) || e).slice(0, 120);
+        out.error = '读取服务配置失败：' + String((e && e.errMsg) || (e && e.message) || e).slice(0, 120);
       }
       if (AI_PROXY) {
         try {
@@ -2096,7 +2096,7 @@ const routes = {
         try {
           const t0 = Date.now();
           // 复用上面已读的配置（aiCfg 为 null 说明读取失败，这里给明确原因）
-          if (!aiCfg) throw new BizError(40009, out.error || '无法读取 AI 配置');
+          if (!aiCfg) throw new BizError(40009, out.error || '无法读取服务配置');
           const r = await callAi([
             { role: 'system', content: '你是测试助手。' },
             { role: 'user', content: '请只回复一个 JSON：{"ok":true}' }
@@ -2177,7 +2177,7 @@ const routes = {
 
         let raw;
         try { raw = parseJsonLoose(r.content); } catch (e) {
-          throw new BizError(40010, 'AI 返回的不是合法 JSON，请重试或把描述写得更明确');
+          throw new BizError(40010, '智能返回的不是合法 JSON，请重试或把描述写得更明确');
         }
         const seqs = ctx2.roster.map(r => r.seq);
         // 「X号替换Y号」类替班指令从使用者自由文本里解析（仅 AI 指令临时说，无持久配置）
@@ -2225,7 +2225,7 @@ const routes = {
         // 关键：把真实原因带出去，别让前端只看到「服务开小差了」
         const msg = String((e && e.message) || e).slice(0, 200);
         console.error('[schedule] aiPlan unhandled after ' + (Date.now() - t0) + 'ms', msg, (e && e.stack) || '');
-        throw new BizError(40011, 'AI 排班失败：' + msg);
+        throw new BizError(40011, '智能排班失败：' + msg);
       }
     }
   },
@@ -2343,7 +2343,7 @@ const routes = {
 
         let raw;
         try { raw = parseJsonLoose(r.content); } catch (e) {
-          throw new BizError(40010, 'AI 返回的不是合法 JSON，请把要求写得更明确后重试');
+          throw new BizError(40010, '智能返回的不是合法 JSON，请把要求写得更明确后重试');
         }
         const v = validateShiftPlan(ctx2, raw);
         console.log(JSON.stringify({
@@ -2368,7 +2368,7 @@ const routes = {
         }
         const msg = String((e && e.message) || e).slice(0, 200);
         console.error('[schedule] aiShiftPlan unhandled after ' + (Date.now() - t0) + 'ms', msg, (e && e.stack) || '');
-        throw new BizError(40013, 'AI 调课失败：' + msg);
+        throw new BizError(40013, '智能调课失败：' + msg);
       }
     }
   },
@@ -3520,7 +3520,7 @@ const routes = {
         cmd = parseJsonLoose(r.content);
       } catch (e) {
         if (e && e.errCode) throw e;
-        throw new BizError(40010, 'AI 解析失败：' + String((e && e.errMsg) || (e && e.message) || e).slice(0, 120));
+        throw new BizError(40010, '智能解析失败：' + String((e && e.errMsg) || (e && e.message) || e).slice(0, 120));
       }
 
       /* ③ 本地确定性校验 + 映射：课名关键字 → sessionId 人数覆盖 */
@@ -3865,7 +3865,7 @@ const routes = {
     }
   },
 
-  /* ---------------- AI 设置（需求 D：各班自带密钥） ----------------
+  /* ---------------- 智能排班设置（需求 D：各班自带密钥） ----------------
    * 权限按**排班域**（超管 | 本班生活委员）：谁能排班，谁就该能配本班的 AI。
    * ⚠️ 密钥明文在库里只存一次，故**接口永不回传明文**（只回掩码）——
    *    前端保存时用「覆盖写入」语义，不需要也不应该拿到明文。
@@ -3944,7 +3944,7 @@ const routes = {
       if (!apiKey && !guard.isSuper(ctx.member || ctx.realMember)) {
         throw new BizError(40009, '请先填写你自己的密钥再测试；平台密钥仅超级管理员可用');
       }
-      if (!AI_PROXY) throw new BizError(40009, '未配置 AI 出口函数（AI_PROXY）');
+      if (!AI_PROXY) throw new BizError(40009, '未配置智能服务（AI_PROXY）');
       const res = await cloud.callFunction({
         name: AI_PROXY,
         data: { action: 'ping', baseUrl, apiKey },
@@ -3974,7 +3974,7 @@ const routes = {
       if (!apiKey && !guard.isSuper(ctx.member || ctx.realMember)) {
         throw new BizError(40009, '请先填写你自己的密钥再获取模型；平台密钥仅超级管理员可用');
       }
-      if (!AI_PROXY) throw new BizError(40009, '未配置 AI 出口函数（AI_PROXY）');
+      if (!AI_PROXY) throw new BizError(40009, '未配置智能服务（AI_PROXY）');
       const res = await cloud.callFunction({
         name: AI_PROXY,
         data: { action: 'models', baseUrl, apiKey },
@@ -4108,7 +4108,7 @@ exports.main = async (event) => {
     // ⚠️ 演讲与值日**必须分开**：合并守卫等于把值日排班权一并给学习委员。
     if (route.auth && route.auth.speechAuth) guard.requireSpeechAuth(ctx);
     if (ctx.impersonated && AI_ACTIONS.has(action)) {
-      throw new BizError(40003, '模拟态下不可调用 AI 排班，请先「恢复本人」');
+      throw new BizError(40003, '模拟态下不可调用智能排班，请先「恢复本人」');
     }
     const data = await route.handler(payload, ctx);
     return ok(data);

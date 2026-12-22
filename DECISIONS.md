@@ -20,6 +20,27 @@
 
 ---
 
+## 2026-12-22 · 1.0.9.70 独立验收退回就地整改（去字眼漏网 / 演示班守卫 / 固定名单深拷贝）
+
+- **需求原话**：本机 `miniprogram.bug 1.0.9.70.demo-fixed-plan-rework-1` 派单（detail 首行 `[已复述确认: card#1075]` 且承接已决卡片，按新规 1 直接开工、严禁重复弹复述确认 ask）。独立验收官复核源分支 `autoloop/feat-20261222-1041`（fefd906，main 0a133cf 直系后继，目标版本 1.0.9.70）判不通过，暗卷实测复现三项实锤缺陷，要求基于该源分支派生独立修复分支就地整改，保持 1.0.9.70 不升版、不重复发版（双边均无 v1.0.9.70 tag）。
+- **我理解的口径**：①P0 去字眼漏网——`request.js` 增 `cleanText` 单一真源，用户可见报错 toast 与 errMsg 经 `ai-text-clean.clean` 兜底清洗，沙盒无 require 时安全降级；duty/timetable/mine 的 `aiWarnings/aiNotes/spAiError/spAiNotes/d.error` 回包全部接入 `clean/cleanList`；`ai-text-clean` 正则改大小写不敏感并吸收中文前多余空格，`AI_PROXY_TOKEN`/`DEEPSEEK_API_KEY` 等英文标识符原样不动，同步修 `schedule/index.js:301` 多余空格。②P0 演示班守卫——课表 `onAiPlan` 把 `util.isDemo()` 短路提前到 `!text` 校验之前（空输入也能一键出固定名单，与 duty `onSpAiParse` 同源）；`_loadAiPrompt`/`onAiPromptReset` 加演示短路置固定提示词、零网络请求；duty `onSpAiApply`/`onSpGenerate` 补入口只读守卫，消除闪 loading 与 M1 漂移。③P1 深拷贝——`demo-fixed-plan.copy` 仅克隆确实存在的数组字段（names/memberSeqs/sessionIds 等），彻底隔离真源且不向演讲 rows/调课 preview 写入 `names:undefined` 脏键。**跨领域最优解对标**：展示层清洗对标 Web 输出净化层（DOMPurify）——在边界单一真源净化、不信任上游；演示短路对标 SaaS 演示模式（Sandbox）——确定性 fixture 零后端调用；深拷贝对标「按字段类型克隆」而非「写死字段清单」，杜绝脏键与漏克隆。**二三阶推演**：二阶——云函数即使暂未部署，旧云端报错经单一真源清洗后界面不再露 AI 字眼；演示班四个入口（含切 tab 自动触发）全短路零网络请求、空输入可出方案；固定名单任意字段修改不污染真源、无脏键污染渲染。三阶——`check-demo-fixed-plan.js`（18 组变异）与 `check-no-ai-label.js`（13 组变异）补齐大小写/空格/深拷贝/顺序/只读守卫/清洗链路断言与变异反向锁（只增不减），未来同类复发自动翻红；主包靠精简 request.js 叙述注释抵消到 1459.8 KB ≤ 1460 KB。
+- **触发文件**：`miniprogram/pages/timetable/index.js`、`miniprogram/pages/duty/index.js`、`miniprogram/pages/mine/index.js`、`miniprogram/utils/request.js`、`miniprogram/utils/ai-text-clean.js`、`miniprogram/utils/demo-fixed-plan.js`、`cloudfunctions/schedule/index.js`（呈现类文案去空格）；门禁 `scripts/check-demo-fixed-plan.js`、`scripts/check-no-ai-label.js`；文档 `DECISIONS.md`（本条）／`CHANGELOG.md`／`HANDOFF.md`／`outputs/v1.0.9.70-更新说明.md`。
+- **确认结果**：detail 首行 `[已复述确认: card#1075]` 且承接已决卡片，直接开工、未重复弹 ask。基于源分支 `autoloop/feat-20261222-1041`（fefd906，main 0a133cf 直系后继）派生独立修复分支，保持 **1.0.9.70 不升版**（本地/远端 v* 实号最高 v1.0.9.69，v1.0.9.70 双边无 tag、无撞号）。**明确不动**：不 push main、不部署云函数/admin-web、不上传开发版/体验版、不提审发版、不删数据、不改线上数据库与权限、不碰 `F:\LZXQ-XCX` 与微信开发者工具/模拟器/9420 端口；独立验收派发须用全新唯一 events id。
+
+---
+
+## 2026-12-22 · 演示班一键生成固定名单 + 全链路去 AI 字眼
+
+- **需求原话**：本机 `miniprogram.feature feishu-mp-feature-demo-fixed-plan` 派单（detail 首行 `[已复述确认: card#1075]`）：「不要出现ai字眼，模拟班级一键生成，固定一个名单就可以，不用真实调用ai，每次智能排班都是同样的安排就可以，固定好一个。」
+- **我理解的口径**：
+  - **跨领域最优解对标**：① 演示班固定名单对标 SaaS「演示模式 / Sandbox」（Stripe 测试模式、企业 Demo 账号）——用确定性 fixture 替代真实后端调用；候选 A「写进云函数」（违反零云函数/大模型调用、且被演示班后端只读闸拦）与候选 B「在各按钮散落 `if(isDemo())`」（M1 同源多点漏改，值日/演讲/调课三处易漏）均否，取候选 C「新建单一纯函数真源 `utils/demo-fixed-plan.js`，各页面在演示态短路到真源、零网络请求」。② 去 AI 字眼对标消费级 App「能力中性化」——用户感知功能（智能排班）不感知模型（AI/DeepSeek）；候选 A「连标识符/云函数名一起改」（门禁锚点爆炸、违反不动业务逻辑）与候选 B「只改弹层」（不满足全链路）均否，取候选 C「用户可见文案全覆盖 + 标识符零改动 + 展示层兜底清洗」。③ 兜底清洗对标 Web 输出净化层（DOMPurify）——在展示边界统一净化，不信任上游。
+  - **二三阶推演**：二阶——演示班四个入口短路后零网络请求，体验版演示不再因模拟态 40003 报错、固定名单每次相同可复现；展示层清洗在 `_errText`/`errMsg` 出口统一处理，云函数即使暂未重新部署界面也不出现 AI 字眼，后端同步清理后形成双层保险。三阶——新门禁把「固定名单确定性 + 零云函数接口」「前端展示层去 AI 清洗」「云函数面向用户文案零 AI」钉成反向锁（内存变异自证），未来同类复发自动翻红；固定名单纯数据约 1~2KB，靠精简注释抵消，主包保持 ≤1460 KB。
+  - **边界**：不动正式班级真实智能排班逻辑与 deepseek-chat 锁定；不削弱演示班只读硬闸；不改错误码/路由名；不部署云函数、不上传体验版/发版、不改线上数据与权限、不 push main。
+- **触发文件**：`miniprogram/pages/duty/index.js`、`miniprogram/pages/duty/index.wxml`、`miniprogram/pages/timetable/index.js`、`miniprogram/pages/mine/index.js`、`miniprogram/utils/demo-fixed-plan.js`（新建）、`miniprogram/utils/ai-text-clean.js`（新建）、`cloudfunctions/schedule/index.js`、`cloudfunctions/common/schedule-core.js`、`cloudfunctions/ai-proxy/index.js`、`scripts/check-no-ai-label.js`、`scripts/check-demo-fixed-plan.js`（新建）、`DECISIONS.md`（本条）。
+- **确认结果**：detail 首行 `[已复述确认: card#1075]`，按新规 1 属已复述确认、直接开工、严禁重复弹 ask；本轮零待决策事项。
+
+---
+
 ## 2026-12-22 · 1.0.9.69 独立验收退回就地整改（通知星标域/切班竞态 + tool-source 混合词误命中与纯视图筛选中断抽奖）
 
 - **需求原话**：本机 `miniprogram.bug 1.0.9.69-rework-1` 派单（detail 首行 `[已复述确认: card#1062]` 且承接已决卡片，按新规 1 直接开工、严禁重复弹复述确认 ask）。独立验收官复核源分支 `autoloop/feat-20261222-0857`（3ac68ab0bfa3661a6ffcc8ac9bcf45966cf9822e，main caa6bc5 直系后继，目标版本 1.0.9.69）判不通过，暗卷实测复现四项实锤缺陷，要求基于该源分支派生独立修复分支就地整改，保持 1.0.9.69 不升版、不重复发版（双边均无 v1.0.9.69 tag），严禁改 cloudfunctions/、数据库、权限、埋点键，严禁新增主包体积（≤1460.0 KB）。

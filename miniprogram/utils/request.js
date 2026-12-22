@@ -5,20 +5,17 @@
  * - 统一错误提示与鉴权事件广播
  */
 const ENV_ID = '<YOUR_ENV_ID>';
-// 部分门禁在**无 require 的 vm 沙盒**里加载本文件（如 check-network-retry，只验重试逻辑），
-// 故做存在性判断：沙盒内 util=null，体验版守卫跳过；真机 / Node 下正常加载 util。
+// 沙盒无 require 时 util=null，体验版守卫跳过；真机/Node 正常加载。
 const util = (typeof require === 'function') ? require('./util') : null;
-/* v1.0.8.75 全站请求缓存：读接口命中直接返回旧值、不发请求（TTL 控新鲜度）；
-   写接口成功后清空。门禁在**无 require 的 vm**里加载本文件 ⇒ 沙盒内 cache=null 全链路 no-op。 */
+// 读命中缓存不发请求、写成功清空；沙盒无 require 则 cache=null 全链路 no-op。
 const cache = (typeof require === 'function') ? require('./req-cache') : null;
+/* 用户可见报错去字眼兜底：沙盒无 require 时安全降级为原样返回，从单一真源封死云端旧报错弹窗。 */
+const textClean = (typeof require === 'function') ? require('./ai-text-clean') : null;
+const cleanText = (s) => (textClean && typeof textClean.clean === 'function') ? textClean.clean(s) : s;
 
-/* 启动期 in-flight 去重（2026-11-28「首页没加载好就切页 → 连接失败」）：
- * 冷启动时 login + 首页 dutyToday + prefetchTabs + recheckAuth 会并发打向同一批冷容器，
- * 其中 dutyToday / msgList 常被两条链路各调一次、参数完全相同。容器未热时这些请求
- * 一起超时 → 各自 retry → 雪崩。这里对**读请求**按 name+action+payload 建索引：
- * 同一把钥匙在飞时共享同一个 Promise，只真正发一次；写请求绝不合并（有副作用）。
- * key 用稳定序列化（对象键排序），保证 {a:1,b:2} 与 {b:2,a:1} 视为同一请求。 */
-/* Stage 4C：12 合 1 核心热单体双轨灰度开关（默认关闭；部署 core 后开启，遇 41001/-504002 无感回退旧函数）。 */
+/* 启动期 in-flight 去重：冷启动多链路并发打同一批冷容器易超时雪崩；读请求按
+ * name+action+payload 稳定序列化建索引，同钥匙在飞共享 Promise 只发一次，写请求绝不合并。 */
+/* Stage 4C：12 合 1 core 灰度（默认关，遇 41001/-504002 无感回退）。 */
 const CORE_MODULES = [
   'auth', 'member', 'duty', 'schedule', 'adjust', 'class',
   'fee', 'config', 'stat', 'export', 'poster', 'media'
@@ -42,9 +39,7 @@ function stableKey(v) {
 let inited = false;
 function cloudInit() {
   if (inited || typeof wx === 'undefined' || !wx.cloud) return;
-  // 多端应用模式(projectArchitecture=multiPlatform)下，客户端独立于小程序运行时，
-  // SDK 推不出 appid/envid，必须显式指定，否则 callFunction 全量报 -601002。
-  // envid 是多端模式读的键，env 是小程序模式读的键，双写兼容两种架构。
+  // 多端模式 SDK 推不出 appid/envid（-601002）；envid/env 双写兼容两种架构。
   wx.cloud.init({
     appid: '<YOUR_APPID>',
     envid: ENV_ID,
@@ -201,11 +196,11 @@ function call(name, action, payload, opt) {
             resolve(data);
             return;
           }
-          const err = mkErr(r.errCode, r.errMsg || '请求失败', r.data);
+          const err = mkErr(r.errCode, cleanText(r.errMsg || '请求失败'), r.data);
           if (r.errCode === 40001 || r.errCode === 40002) emit('needBind', err);
           // 50003 = 云端瞬时 DB 不可用（可重试），交给 run() 退避重试；先别弹 toast。
           if (needToast && r.errCode !== 40001 && r.errCode !== 40002 && r.errCode !== 50003) {
-            wx.showToast({ title: err.errMsg || '请求失败', icon: 'none', duration: 2000 });
+            wx.showToast({ title: cleanText(err.errMsg || '请求失败'), icon: 'none', duration: 2000 });
           }
           reject(err);
         },
@@ -216,19 +211,11 @@ function call(name, action, payload, opt) {
             invoke(true).then(resolve, reject);
             return;
           }
-          // ⚠️ 2026-10-05：原先这里是
-          //   `/cloud|network|fail/i.test(msg) ? '网络异常，请稍后重试' : msg`
-          // 而 wx.cloud.callFunction 的 errMsg **几乎总含 'fail'**（request:fail timeout 等）
-          // ⇒ 永远命中前一分支 ⇒ 真实原因（超时？云函数不存在？基础库不支持？）被无条件吞掉，
-          //    连续三轮排查「网络异常」都拿不到真因就是这里害的。
-          // 现在：把原始 errMsg **原样透出**（只对完全空的情况兜底），
-          // 并 console.error 落日志。基础库版本问题（3.x 老版本 callFunction 行为差异）
-          // 也只有这样才看得见。
+          // callFunction 的 errMsg 几乎总含 'fail'，旧的 fail 正则会无条件吞真因（三轮排查踩坑）；
+          // 现原始 errMsg 原样透出 + console.error 落日志，页面 _errText 可见真因；
+          // toast 不在此层弹（还要重试），统一放到 run() 最终失败分支只提示一次。
           const detail = raw || '请求失败（未返回错误信息）';
           console.error('[request] callFunction fail:', name, action, raw, e);
-          // 原始 errMsg 保留在 err.errMsg / 日志里（页面 _errText 能显示真因）。
-          // toast 不在这一层弹：还要自动重试，弹了会「失败→又成功」吓人一跳；
-          // 统一放到 run() 的最终失败分支，只提示一次。
           const err = mkErr(-1, detail);
           reject(err);
         }
@@ -245,12 +232,8 @@ function call(name, action, payload, opt) {
         const delay = 400 * attempt;
         return new Promise((res) => setTimeout(res, delay)).then(() => run(attempt + 1));
       }
-      // 最后一次仍失败：给用户一句能看懂的话 + 说明已经重试过，
-      // 别再把 `cloud.callFunction:fail …` 这类原始串直接甩到 toast 上。
-      /* 2026-12-16（M3）：50003 = 云端瞬时 DB 不可用，success 分支刻意跳过即时 toast
-       * 交给这里统一提示；但旧判据只覆盖 -1，导致写请求（maxRetry=0）遇 50003、
-       * 读请求重试耗尽遇 50003 都彻底静默。两类都必须在这里弹一次友好中文提示。
-       * 仍 throw 原 err，页面 _errText 可见真因。 */
+      // 最终失败统一提示（M3）：50003 旧判据只覆盖 -1 致写请求/读耗尽静默，两类都要弹一次；
+      // 别把 `cloud.callFunction:fail …` 原始串甩到 toast；仍 throw 原 err，页面可见真因。
       if (needToast && err && (err.errCode === -1 || err.errCode === 50003)) {
         const tried = maxRetry > 0 ? '（已自动重试 ' + Math.min(attempt - 1, maxRetry) + ' 次）' : '';
         const title = err.errCode === 50003
