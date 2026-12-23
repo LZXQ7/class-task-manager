@@ -577,96 +577,19 @@
     </view>
   </bottom-sheet>
 
-  <!-- 一键生成 · 序号轮转 / 智能自然语言排班 -->
-  <bottom-sheet show="{{aiShow}}" title="一键生成值日表" height="{{1280}}" bind:close="onAiClose">
+  <!-- 一键生成 · 仅保留「按序号轮转」单主按钮 + 排班方式入口（2026-12-23 暂不开放智能排班） -->
+  <bottom-sheet show="{{aiShow}}" title="一键生成值日表" height="{{420}}" bind:close="onAiClose">
     <view class="ai">
-      <textarea
-        class="ai-input"
-        value="{{aiText}}"
-        placeholder="例如：A 组 23 号之前全部排过了，B 组 24 号之前全部排过了；从周四第二节开始排，之前的不要动；1 号和 2 号本轮先跳过"
-        placeholder-class="f-ph"
-        maxlength="600"
-        auto-height
-        bindinput="onAiInput"
-      />
-
-      <view class="ai-meta">
-        <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-meta-link" bindtap="onAiDiag">自检</text>
+      <view class="ai-actions ai-actions-solo">
+        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-btn primary ai-btn-solo {{aiBusy ? 'off' : ''}}" bindtap="onGenerate">{{aiBusy ? '生成中…' : '按序号轮转'}}</view>
       </view>
 
-      <view wx:if="{{!aiHasKey}}" class="ai-nokey">
-        还没接入智能生成服务：管理员需先在后台完成配置。在那之前可以先用下面的「按序号轮转」。
-      </view>
-
-      <!-- 真实错误：不要只在 toast 里闪一下就没了，长文案看不清也不好反馈 -->
-      <view wx:if="{{aiError}}" class="ai-err">
-        <text class="ai-err-t">生成失败</text>
-        <text class="ai-err-msg">{{aiError}}</text>
-        <view class="ai-err-bar">
-          <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-err-btn" bindtap="onAiCopyDiag">复制信息</text>
-          <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-err-btn" bindtap="onAiRun">重试</text>
-        </view>
-      </view>
-
-      <!-- 自检结果：仅成败 + 通俗中文原因，零模型/AI/代理/出口痕迹；失败才给诊断码 -->
-      <view wx:if="{{aiDiag || aiDiagFailed}}" class="ai-diag">
-        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-diag-hd" bindtap="onAiDiagToggle">
-          <text class="ai-diag-hd-t">自检结果</text>
-          <text class="ai-diag-hd-s">{{aiDiagBrief}}</text>
-          <text wx:if="{{aiDiagFailed}}" class="ai-diag-arrow">{{aiDiagOpen ? '收起' : '展开'}}</text>
-        </view>
-        <view wx:if="{{aiDiagFailed && aiDiagOpen}}" class="ai-diag-body">
-          <text hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-diag-copy" bindtap="onAiCopyDiag">复制诊断码</text>
-        </view>
-      </view>
-
-      <view class="ai-actions">
-        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-btn ghost" bindtap="onGenerate">按序号轮转</view>
-        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-btn primary {{aiBusy ? 'off' : ''}}" bindtap="onAiRun">{{aiBusy ? '生成中…' : '智能排班'}}</view>
-      </view>
-
-      <!-- 排班方式（2026-10-28）：生活委员自定义「岗位槽」，
-           决定上面「一键生成」到底按什么制度排。保存只影响之后新生成的周。 -->
+      <!-- 排班方式（2026-10-28）：生活委员自定义「岗位槽」与 A/B 组已排到学号，
+           决定上面「按序号轮转」到底按什么制度、从哪个进度开始排。保存只影响之后新生成的周。 -->
       <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-slot" bindtap="onSlotOpen">
         <text class="ai-slot-k">排班方式</text>
         <text class="ai-slot-v">{{slotSummary}}</text>
         <text class="ai-slot-go">设置 ›</text>
-      </view>
-
-      <!-- 预览：确认后才会写入 -->
-      <view wx:if="{{aiPlan.length}}" class="ai-result">
-        <view class="ai-result-head">预览（{{aiPlan.length}} 个课次，确认后才会写入）</view>
-        <view wx:for="{{aiPlan}}" wx:key="sessionId" class="ai-plan-row {{item.kept ? 'kept' : ''}}">
-          <text class="ai-plan-when">{{item.dayText}} 第{{item.period}}节</text>
-          <view class="ai-plan-right">
-            <text class="ai-plan-who">{{item.namesText}}</text>
-            <text wx:if="{{item.groupScope}}" class="ai-plan-tag">{{item.groupScope}} 组</text>
-            <text wx:if="{{item.kept}}" class="ai-plan-tag keep">保持原样</text>
-          </view>
-        </view>
-
-        <!-- 保洁不进智能排班计划（避免被当作普通课次调动），由程序按同一序号轮转补齐，
-             这里单独列出来，否则用户会以为「没有安排值日保洁」 -->
-        <view wx:if="{{aiCleaningPlan.length}}" class="ai-clean">
-          <view class="ai-result-head">值日主教室（{{aiCleaningPlan.length}} 个课次，应用后按轮转自动生成）</view>
-          <view wx:for="{{aiCleaningPlan}}" wx:key="sessionId" class="ai-plan-row clean">
-            <text class="ai-plan-when">{{item.dayText}} {{item.whenText}}</text>
-            <view class="ai-plan-right">
-              <text class="ai-plan-who">{{item.namesText || '未排'}}</text>
-              <text class="ai-plan-tag clean">{{item.course || '打扫410'}}</text>
-            </view>
-          </view>
-        </view>
-
-        <view wx:if="{{aiNotes}}" class="ai-notes">说明：{{aiNotes}}</view>
-        <view wx:if="{{aiWarnings.length}}" class="ai-warn">
-          <text wx:for="{{aiWarnings}}" wx:key="*this" class="ai-warn-line">· {{item}}</text>
-        </view>
-
-        <view class="ai-actions">
-          <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-btn ghost" bindtap="onAiDiscard">放弃</view>
-          <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-btn primary {{aiBusy ? 'off' : ''}}" bindtap="onAiApply">{{aiBusy ? '写入中…' : '应用到本周'}}</view>
-        </view>
       </view>
     </view>
   </bottom-sheet>
@@ -680,6 +603,20 @@
     <view class="sl">
       <view class="sl-tip">
         先勾「哪几天用这套岗位」，再填「第几节、几个人」。想每节课换人 → 每节各建一个岗位；想一个人负责一整天 → 选「全天」。保存后只影响之后新生成的周；主教室是班级设置，改完立刻生效。
+      </view>
+
+      <!-- 轮转进度游标（2026-12-23）：与课前演讲排班方式同口径。
+           单号为 A 组、双号为 B 组；留 0 表示从头开始。保存后下次「按序号轮转」接着此进度往后排。 -->
+      <view class="sp-form sl-cursor">
+        <view class="sp-fld">
+          <view class="sp-label">A组已排到学号序号</view>
+          <input class="sp-input" type="number" placeholder="例如 23" value="{{cursorA}}" bindinput="onCursorA" />
+        </view>
+        <view class="sp-fld">
+          <view class="sp-label">B组已排到学号序号</view>
+          <input class="sp-input" type="number" placeholder="例如 24" value="{{cursorB}}" bindinput="onCursorB" />
+        </view>
+        <view class="sp-form-note">单号为 A 组、双号为 B 组；留 0 表示从头开始；保存后下次按序号轮转接着此进度往后排。</view>
       </view>
 
       <!-- 适用星期：勾中的每一天都套用下面这组岗位（一次设定，不用逐天重复填）。

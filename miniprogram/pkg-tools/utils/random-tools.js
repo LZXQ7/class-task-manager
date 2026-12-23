@@ -208,12 +208,57 @@ function lotteryText(title, winners, stamp) {
   return lines.join('\n');
 }
 
+/**
+ * 2026-12-23 方案3：每组无偏抽 1 位组长（可注入 rnd 供门禁回放）。
+ * 返回全新数组不改入参，保持各组人数与顺序；先清除每个成员的旧 leader 标，
+ * 再仅给抽中成员打 leader:true，空组跳过；重复调用可重抽（无偏单下标抽取），
+ * 保证任意非空组每次抽/重抽后严格仅有 1 位组长（M5 状态语义）。
+ */
+function pickGroupLeaders(groups, rnd) {
+  const random = typeof rnd === 'function' ? rnd : Math.random;
+  return (groups || []).map((g) => {
+    const list = (g && g.list) || [];
+    if (!list.length) return Object.assign({}, g, { list: list.slice() });
+    const idx = Math.floor(random() * list.length);
+    const picked = Math.max(0, Math.min(list.length - 1, idx));
+    return Object.assign({}, g, {
+      list: list.map((it, i) => {
+        const next = Object.assign({}, it);
+        if (i === picked) next.leader = true;
+        else delete next.leader;
+        return next;
+      })
+    });
+  });
+}
+
+/**
+ * 2026-12-23 方案3：两两跨组微调互换（a/b = {gi, ri}）。
+ * 严格校验不同组索引与合法下标；返回新数组不改入参、各组人数守恒（交换整个人对象含 leader 标）。
+ * 非法入参一律原样返回副本，fail-closed 防串组（M3/M5）。
+ */
+function swapGroupMembers(groups, a, b) {
+  const list = (groups || []).map((g) => Object.assign({}, g, { list: ((g && g.list) || []).slice() }));
+  const ga = a && Number(a.gi), gb = b && Number(b.gi);
+  const ia = a && Number(a.ri), ib = b && Number(b.ri);
+  if (!Number.isInteger(ga) || !Number.isInteger(gb) || !Number.isInteger(ia) || !Number.isInteger(ib)) return list;
+  if (ga === gb || ga < 0 || gb < 0 || ga >= list.length || gb >= list.length) return list;
+  const la = list[ga].list, lb = list[gb].list;
+  if (ia < 0 || ia >= la.length || ib < 0 || ib >= lb.length) return list;
+  const tmp = la[ia];
+  la[ia] = lb[ib];
+  lb[ib] = tmp;
+  return list;
+}
+
 function shuffleText(title, mode, groups, stamp) {
   const lines = ['【' + (title || '随机排序') + '】', '时间：' + (stamp || stampNow())];
   (groups || []).forEach((g, gi) => {
     lines.push(mode === 'group' ? ('第' + (gi + 1) + '组：') : '顺序：');
     (g.list || []).forEach((it, i) => {
+      // 有 leader 时姓名后附「（组长）」；无 leader 与旧版一字不差（向后兼容）。
       lines.push((mode === 'order' ? (i + 1) + '. ' : '· ') + (it && it.name ? it.name : '')
+        + (it && it.leader ? '（组长）' : '')
         + (it && it.done ? '（已完成）' : ''));
     });
   });
@@ -247,6 +292,8 @@ module.exports = {
   parseCustom,
   pick,
   balancedGroups,
+  pickGroupLeaders,
+  swapGroupMembers,
   readCustom,
   saveCustom,
   readLast,

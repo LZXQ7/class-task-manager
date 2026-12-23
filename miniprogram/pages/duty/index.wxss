@@ -313,6 +313,10 @@
 .ai-btn.primary { flex: 1; background: var(--brand); color: #FFFFFF; font-weight: 600; }
 .ai-btn.off { opacity: 0.5; }
 .ai-btn:active { opacity: 0.85; }
+/* 2026-12-23：暂不开放智能排班，仅留「按序号轮转」单主按钮——居中拉宽、全宽可点 */
+.ai-actions-solo { justify-content: center; }
+.ai-btn-solo { flex: 0 0 100%; width: 100%; margin-right: 0; }
+.sl-cursor { padding-bottom: 20rpx; border-bottom: 1rpx solid var(--fill-soft); margin-bottom: 24rpx; }
 
 .ai-result { margin-top: 32rpx; }
 .ai-result-head {

@@ -116,7 +116,7 @@ function variant(name, mutate) {
   if (ok) caught += 1;
   console.log((ok ? 'PASS  ' : 'FAIL  ') + '变异「' + name + '」' + (ok ? '被抓到' : '没被抓到（假绿）'));
 }
-variant('真源不再导出按人汇总', V => { V.money = V.money.replace(', bigSpendBadge, byHandlerSummary', ', bigSpendBadge'); });
+variant('真源不再导出按人汇总', V => { V.money = V.money.replace('byHandlerSummary, handlerCopyText', 'handlerCopyText'); });
 variant('页面不再派生按人汇总', V => { V.js = V.js.replace('feeMoney.byHandlerSummary(matched)', '[]'); });
 variant('不再复用已筛记录', V => { V.js = V.js.replace('(g.records || []).forEach((r) => matched.push(r));', 'void g;'); });
 variant('切班不再复位按月视图', V => { V.js = V.js.replace("feeVoucher: 'all', feeViewMode: 'month' });", "feeVoucher: 'all' });"); });

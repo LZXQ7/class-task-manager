@@ -195,12 +195,13 @@ function byHandlerSummary(records) {
     const cents = toCents(r && r.amount);
     let row = map[name];
     if (!row) {
-      row = { name, count: 0, cents: 0 };
+      row = { name, count: 0, cents: 0, details: [] };
       map[name] = row;
       rows.push(row);
     }
     row.count += 1;
     row.cents += cents;
+    row.details.push(r);
     totalCents += cents;
   });
   rows.sort((a, b) => (b.cents - a.cents) || (b.count - a.count) || a.name.localeCompare(b.name));
@@ -212,13 +213,50 @@ function byHandlerSummary(records) {
       const pct = totalCents > 0 ? Math.round(r.cents / totalCents * 100) : 0;
       return {
         name: r.name, count: r.count, cents: r.cents,
-        amountText: moneyText(r.cents), pct, pctText: pct + '%'
+        amountText: moneyText(r.cents), pct, pctText: pct + '%',
+        // 2026-12-23 方案1：与汇总行同源的只读明细（按 operatorName 精确归属），
+        // 整数分逐笔之和恒等于本行 cents；图片浅拷贝供缩略图复用 onFeePreviewImage。
+        details: r.details.map((d) => ({
+          id: d.id,
+          date: String(d.createdAt || '').slice(0, 10),
+          cents: toCents(d.amount),
+          amount: Number(d.amount) || 0,
+          amountText: moneyText(toCents(d.amount)),
+          note: String(d.note || ''),
+          images: Array.isArray(d.images) ? d.images.slice() : []
+        }))
       };
     })
   };
 }
 
+/** 脱敏：连续 6 位及以上数字（学号/手机号等）一律打码，零 PII 外泄 */
+function maskDigits(s) {
+  return String(s == null ? '' : s).replace(/\d{6,}/g, '******');
+}
+
+/**
+ * 2026-12-23 方案1：单人报销单脱敏复制文本（纯函数，只读派生）。
+ * 仅含经手人、日期、金额、备注与合计；备注/姓名中连续 6+ 位数字打码，零学号/手机号。
+ * 空明细返回空串，不制造无意义剪贴板内容（M3）。
+ */
+function handlerCopyText(row, fundLabel) {
+  const r = row || {};
+  const details = Array.isArray(r.details) ? r.details : [];
+  if (!details.length) return '';
+  const label = fundLabel === '团费' ? '团费' : '班费';
+  const lines = ['【' + label + ' · ' + maskDigits(r.name) + ' 报销单】'];
+  details.forEach((d) => {
+    const note = maskDigits(d && d.note);
+    lines.push((d && d.date ? d.date : '') + '  -¥' + (d && d.amountText ? d.amountText : '')
+      + (note ? '  ' + note : ''));
+  });
+  lines.push('合计：' + details.length + ' 笔 · ¥' + (r.amountText || moneyText(r.cents)));
+  return lines.join('\n');
+}
+
 module.exports = {
   toCents, fromCents, moneyText, previewBalance, topNotes, COMMON_NOTES,
-  reconcileSummary, hasVoucher, voucherSummary, recentSpendBars, bigSpendBadge, byHandlerSummary
+  reconcileSummary, hasVoucher, voucherSummary, recentSpendBars, bigSpendBadge,
+  byHandlerSummary, handlerCopyText
 };

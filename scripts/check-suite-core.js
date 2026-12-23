@@ -292,7 +292,7 @@ console.log('[PASS] 内联 style 拼接体检通过');
   ["check-jiaoshi-label", async (fs, path, ROOT, console, process, E) => {
 let failed = 0; const ok = m => console.log('  ✓ ' + m); const bad = m => { failed++; console.log('  ✗ ' + m); }; const chk = (c, m) => (c ? ok(m) : bad(m));
 // ① 正向：13 处用户可见文案必须是「主教室」（两处啰嗦标签按 1.0.9.54 自然口径润色）
-const CASES = [ ['cloudfunctions/cron-weekly/index.js', '值日（18点前主教室）', 'cron 日程提醒正文'], ['miniprogram/pages/duty/index.wxml', '值日主教室（{{aiCleaningPlan.length}}', '值日页 AI 计划标题'],
+const CASES = [ ['cloudfunctions/cron-weekly/index.js', '值日（18点前主教室）', 'cron 日程提醒正文'],
 ['miniprogram/pages/duty/index.wxml', '（18:10 打扫的房间，留空显示', '值日页主教室说明'], ['miniprogram/pages/duty/index.wxml', '已配过主教室课次的天不会重复建', '值日页主教室提示'],
 ['cloudfunctions/admin-web/lib/mod-duty.js', "kind === 'CLEAN' ? '主教室'", '后台值日记录默认课次名'], ['cloudfunctions/admin-web/lib/mod-swap.js', "kind === 'CLEAN' ? '主教室'", '后台换班记录默认课次名'],
 ['cloudfunctions/admin-web/public/app.js', "'不含主教室'", '后台概览统计说明'], ['cloudfunctions/admin-web/public/app.js', "['CLEAN', '主教室']", '后台课次类型下拉'], ['cloudfunctions/admin-web/public/app.js', "stat('主教室课次'", '后台班级规模统计'],
@@ -303,6 +303,9 @@ const CASES = [ ['cloudfunctions/cron-weekly/index.js', '值日（18点前主教
 const NO_STALE = [
 ['cloudfunctions/cron-weekly/index.js', '值日（18点前助教室）', 'cron 日程提醒正文'], ['cloudfunctions/cron-weekly/index.js', '18点前保洁', 'cron 日程提醒正文'],
 ['miniprogram/pages/duty/index.wxml', '值日助教室（{{aiCleaningPlan.length}}', '值日页 AI 计划标题'], ['miniprogram/pages/duty/index.wxml', '>值日保洁（', '值日页 AI 计划标题'],
+/* 2026-12-23：值日一键生成预览确认区（含「值日主教室（{{aiCleaningPlan.length}}」标题）已按用户要求移除，
+ * 反向锁钉死不回退；「主教室」用词口径由下方其余 12 处正向断言继续承载。 */
+['miniprogram/pages/duty/index.wxml', '值日主教室（{{aiCleaningPlan.length}}', '值日页 AI 计划预览标题（已移除）'],
 ['miniprogram/pages/duty/index.wxml', '（18:10 助教室的房间，留空显示', '值日页主教室说明'], ['miniprogram/pages/duty/index.wxml', '已配过助教室课次的天不会重复建', '值日页主教室提示'],
 ['cloudfunctions/admin-web/lib/mod-duty.js', "kind === 'CLEAN' ? '助教室'", '后台值日记录默认课次名'], ['cloudfunctions/admin-web/lib/mod-swap.js', "kind === 'CLEAN' ? '助教室'", '后台换班记录默认课次名'],
 ['cloudfunctions/admin-web/public/app.js', "'不含助教室'", '后台概览统计说明'], ['cloudfunctions/admin-web/public/app.js', "'不含保洁'", '后台概览统计说明'],
@@ -321,7 +324,8 @@ const MUT = [
 ['后台下拉回退助教室', 'cloudfunctions/admin-web/public/app.js', "['CLEAN', '主教室']", "['CLEAN', '助教室']"],
 ['后台表单标签回退啰嗦', 'cloudfunctions/admin-web/public/app.js', '主教室（值日按此房间，如 410）', '主教室（主教室值日按此房间，如 410）'],
 ['值日页说明回退助教室', 'miniprogram/pages/duty/index.wxml', '（18:10 打扫的房间，留空显示', '（18:10 助教室的房间，留空显示'],
-['值日页提示回退保洁', 'miniprogram/pages/duty/index.wxml', '已配过主教室课次的天不会重复建', '已配过保洁课次的天不会重复建']
+['值日页提示回退保洁', 'miniprogram/pages/duty/index.wxml', '已配过主教室课次的天不会重复建', '已配过保洁课次的天不会重复建'],
+['值日 AI 计划预览标题复原', 'miniprogram/pages/duty/index.wxml', '<view class="ai">', '<view class="ai"><view class="ai-result">值日主教室（{{aiCleaningPlan.length}}']
 ]; let caught = 0;
 MUT.forEach(([name, f, from, to]) => { if (!SRC[f].includes(from)) { bad('变异「' + name + '」锚点失效（判据漂移）'); return; }
 const X = Object.assign({}, SRC, { [f]: SRC[f].split(from).join(to) }); if (X[f] === SRC[f]) { bad('变异「' + name + '」未改到源码'); return; }

@@ -227,6 +227,33 @@
 .fee-handler-amt { font-size: 26rpx; font-weight: 600; color: var(--text-1); }
 .fee-handler-bar { width: 180rpx; height: 8rpx; margin-top: 10rpx; border-radius: 8rpx; background: var(--line-1); overflow: hidden; }
 .fee-handler-fill { height: 100%; border-radius: 8rpx; background: var(--brand); }
+/* 2026-12-23 方案1：按人明细手风琴（展开态只活页内内存；主题令牌兼容深浅色） */
+.fee-handler-row { gap: 12rpx; }
+.fee-handler-row.on { background: var(--brand-light); }
+.fee-handler-arrow { font-size: 30rpx; color: var(--text-3); transition: transform .18s; }
+.fee-handler-arrow.on { transform: rotate(90deg); color: var(--brand); }
+.fee-handler-detail {
+  padding: 16rpx 22rpx 20rpx;
+  border-radius: 0 0 20rpx 20rpx;
+  background: var(--bg-fill);
+}
+.fee-handler-detail-head {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+  padding-bottom: 12rpx; border-bottom: 1rpx solid var(--line-1);
+}
+.fee-handler-detail-t { font-size: 22rpx; color: var(--text-2); }
+.fee-handler-copy {
+  padding: 6rpx 16rpx; border: 1rpx solid var(--brand-disable); border-radius: 22rpx;
+  color: var(--brand); font-size: 22rpx; line-height: 32rpx;
+}
+.fee-handler-ditem { padding: 14rpx 0; border-bottom: 1rpx solid var(--line-1); }
+.fee-handler-dmain { display: flex; flex-direction: row; align-items: baseline; gap: 12rpx; }
+.fee-handler-damt { font-size: 25rpx; font-weight: 600; color: var(--text-1); }
+.fee-handler-dnote { flex: 1; min-width: 0; font-size: 23rpx; color: var(--text-2); }
+.fee-handler-dmeta { display: flex; flex-direction: row; align-items: center; justify-content: space-between; margin-top: 8rpx; }
+.fee-handler-ddate { font-size: 21rpx; color: var(--text-3); }
+.fee-handler-dimgs { display: flex; flex-direction: row; flex-wrap: wrap; gap: 10rpx; }
+.fee-handler-dfoot { padding-top: 12rpx; text-align: right; font-size: 22rpx; color: var(--text-2); }
 .fee-summary {
   display: flex;
   align-items: center;

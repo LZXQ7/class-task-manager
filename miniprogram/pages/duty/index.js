@@ -328,6 +328,10 @@ Page({
     cleanOn: false,
     cleanRows: [],       // [{ key, wd, text, needN }]
     cleanSummary: '未开启',
+    /* 轮转进度游标（2026-12-23）：与课前演讲 spCursorA/B 同口径，
+       单号为 A 组、双号为 B 组；留 0 = 从头开始。随排班方式一起读写。 */
+    cursorA: '',
+    cursorB: '',
     /* 主教室（保洁房间，2026-10-28）：存在 class.main_room，与后台「班级设置」
      * 同一个字段 —— 生活委员在这里改，后台立刻能看到，反之亦然。
      * 留空 = 课次名退化成「打扫主教室」。 */
@@ -1571,8 +1575,7 @@ Page({
       aiDiagOpen: false, aiDiagBrief: '', aiDiagFailed: false,
       aiPlan: [], aiCleaningPlan: [], aiWarnings: [], aiNotes: [], aiSkipSeqs: []
     });
-    this._checkAi();
-    // 顺手刷一次「排班方式」摘要（静默失败不打扰；入口就在这个弹层里）
+    // 2026-12-23 暂不开放智能排班：不再调 _checkAi()，仅刷「排班方式」摘要与游标
     this._loadSlots();
   },
   onAiClose() { this.setData({ aiShow: false }); },
@@ -1593,6 +1596,8 @@ Page({
     this._loadSlots();
   },
   onSlotClose() { this.setData({ slotShow: false }); },
+  onCursorA(e) { this.setData({ cursorA: e.detail.value }); },
+  onCursorB(e) { this.setData({ cursorB: e.detail.value }); },
 
   /* slotDays → chips 渲染态。
    * ⚠️ 必须在这里算 on：WXML 不支持 indexOf 这类方法调用，写 {{slotDays.indexOf(..)}} 会渲染成永远不选中。 */
@@ -1763,6 +1768,10 @@ Page({
         /* 主教室（class.main_room）：老版本云函数不回这个字段 → 落到 ''，
          * 显示成「打扫主教室」，不会把已有 410 冲掉（保存时字段缺省=不改）。 */
         const room = Array.isArray(r) ? '' : String((r && r.mainRoom) || '').trim();
+        /* 轮转进度游标（2026-12-23）：后端 getSlots 一并返回 cursorA/cursorB
+         * （class.round_cursor_a/b），老云函数不回时回落 0（从头开始）。 */
+        const cursorA = Array.isArray(r) ? 0 : Number((r && r.cursorA) || 0) || 0;
+        const cursorB = Array.isArray(r) ? 0 : Number((r && r.cursorB) || 0) || 0;
         /* 🔴 CLEAN 槽必须先剥出去：它是「18:10 保洁」，period 也是 null，
          * 混进岗位列表会被当成一行「全天」岗位显示出来（且保存时会重复写一遍）。 */
         const cleanRows = (all || []).filter(s => s && s.kind === 'CLEAN');
@@ -1788,7 +1797,9 @@ Page({
           slotDays: days.length ? days.sort((a, b) => a - b) : [1, 2, 3, 4, 5],
           cleanOn: cleanRows.length > 0,
           cleanRows: this._decorateClean(cleanRows),
-          cleanRoom: room
+          cleanRoom: room,
+          cursorA: String(cursorA),
+          cursorB: String(cursorB)
         });
         /* 输入框的「未提交草稿」也跟着同步，否则上次打开残留的 _roomInput
          * 会在这次保存时盖掉刚从库里读到的值。 */
@@ -1886,6 +1897,10 @@ Page({
 
   onSlotSave() {
     if (this.data.slotBusy) return;
+    if (util.isDemo()) { util.toast(util.readonlyHint()); return; }
+    const a = String(this.data.cursorA || '').trim();
+    const b = String(this.data.cursorB || '').trim();
+    if (!/^\d+$/.test(a) || !/^\d+$/.test(b)) { util.toast('两组已排到号都要填非负整数'); return; }
     const list = this.data.slotList || [];
     const days = this.data.slotDays || [];
     /* 有岗位但一天都没勾 ⇒ 保存后等于「全周不排」，几乎一定是误操作，先拦住 */
@@ -1934,12 +1949,14 @@ Page({
      *    所以 _roomInput 有值就以它为准。 */
     const room = String(this._roomInput === undefined
       ? (this.data.cleanRoom || '') : (this._roomInput || '')).trim();
-    api.scheduleSetSlots({ slots, mainRoom: room }, { loading: '保存中' })
+    api.scheduleSetSlots({ slots, mainRoom: room, cursorA: Number(a), cursorB: Number(b) }, { loading: '保存中' })
       .then((r) => {
         const saved = Array.isArray(r) ? r : ((r && r.slots) || []);
         const savedRoom = Array.isArray(r) ? room : String((r && r.mainRoom) || '').trim();
+        const savedA = Array.isArray(r) ? Number(a) : Number((r && r.cursorA) || 0) || 0;
+        const savedB = Array.isArray(r) ? Number(b) : Number((r && r.cursorB) || 0) || 0;
         this._roomInput = savedRoom;
-        this.setData({ slotBusy: false, slotShow: false, cleanRoom: savedRoom });
+        this.setData({ slotBusy: false, slotShow: false, cleanRoom: savedRoom, cursorA: String(savedA), cursorB: String(savedB) });
         this._syncCleanTitle(savedRoom);
         /* 摘要只统计大课岗位：CLEAN 槽没有 period，混进来会被数成「全天岗位」 */
         this._syncSlotSummary((saved || []).filter(s => !s || s.kind !== 'CLEAN'));

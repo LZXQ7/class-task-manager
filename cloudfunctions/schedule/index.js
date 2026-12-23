@@ -3755,10 +3755,14 @@ const routes = {
     handler: async (payload, ctx) => {
       const pool = getPool();
       const classId = guard.classIdOf(ctx);
-      const [roomRows] = await pool.query('SELECT main_room FROM `class` WHERE id = ? LIMIT 1', [classId]);
+      const [roomRows] = await pool.query('SELECT main_room, round_cursor_a, round_cursor_b FROM `class` WHERE id = ? LIMIT 1', [classId]);
       return {
         slots: await loadSlots(pool, classId),
-        mainRoom: String((roomRows[0] && roomRows[0].main_room) || '').trim()
+        mainRoom: String((roomRows[0] && roomRows[0].main_room) || '').trim(),
+        /* 轮转进度游标（2026-12-23）：与排班方式一起回显，单号 A 组 / 双号 B 组，0 = 从头。
+         * 老前端不认这两字段，向后兼容；字段缺省时不改游标。 */
+        cursorA: Number((roomRows[0] && roomRows[0].round_cursor_a) || 0) || 0,
+        cursorB: Number((roomRows[0] && roomRows[0].round_cursor_b) || 0) || 0
       };
     }
   },
@@ -3799,9 +3803,62 @@ const routes = {
        * 传 '' = 清空（课次名保留原样，见 renameCleanRoom）。 */
       const hasRoom = payload.mainRoom !== undefined;
       const mainRoom = hasRoom ? String(payload.mainRoom == null ? '' : payload.mainRoom).trim().slice(0, 32) : '';
+      /* 轮转进度游标（2026-12-23）：与课前演讲排班方式同口径，字段缺省 = 不改。
+       * 单号为 A 组、双号为 B 组，0 = 从头开始；非负整数校验在事务内做。 */
+      const hasCursorA = payload.cursorA !== undefined && payload.cursorA !== null && payload.cursorA !== '';
+      const hasCursorB = payload.cursorB !== undefined && payload.cursorB !== null && payload.cursorB !== '';
+      let nextCursorA = null;
+      let nextCursorB = null;
+      if (hasCursorA) {
+        nextCursorA = Number(payload.cursorA);
+        if (!Number.isInteger(nextCursorA) || nextCursorA < 0) {
+          throw new BizError(41001, 'A组已排到学号序号必须是非负整数');
+        }
+      }
+      if (hasCursorB) {
+        nextCursorB = Number(payload.cursorB);
+        if (!Number.isInteger(nextCursorB) || nextCursorB < 0) {
+          throw new BizError(41001, 'B组已排到学号序号必须是非负整数');
+        }
+      }
       const conn = await pool.getConnection();
       try {
         await conn.beginTransaction();
+        /* 轮转进度游标（2026-12-23）：字段缺省 = 不改，传入则更新 class.round_cursor_a/b。
+         * 🔴 关键避坑：只改全局游标不够 —— loadWeekCursors 的兜底链是
+         *    ① 本周快照 → ② 上周快照 end → ③ inferStartFromPrevWeek 反推 → ④ 全局游标。
+         *    用户手动设了新游标后，若旧周快照或上周排班仍在，紧接「按序号轮转」会被
+         *    ①②③ 顶回旧进度（旧周快照 start 或上周反推）。因此只要本次显式传了游标，
+         *    就在同一事务内清空本班全部按周快照，并插入一条 week=0 的哨兵快照
+         *    （start=end=新游标）：
+         *      · 对本周/任意新周首次生成：① 无快照 → ② 命中哨兵 end = 新游标 → 从新进度排；
+         *      · ③ 反推因 ② 恒命中而永不触发；
+         *      · 首次生成写入该周真实快照后，同周重复生成命中 ① 沿用同一起点 ⇒ 幂等保留。
+         *    这样与 schedule-core.loadWeekCursors 的现有优先级链完全兼容，零改内核。 */
+        if (hasCursorA || hasCursorB) {
+          const [curRows] = await conn.query(
+            'SELECT round_cursor_a, round_cursor_b FROM `class` WHERE id = ? LIMIT 1', [classId]
+          );
+          const oldA = Number((curRows[0] || {}).round_cursor_a) || 0;
+          const oldB = Number((curRows[0] || {}).round_cursor_b) || 0;
+          const curA = hasCursorA ? nextCursorA : oldA;
+          const curB = hasCursorB ? nextCursorB : oldB;
+          /* 🔴 仅游标真变化才更新全局游标并清空按周快照：前端 onSlotSave 每次保存都会
+           *    原样提交当前 cursorA/cursorB，若无条件清空，仅改主教室/岗位也会销毁全部
+           *    周快照，使重排起点跳变到全局游标（M5 状态语义漂移）。未变化时保留所有
+           *    周快照不动，同周重排继续命中本周快照起点（幂等不变量）。 */
+          if (curA !== oldA || curB !== oldB) {
+            await conn.query(
+              'UPDATE `class` SET round_cursor_a = ?, round_cursor_b = ? WHERE id = ?',
+              [curA, curB, classId]
+            );
+            await conn.query('DELETE FROM duty_week_cursor WHERE class_id = ?', [classId]);
+            await conn.query(
+              'INSERT INTO duty_week_cursor (class_id, week, start_a, start_b, end_a, end_b) VALUES (?, 0, ?, ?, ?, ?)',
+              [classId, curA, curB, curA, curB]
+            );
+          }
+        }
         /* 关掉「18:10 打扫」开关前的原状态，必须在大局覆盖前读 ——
          * 决定要不要停掉已建的保洁课次（见下面的 hadClean 分支）。 */
         const [beforeClean] = await conn.query(
@@ -3857,10 +3914,12 @@ const routes = {
       } finally {
         conn.release();
       }
-      const [afterRoom] = await pool.query('SELECT main_room FROM `class` WHERE id = ? LIMIT 1', [classId]);
+      const [afterRoom] = await pool.query('SELECT main_room, round_cursor_a, round_cursor_b FROM `class` WHERE id = ? LIMIT 1', [classId]);
       return {
         slots: await loadSlots(pool, classId),
-        mainRoom: String((afterRoom[0] && afterRoom[0].main_room) || '').trim()
+        mainRoom: String((afterRoom[0] && afterRoom[0].main_room) || '').trim(),
+        cursorA: Number((afterRoom[0] && afterRoom[0].round_cursor_a) || 0) || 0,
+        cursorB: Number((afterRoom[0] && afterRoom[0].round_cursor_b) || 0) || 0
       };
     }
   },

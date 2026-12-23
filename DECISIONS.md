@@ -20,6 +20,33 @@
 
 ---
 
+## 2026-12-23 · 值日一键生成收敛为「按序号轮转」单主按钮 + 排班方式新增 A/B 组已排到学号游标
+
+- **需求原话**：本机 `miniprogram.feature feishu-mp-duty-cursor-no-ai` 派单（detail 首行 `[已复述确认: card#1090]`）：「小程序，值日的一键生成，排班方式增加和课前演讲排班一样的 a 组已排到学号，b 组已排到学号。暂时不要 ai 排班了，不要智能排班按钮，仅保留按序号轮转单独按钮，居中拉宽。」
+- **我理解的口径**：值日一键生成弹层（aiShow）去掉自然语言输入框、自检入口与结果面板、未配置/错误块、智能排班按钮与预览确认区，打开时不再调 `_checkAi()`；仅保留「按序号轮转」全宽居中主按钮 + 下方「排班方式 › 设置」入口行，收紧 bottom-sheet 高度。值日排班方式弹层（slotShow）参照课前演讲 spSettingShow 新增「A组已排到学号序号」「B组已排到学号序号」两个 type=number 输入框与说明文案，`_loadSlots` 回填 `cursorA/cursorB`、`onSlotSave` 校验非负整数随 scheduleSetSlots 提交；演示模式只读友好提示不报错。后端 `schedule.getSlots` 一并返回 `cursorA/cursorB`（`class.round_cursor_a/b`），`setSlots` 字段缺省=不改、传入时在事务内校验非负整数并更新，且必须保证手动设游标后紧接「按序号轮转」从新游标往后排、不被旧周快照或上周反推顶回、同时保留同周重排幂等。
+  - **跨领域最优解对标**：①「暂不开放的能力收敛为主操作」对标消费级 App 的渐进式披露与单一主 CTA（记账/待办 App 底部只留一个确定动作）——候选 A「保留 AI 按钮置灰」会留死入口误导用户、候选 B「连弹层一起删」会丢失排班方式入口，均否；取候选 C「仅留按序号轮转全宽主按钮 + 排班方式入口行，收紧弹层高度」。②「进度游标」对标演讲排班既有双游标与阅读/书签进度语义（显式数字 = 从哪接着排，0=从头）——候选 A「新增数据库列」违反不改表结构、候选 B「仅前端记进度」跨设备丢失，均否；取候选 C「复用已存在的 `class.round_cursor_a/b` + getSlots/setSlots 原子读写」，与演讲口径 M1 同源。③「手动设游标后必生效」对标缓存世代失效（cache generation / epoch bump）——用户显式重设游标是「基准重置」事件，须让依赖旧基准的周快照失效；候选 A「仅在 loadWeekCursors 加最高优先级分支」会破坏已生成周的幂等性，否；取候选 C「setSlots 仅在游标真变化时，事务内更新全局游标并清空全部 `duty_week_cursor` 快照」，使 loadWeekCursors ①②③ 全空、只落 ④ 新全局游标，首次生成再写本周快照保住同周幂等。
+  - **二三阶推演**：二阶——值日弹层高度从 1280 收紧避免大片空白，`.ai-actions` 双按钮样式不动（课前演讲 `.sp-ai-actions` 独立，互不影响）；getSlots 新增 cursorA/cursorB 向后兼容（老云函数不回时前端回落 0）；setSlots 字段缺省=不改、仅游标真变化才清快照，避免「只改岗位人数」误清历史快照；演示模式只读提示不报错。三阶——`check-no-ai-label` / `check-duty-slot` / `check-selfcheck-diag` 对值日自检入口的旧断言校准为「值日一键生成弹层零自检/AI 输入/智能排班入口」反向锁（断言只增不减，课表侧自检断言全保留）；新增确定性单测门禁把「手动设游标→按序号轮转从新游标往后排 + 同周重排幂等」钉成反向锁；前端 JS 侧保留 `_checkAi`/`onAiDiag`/`onAiRun` 方法体不删（demo 短路门禁锚点、后端智能排班接口不动），仅 wxml 移除 UI 与 onAiOpen 不再调 `_checkAi`。
+- **触发文件**：`miniprogram/pages/duty/index.wxml`、`miniprogram/pages/duty/index.wxss`、`miniprogram/pages/duty/index.js`、`cloudfunctions/schedule/index.js`、`scripts/check-no-ai-label.js`、`scripts/check-duty-slot.js`、`scripts/check-selfcheck-diag.js`、新门禁 `scripts/check-duty-cursor-rotation.js`；文档 `DECISIONS.md`（本条）／`CHANGELOG.md`／`outputs/v1.0.9.72-更新说明.md`／`HANDOFF.md`。
+- **确认结果**：detail 首行 `[已复述确认: card#1090]`，按新规 1 属已复述确认、直接开工、严禁重复弹 ask；本轮零待决策事项。**明确不动**：不动课前演讲一键生成（spAiShow）与排班方式（spSettingShow）；不删后端智能排班接口代码、不动「我的 → 智能排班设置」页；不改数据库表结构（`class.round_cursor_a/b` 已存在）；不 push main、不部署云函数/admin-web、不上传开发版/体验版、不提审发版、不删数据、不改线上数据库与权限、不碰 `F:\LZXQ-XCX` 与微信开发者工具/模拟器/9420 端口；独立验收派发须用全新唯一 events id。
+
+---
+
+## 2026-12-23 · 每日洞察三项纯前端分包增强（班费按人明细展开与报销单复制 / 排班本周负荷与未排速查抽屉 / 随机分组抽组长与跨组微调互换）
+
+- **需求原话**：本机 `miniprogram.feature idea-20261223` 派单（detail 首行 `[已复述确认: card#1086]`，本人已一次性授权「全部实装（推荐·方案1+2+3，全落三分包零主包增量）」，按新规 1 直接开工、严禁重复弹复述确认 ask）。统一硬红线：100% 纯前端展示与本地计算增强，全部落在 `pkg-affairs` / `pkg-manage` / `pkg-tools` 三大分包内，主包源码 0 B 增量（仅允许 `miniprogram/utils/config.js` 等长升版，`check-subpackages` 严守 ≤1460.0 KB）；严禁改动 `cloudfunctions/`、数据库、权限、接口字段与埋点键；界面文案严禁出现 AI 字眼。
+- **我理解的口径**：三项都是「把已加载的信息更快钻取/体检/微调」的效率断点，不是新业务线，严格只做前端派生/展示，不动任何提交契约与后端 action。
+  - **跨领域最优解对标**：
+    - 方案1（班费按人明细展开 + 单人报销单复制）：对标记账 App 分类账单点击钻取明细与在线表格分组展开——汇总行即交互入口，原地手风琴展开归属明细、不污染全局搜索框。扩展单一真源 `byHandlerSummary` 同源派生每名经手人的只读明细数组（精确按 `operatorName` 归属、与汇总行整数分小计严格相等），新增 `handlerCopyText(row, fundLabel)` 脱敏报销单纯函数（仅经手人、日期、金额、备注与合计，零学号/手机号）。不选「按人另起复制粘贴拼装」（M1 同源漂移）、不选「落 storage 记住展开态」（M5 跨班串态）。
+    - 方案2（手动值日 & 演讲排班本周负荷分布与未排人员速查抽屉）：对标团队看板成员工作量面板与排班工具发布前负荷体检——按次数降序标高负荷、零负荷分组可筛、点人联动定位。在共享纯函数 `schedule-gaps.js` 新增单一真源 `deriveWorkload(daysRaw, roster)` 派生①本周已排（按次数降序、序号稳排，≥2 次打 heavy 标）②本周未排（过滤 X 组/无效项，支持 ALL/A/B 切换）③负荷摘要。manual 与 speech 双页底栏统计区加轻量「负荷」胶囊（catchtap 不误触发布），复用 bottom-sheet 展示抽屉；点已排同学关抽屉并联动写入 `personKw` + 关 `onlyUnfilled` 复用既有按人查排高亮定位。不选「双页各写一份负荷派生」（M1 同源多点漏改）、不选「改 daysRaw 加标」（毁发布真源 M5）。
+    - 方案3（随机排序均衡分组一键抽组长 + 点击两两跨组微调互换）：对标课堂分组与赛事编排工具——随机生成后保留局部微调权。扩展共享真源 `random-tools.js` 新增 `pickGroupLeaders(groups, rnd)`（支持可注入 rnd 供门禁回放，每组无偏抽 1 位打 `leader:true`）与 `swapGroupMembers(groups, a, b)`（严格校验不同组索引、返回新数组不改原入参、保持各组人数均衡），向后兼容扩展 `shuffleText`（有 leader 时姓名后附「（组长）」，无 leader 与旧版一字不差）。不选「在页面里直接原地 splice 组员」（污染真源、破坏人数均衡 M5）。
+  - **二三阶推演**：
+    - 二阶——方案1 单人明细与汇总行同源杜绝金额漂移；缩略图复用既有 `onFeePreviewImage`；「复制此人明细」用 catchtap 阻断冒泡防误折起；展开态只活页内内存不落 storage，切班/切班费团费/改搜索/改凭证筛选/切回按月自动复位，绝不修改 `feeClass`/`feeLeague` 真源与 `feeSearch`。方案2 双页新增抽屉 show 标志必须同步加入 `page-meta` 滚动锁与 `nav-bar` sheet-open（过 `check-scroll-lock`）以及 swipe 拦截守卫；绝不改动 `daysRaw` 与发布全量口径；切周或增删改排班后自动关闭或重算复位。方案3「调组互换」开关默认关闭，与日常点击勾选已完成严格互斥（开互换后点首位高亮「待互换」，再点同人取消、点另一组人即原地互换并轻震动且写本地暂存）；开「只看未完成」、切顺序/分组模式、改组数或切数据源时自动退出互换态与清空旧组长标防串组。
+    - 三阶——三项各配确定性回放 + 内存变异门禁（M2），把「同源合计/脱敏复制/展开态复位」「双页同源/滚动锁/不污染 daysRaw」「无组长标不漂移/互换人数守恒/与已完成互斥」钉成反向锁（断言只增不减）；主包源码 0 B 增量，靠分包内实现与紧凑注释守住 ≤1460.0 KB；零 `cloudfunctions/`、数据库、权限、埋点键、线上写动作；小程序界面录屏留独立验收阶段专用脚本。
+- **触发文件**：`miniprogram/pkg-affairs/utils/fee-money.js`、`miniprogram/pkg-affairs/fee/index.{js,wxml,wxss}`、`miniprogram/pkg-manage/utils/schedule-gaps.js`、`miniprogram/pkg-manage/utils/schedule-board-core.js`、`miniprogram/pkg-manage/manual/index.{js,wxml,wxss}`、`miniprogram/pkg-manage/speech/index.{js,wxml,wxss}`、`miniprogram/pkg-tools/utils/random-tools.js`、`miniprogram/pkg-tools/tool-shuffle/index.{js,wxml,wxss}`；新门禁 `scripts/check-fee-handler-detail.js`、`scripts/check-board-workload.js`、`scripts/check-shuffle-leader-swap.js`；文档 `DECISIONS.md`（本条）／`CHANGELOG.md`／`outputs/v1.0.9.71-更新说明.md`／`HANDOFF.md`。
+- **确认结果**：detail 首行 `[已复述确认: card#1086]`，本人已一次性授权「全部实装（方案1+2+3，全落三分包零主包增量）」，按新规 1 直接开工、严禁重复弹复述确认 ask；本轮零待决策事项。**明确不动**：不 push main、不部署云函数/admin-web、不上传开发版/体验版、不提审发版、不删数据、不改线上数据库与权限、不碰 `F:\LZXQ-XCX` 与微信开发者工具/模拟器/9420 端口；独立验收派发须用全新唯一 events id。
+
+---
+
 ## 2026-12-22 · 1.0.9.70 独立验收退回就地整改（去字眼漏网 / 演示班守卫 / 固定名单深拷贝）
 
 - **需求原话**：本机 `miniprogram.bug 1.0.9.70.demo-fixed-plan-rework-1` 派单（detail 首行 `[已复述确认: card#1075]` 且承接已决卡片，按新规 1 直接开工、严禁重复弹复述确认 ask）。独立验收官复核源分支 `autoloop/feat-20261222-1041`（fefd906，main 0a133cf 直系后继，目标版本 1.0.9.70）判不通过，暗卷实测复现三项实锤缺陷，要求基于该源分支派生独立修复分支就地整改，保持 1.0.9.70 不升版、不重复发版（双边均无 v1.0.9.70 tag）。

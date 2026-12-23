@@ -34,6 +34,12 @@
 
     <view class="sh-card card">
       <view class="sh-sec-t">{{outputMode === 'group' ? '分组结果' : '排队顺序'}}</view>
+      <!-- 2026-12-23 方案3：均衡分组一键抽组长 + 调组互换开关（catchtap 不误触勾选） -->
+      <view wx:if="{{hasResult && outputMode === 'group'}}" class="sh-leader-bar">
+        <view data-pressable class="sh-leader-btn" catchtap="onLeaderTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{leaderOn ? '重抽组长' : '抽组长'}}</view>
+        <view data-pressable class="sh-swap-btn {{swapMode ? 'on' : ''}}" catchtap="onSwapModeTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{swapMode ? '退出调组互换' : '调组互换'}}</view>
+      </view>
+      <view wx:if="{{hasResult && outputMode === 'group' && swapMode}}" class="sh-hint">{{swapFirst ? '已选「' + swapFirst.name + '」，点另一组的同学完成互换；再点本人取消' : '点一位同学，再点另一组的同学即可两两互换'}}</view>
       <view wx:if="{{hasResult}}" class="sh-progress-row">
         <view class="sh-progress-l">
           <text class="sh-progress-t">已完成 {{doneCount}}/{{totalCount}}</text>
@@ -69,14 +75,14 @@
             wx:key="id"
             data-gi="{{g._gi}}"
             data-ri="{{it._ri}}"
-            class="sh-row {{it.done ? 'done' : ''}}"
+            class="sh-row {{it.done ? 'done' : ''}} {{it.swapPending ? 'pending' : ''}}"
             hover-class="press-dim"
             hover-start-time="0"
             hover-stay-time="60"
             bindtap="onRowTap"
           >
-            <text class="sh-name">{{it.name}}</text>
-            <text class="sh-flag">{{it.done ? '已完成' : '点击完成'}}</text>
+            <text class="sh-name">{{it.name}}{{it.leader ? '（组长）' : ''}}</text>
+            <text class="sh-flag">{{it.swapPending ? '待互换' : (it.done ? '已完成' : '点击完成')}}</text>
           </view>
         </view>
       </block>

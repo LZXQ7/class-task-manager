@@ -112,4 +112,74 @@ function filterBoardByPerson(days, kw) {
   return { activeDays, matchCount, sessionCount, hasKw: true };
 }
 
-module.exports = { slotNeed, deriveGaps, loadHints, hintSub, sortByLoad, filterBoardByPerson };
+/**
+ * 2026-12-23 方案2：本周负荷分布与未排人员速查（双页同源只读展示层）
+ * ------------------------------------------------------------
+ * 对标团队看板成员工作量面板与排班工具发布前负荷体检：按次数降序标高负荷、
+ * 零负荷分组可筛、点已排同学联动定位。绝不改动 daysRaw 与发布全量口径。
+ * 派生：①本周已排（按次数降序、序号稳排，≥2 次 heavy 标）
+ *      ②本周未排（过滤 X 组/无效项，支持 ALL/A/B 分组切换）
+ *      ③负荷摘要（已排/未排人数、总人次、高负荷人数）。
+ */
+function deriveWorkload(daysRaw, roster, group) {
+  const days = Array.isArray(daysRaw) ? daysRaw : [];
+  const people = Array.isArray(roster) ? roster : [];
+  const countById = {};
+  const nameById = {};
+  days.forEach((d) => {
+    (d.sessions || []).forEach((s) => {
+      (s.members || []).forEach((m) => {
+        const id = Number(m && (m.memberId != null ? m.memberId : m.id));
+        if (!id) return;
+        countById[id] = (countById[id] || 0) + 1;
+        if (!nameById[id]) nameById[id] = String((m && m.name) || '');
+      });
+    });
+  });
+  const seqOf = (r) => {
+    const v = Number(r && r.seq);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  };
+  const rowOf = (r, id, count) => {
+    const seq = seqOf(r);
+    return {
+      id, name: String((r && r.name) || nameById[id] || ''),
+      seq, seqText: seq ? String(seq) : '·',
+      groupTag: String((r && r.groupTag) || ''),
+      count, heavy: count >= 2
+    };
+  };
+  const scheduled = Object.keys(countById).map((k) => {
+    const id = Number(k);
+    const r = people.find((p) => p && Number(p.id) === id) || {};
+    return rowOf(r, id, countById[id]);
+  }).sort((a, b) => (b.count - a.count) || (a.seq - b.seq) || a.name.localeCompare(b.name));
+
+  const g = String(group == null ? 'ALL' : group);
+  const unscheduled = people.filter((r) => {
+    const id = Number(r && r.id);
+    if (!id || !r || !r.name || r.groupTag === 'X') return false;
+    if (countById[id]) return false;
+    return g === 'A' || g === 'B' ? String(r.groupTag || '') === g : true;
+  }).map((r) => rowOf(r, Number(r.id), 0))
+    .sort((a, b) => (a.seq - b.seq) || a.name.localeCompare(b.name));
+
+  const heavyCount = scheduled.filter((x) => x.heavy).length;
+  const totalAssignments = scheduled.reduce((v, x) => v + x.count, 0);
+  return {
+    scheduled,
+    unscheduled,
+    summary: {
+      scheduledPeople: scheduled.length,
+      unscheduledPeople: unscheduled.length,
+      totalAssignments,
+      heavyCount,
+      text: '已排 ' + scheduled.length + ' 人 · 未排 ' + unscheduled.length + ' 人 · 共 '
+        + totalAssignments + ' 人次 · 高负荷 ' + heavyCount + ' 人'
+    }
+  };
+}
+
+module.exports = {
+  slotNeed, deriveGaps, loadHints, hintSub, sortByLoad, filterBoardByPerson, deriveWorkload
+};

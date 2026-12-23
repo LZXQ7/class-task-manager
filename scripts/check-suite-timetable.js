@@ -366,7 +366,7 @@ errors.forEach((e) => console.log('    - ' + e)); } else { ok('基线全通过�
 const MUT = [ ['回本周改用 bindtap（会冒泡弹周次网格）', 'wsWxml', 'catchtap="onBackToCurrent"', 'bindtap="onBackToCurrent"'], ['回本周去掉锁定态拦截', 'wsJs', "onBackToCurrent() {\n      if (this.data.locked) return;", 'onBackToCurrent() {'],
 ['回本周误发 pick（不走换周重拉）', 'wsJs', "triggerEvent('change', { week: wk });", "triggerEvent('pick', { week: wk });"], ['值日页漏接 bind:pick', 'dutyWxml', 'bind:pick="onWeekPick"', 'bind:pick="onNoop"'],
 ['手动排班选周绕过 onWeekChange', 'manualJs', 'this.onWeekChange({ detail: { week: wk } });', 'this.setData({ week: wk });'], ['演讲页 nav-bar 漏 weekPickerShow', 'speechWxml',
-'sheet-open="{{pickerShow || weekPickerShow || actSheetShow}}"', 'sheet-open="{{pickerShow}}"'], ['值日页滚动锁漏 weekPickerShow', 'dutyWxml', 'spExchangeShow || weekPickerShow', 'spExchangeShow'], ['回本周同行规则被删（小屏折行）', 'wsWxss',
+'sheet-open="{{pickerShow || weekPickerShow || actSheetShow || workloadShow}}"', 'sheet-open="{{pickerShow}}"'], ['值日页滚动锁漏 weekPickerShow', 'dutyWxml', 'spExchangeShow || weekPickerShow', 'spExchangeShow'], ['回本周同行规则被删（小屏折行）', 'wsWxss',
 '  flex-wrap: nowrap;\n  margin-top: 4rpx;', '  margin-top: 4rpx;'], ['手动排班网格不高亮当前周', 'manualWxml', "{{current === item ? 'cur' : ''}}", "''"], ['锁定态禁用样式被删', 'wsWxss', '.ws-back.off { opacity: .36; }', ''],
 ['周次弹层不再关（点选后遮罩残留）', 'dutyJs', 'this.setData({ weekPickerShow: false });\n    this.onWeekChange', 'this.onWeekChange']
 ]; MUT.forEach((m) => { const [name, key, from, to] = m; const count = S[key].split(from).length - 1; if (count !== 1) { fail('变异「' + name + '」锚点出现 ' + count + ' 次（应为 1，疑似假绿）'); return; }

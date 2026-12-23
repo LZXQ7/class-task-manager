@@ -99,7 +99,10 @@ function structFails(S) {
   const need = (c, m) => { if (!c) out.push(m); };
   need(!/class="ai-tip"/.test(S.dutyWxml), '一键排班弹层灰注 ai-tip 仍在');
   need(!/ai-meta-k|ai-meta-v|aiModel \|\| 'DeepSeek'/.test(S.dutyWxml), '一键排班弹层模型展示仍在');
-  need(/bindtap="onAiDiag"/.test(S.dutyWxml), '自检入口 onAiDiag 被误删');
+  /* 2026-12-23 反向锁：暂不开放智能排班，值日一键生成弹层零自检入口/零 AI 输入/零智能排班按钮，
+   * 仅保留按序号轮转单主按钮（onGenerate）与排班方式入口（.ai-slot）。 */
+  need(!/bindtap="onAiDiag"|class="ai-input"|bindtap="onAiRun"/.test(S.dutyWxml), '值日一键生成弹层仍残留自检/AI 输入/智能排班入口');
+  need(/bindtap="onGenerate"/.test(S.dutyWxml) && /ai-btn-solo/.test(S.dutyWxml), '值日「按序号轮转」单主按钮缺失');
   need(!/AI 说明/.test(S.dutyWxml), '预览区「AI 说明」前缀仍在');
   need(/textClean\.clean\(/.test(S.dutyJs) && /textClean\.clean\(/.test(S.ttJs) && /textClean\.clean\(/.test(S.mineJs),
     '前端错误展示层缺去字眼兜底清洗');
@@ -137,6 +140,8 @@ variant('按钮注入 AI 字眼', V => { V.ttWxml = V.ttWxml.replace('生成调�
 variant('隐私政策注入 AI 字眼', V => { V.legal = V.legal.replace('相关服务密钥', 'AI 服务密钥'); });
 variant('弹层灰注复原', V => { V.dutyWxml = V.dutyWxml.replace('<view class="ai">', '<view class="ai">\n<view class="ai-tip">AI 说明</view>'); });
 variant('弹层模型展示复原', V => { V.dutyWxml = V.dutyWxml.replace('<view class="ai">', '<view class="ai">\n<text class="ai-meta-v">DeepSeek</text>'); });
+variant('值日自检入口复原', V => { V.dutyWxml = V.dutyWxml.replace('<view class="ai">', '<view class="ai">\n<view class="ai-meta" bindtap="onAiDiag">自检</view>'); });
+variant('值日智能排班按钮复原', V => { V.dutyWxml = V.dutyWxml.replace('<view class="ai">', '<view class="ai">\n<view bindtap="onAiRun">智能排班</view>'); });
 variant('云函数错误文案注入字眼', V => { V.sched = V.sched.replace('智能排班失败', 'AI 排班失败'); });
 variant('云函数告警文案注入字眼', V => { V.core = V.core.replace('智能返回了不存在的课次', 'AI 返回了不存在的课次'); });
 variant('前端清洗调用移除', V => { V.dutyJs = V.dutyJs.replace(/textClean\.clean\(/g, 'String('); });
@@ -146,6 +151,6 @@ variant('演讲 notes 清洗移除', V => { V.dutyJs = V.dutyJs.replace(/spAiNot
 variant('课表 notes 清洗移除', V => { V.ttJs = V.ttJs.replace(/aiNotes:\s*textClean\.clean\(/g, 'aiNotes: ('); });
 variant('我的 d.error 清洗移除一处', V => { V.mineJs = V.mineJs.replace(/textClean\.clean\(\(d && d\.error\)/, 'String((d && d.error)'); });
 
-console.log('变异自证：' + caught + '/13 抓到');
-if (base.length || caught !== 13) { console.log('[FAIL] 零 AI 字眼门禁未通过'); process.exit(1); }
+console.log('变异自证：' + caught + '/15 抓到');
+if (base.length || caught !== 15) { console.log('[FAIL] 零 AI 字眼门禁未通过'); process.exit(1); }
 console.log('[PASS] 零 AI 字眼门禁 静态 + 结构 + 变异自证 全部通过');

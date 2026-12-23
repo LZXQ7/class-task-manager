@@ -78,6 +78,8 @@ Page({
     feeViewMode: 'month',
     feeViewItems: [{ key: 'month', text: '按月' }, { key: 'handler', text: '按人' }],
     feeHandler: { totalCents: 0, totalText: '0', totalCount: 0, rows: [] },
+    /* 2026-12-23 方案1：按人视图展开态真源（页内内存，不落 storage；切班/切类型/搜索/凭证/切月复位） */
+    feeHandlerOpen: {},
     /** 2026-12-09 方案三：余额消耗进度条（纯展示派生，不改后端余额口径） */
     feeProgress: { percent: 0, width: '0%', text: '0%', cls: 'empty', over: false, low: false },
     /* 2026-12-18 方案②：近 3 月消费迷你柱 + 最大单笔角标（只读派生，随 _refreshGroups 重算；切班/切类型自动复位） */
@@ -295,6 +297,13 @@ Page({
       nextOpen[k] = opened;
       return Object.assign({}, g, { open: opened });
     });
+    /* 2026-12-23 方案1：按人汇总同源派生明细，展开态只活页内内存且不污染真源；
+       展开态直接由 feeHandlerOpen 派生，与 onFeeHandlerTap 的 !row.open 翻转严格同源（M5）。
+       筛选变更入口（onFeeSearchInput/onFeeSearchClear/onFeeVoucher）已主动清空 feeHandlerOpen，
+       故筛选态展开后即使刷新也不会因强制 row.open=false 与 openMap 分裂而静默失效。 */
+    const handler = feeMoney.byHandlerSummary(matched);
+    const hOpen = this.data.feeHandlerOpen || {};
+    handler.rows.forEach((row) => { row.open = !!hOpen[row.name]; });
     const patch = {
       feeGroups: view,
       feeMatchCount: count,
@@ -302,7 +311,7 @@ Page({
       /* 2026-12-18 方案②：柱与角标只从当前经费记录派生，不回写 feeMonthOpen / feeSearch（M5） */
       feeMiniBars: feeMoney.recentSpendBars(fund.records, 3),
       feeBigBadge: feeMoney.bigSpendBadge(fund.records),
-      feeHandler: feeMoney.byHandlerSummary(matched),
+      feeHandler: handler,
       /* 只读摘要：全期对账 + 当前凭证筛选态，随每次重算同步刷新 */
       feeSummaryText: feeMoney.reconcileSummary(fund).text + ' ｜ ' + feeMoney.voucherSummary(fund.records, voucher).text
     };
@@ -346,7 +355,7 @@ Page({
     });
   },
   onFeeSearchInput(e) {
-    this.setData({ feeSearch: String((e && e.detail && e.detail.value) || '') }, () => this._refreshGroups());
+    this.setData({ feeSearch: String((e && e.detail && e.detail.value) || ''), feeHandlerOpen: {} }, () => this._refreshGroups());
   },
 
   /**
@@ -418,6 +427,7 @@ Page({
     if (!id || id === Number(this.data.feeViewClassId)) return;
     // 2026-12-09：切班复位月度折叠态（默认只展最近 1 月）
     this.setData({ feeViewClassId: id, feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month' });
+    this.setData({ feeHandlerOpen: {} });
     this._loadFee(true);
   },
   /** 顶端 segmented 切换 班费/团费：仅换展示对象，不重拉（数据已在 _loadFee 一次性拿回） */
@@ -428,6 +438,7 @@ Page({
     if (type !== 'class' && type !== 'league') return;
     if (type === this.data.feeType) return;
     this.setData({ feeType: type, feeView: 'list', feeViewAnim: 'vp-anim', feeAmount: '', feeNote: '', feeImages: [], feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month' });
+    this.setData({ feeHandlerOpen: {} });
     this._syncActive();
     if (getApp().track) getApp().track.action('fee_open', type);
   },
@@ -512,14 +523,14 @@ Page({
   onFeeNoteInput(e) { this.setData({ feeNote: String(e.detail.value || '') }); },
   /** 搜索框一键清空：清词后由 _refreshGroups 恢复用户此前的月度折叠态 */
   onFeeSearchClear() {
-    this.setData({ feeSearch: '' }, () => this._refreshGroups());
+    this.setData({ feeSearch: '', feeHandlerOpen: {} }, () => this._refreshGroups());
   },
 
   /** 2026-12-16 方案3：凭证快筛胶囊，与关键词叠加、只派发展示，绝不回写折叠态 */
   onFeeVoucher(e) {
     const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'all');
     if (key !== 'all' && key !== 'with' && key !== 'without') return;
-    this.setData({ feeVoucher: key }, () => this._refreshGroups());
+    this.setData({ feeVoucher: key, feeHandlerOpen: {} }, () => this._refreshGroups());
   },
   /** 2026-12-19 方案②：按月 / 按人胶囊切换（纯展示态，不回写记录、搜索或折叠态） */
   onFeeViewSwitch(e) {
@@ -528,7 +539,39 @@ Page({
     const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '');
     if (key !== 'month' && key !== 'handler') return;
     if (key === this.data.feeViewMode) return;
-    this.setData({ feeViewMode: key });
+    // 切回按月自动收起按人展开态（M5 防跨视图残留）
+    this.setData({ feeViewMode: key, feeHandlerOpen: {} });
+  },
+  /** 2026-12-23 方案1：按人汇总行点击展开/收起该经手人的只读明细（页内内存，不落 storage） */
+  onFeeHandlerTap(e) {
+    const name = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.name) || '');
+    if (!name) return;
+    const row = ((this.data.feeHandler && this.data.feeHandler.rows) || []).find(r => r.name === name);
+    if (!row) return;
+    const openMap = Object.assign({}, this.data.feeHandlerOpen || {});
+    /* 基于当前 row.open 翻转写回，与 _refreshGroups 的 !!hOpen[row.name] 严格同源（M5），
+       杜绝筛选态展开后刷新再点一次静默失效的状态分裂。 */
+    openMap[name] = !row.open;
+    const rows = this.data.feeHandler.rows.map((r) => (r.name === name ? Object.assign({}, r, { open: openMap[name] }) : r));
+    this.setData({ feeHandlerOpen: openMap, feeHandler: Object.assign({}, this.data.feeHandler, { rows }) });
+  },
+  /** 2026-12-23 方案1：复制单人脱敏报销单（catchtap 阻断冒泡防误折起） */
+  onFeeHandlerCopy(e) {
+    const name = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.name) || '');
+    if (!name) return;
+    const row = ((this.data.feeHandler && this.data.feeHandler.rows) || []).find(r => r.name === name);
+    if (!row) return;
+    const fundLabel = this.data.feeType === 'league' ? '团费' : '班费';
+    const text = feeMoney.handlerCopyText(row, fundLabel);
+    if (!text) return;
+    wx.setClipboardData({
+      data: text,
+      success: () => util.toast('此人明细已复制'),
+      fail: (err) => {
+        console.error('[fee] 复制单人明细失败', err && (err.errMsg || err.stack) ? (err.errMsg || err.stack) : err);
+        util.toast('复制失败，请重试');
+      }
+    });
   },
 
   /** 2026-12-16 方案3：复制当前对账汇总（全期 + 当前凭证筛选态），整数分口径、不写云端 */

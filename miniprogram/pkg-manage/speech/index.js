@@ -79,7 +79,8 @@ Page({
       published: !!(r && r.published),
       daysRaw: (r && r.days) || [],
       roster: (r && r.roster) || [],
-      stats: (r && r.stats) || { total: 0, people: 0, sessions: 0 }
+      stats: (r && r.stats) || { total: 0, people: 0, sessions: 0 },
+      workloadShow: false, workloadGroup: 'ALL'
     });
     this._applyView();
   },
@@ -148,12 +149,13 @@ Page({
   },
   _applyWeek(wk) {
     this.setData({ week: wk, personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0 });
+    this.setData({ workloadShow: false, workloadGroup: 'ALL' });
     this.load();
   },
   _shiftWeek(delta) { this.onWeekChange({ detail: { week: Number(this.data.week) + delta } }); },
   onSwipeStart(e) { swipe.begin(this, e); },
   onSwipeEnd(e) {
-    if (this.data.pickerShow || this.data.actSheetShow || this.data.weekPickerShow) return;
+    if (this.data.pickerShow || this.data.actSheetShow || this.data.weekPickerShow || this.data.workloadShow) return;
     const dir = swipe.end(this, e);
     if (dir === 'prev') this._shiftWeek(-1);
     else if (dir === 'next') this._shiftWeek(1);
@@ -177,6 +179,12 @@ Page({
   onPickMember(e) { board.pickMember(this, e, (id) => this._submit(id)); },
   onPickerClose() { this.setData({ pickerShow: false }); },
   onPickerClear() { this.setData({ kw: '' }); board.filterPicker(this); },
+
+  /* 2026-12-23 方案2：本周负荷速查抽屉（双页同源委托 board） */
+  onWorkloadOpen() { board.openWorkload(this); },
+  onWorkloadClose() { this.setData({ workloadShow: false }); },
+  onWorkloadGroup(e) { board.switchWorkloadGroup(this, e); },
+  onWorkloadPick(e) { board.pickWorkloadMember(this, e); },
 
   _submit(memberId) {
     const session = this.data.pickerSession || {};

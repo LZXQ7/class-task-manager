@@ -32,6 +32,15 @@ function dutyDiagOf(w) {
   const i = clean.indexOf('class="ai-diag"');
   return i < 0 ? '' : clean.slice(i, clean.indexOf('class="ai-actions"'));
 }
+/* 2026-12-23：值日一键生成弹层已去 AI 化（仅保留按序号轮转单主按钮 + 排班方式入口），
+ * 原自检面板从 wxml 移除；以整段弹层为信号源做反向锁，禁止自检/AI 输入/智能排班按钮复原。 */
+function dutyAiSheetOf(w) {
+  const clean = w.replace(/<!--[\s\S]*?-->/g, '');
+  const i = clean.indexOf('show="{{aiShow}}"');
+  if (i < 0) return '';
+  const end = clean.indexOf('</bottom-sheet>', i);
+  return clean.slice(i, end > i ? end : undefined);
+}
 function ttCheckOf(j) { const i = j.indexOf('onAiCheck() {'); return i < 0 ? '' : j.slice(i, j.indexOf('\n  },', i)); }
 function dutyDiagJsOf(j) { const i = j.indexOf('onAiDiag() {'); return i < 0 ? '' : j.slice(i, j.indexOf('\n  },', i)); }
 function dutyOpenJsOf(j) { const i = j.indexOf('onAiOpen() {'); return i < 0 ? '' : j.slice(i, j.indexOf('\n  },', i)); }
@@ -45,11 +54,13 @@ function aiCheckSegOf(s) {
 function audit(X) {
   const bad = [];
   const need = (c, k) => { if (!c) bad.push(k); };
-  const dd = dutyDiagOf(X.dutyWxml), tc = ttCheckOf(X.ttJs);
-  need(!!dd && !/aiDiag\.(route|egress|httpStatus|hasKey|hasSeqOf|model|env|reply|probeMs|error)/.test(dd), 'dutyTechFields');
-  need(!/通路|出口|密钥|真实往返|部署包含|环境变量|HTTP/.test(dd), 'dutyTechWords');
-  need(dd.indexOf('aiDiagBrief') >= 0, 'dutyBrief');
-  need(dd.indexOf('复制诊断码') >= 0, 'dutyCopy');
+  const dd = dutyDiagOf(X.dutyWxml), ds = dutyAiSheetOf(X.dutyWxml), tc = ttCheckOf(X.ttJs);
+  /* 值日侧：2026-12-23 一键生成弹层已收敛为「按序号轮转」单主按钮，自检面板与 AI 输入移除；
+   * 反向锁钉死「值日弹层零自检入口/零 AI 输入/零智能排班按钮」，课表侧自检断言全保留。 */
+  need(!!ds && !/aiDiag\.(route|egress|httpStatus|hasKey|hasSeqOf|model|env|reply|probeMs|error)/.test(ds), 'dutyTechFields');
+  need(!!ds && !/通路|出口|密钥|真实往返|部署包含|环境变量|HTTP/.test(ds), 'dutyTechWords');
+  need(!!ds && /bindtap="onGenerate"/.test(ds) && /ai-btn-solo/.test(ds) && !/bindtap="onAiDiag"/.test(ds), 'dutyBrief');
+  need(!!ds && !/复制诊断码|ai-diag/.test(ds) && !/智能排班/.test(ds), 'dutyCopy');
   need(/const model = 'deepseek-chat';/.test(X.sched), 'modelLocked');
   need(!/const model = cfg\.model \|\| AI_MODEL;/.test(X.sched), 'noCfgModel');
   need(!!tc && !/通道：|模型：|出口：|密钥：|公共模块：|错误：/.test(tc), 'ttTechFields');
@@ -67,8 +78,7 @@ function audit(X) {
   need(!!dc && dc.indexOf('aiError: this._errText(e)') < 0 &&
     dc.indexOf('this._diagErr = this._errText(e)') >= 0 &&
     dc.indexOf('aiDiag.brief(null, this._diagErr)') >= 0, 'dutyCatchSafe');
-  need(dd.indexOf('wx:if="{{aiDiagFailed}}" class="ai-diag-arrow"') >= 0 &&
-    dd.indexOf('wx:if="{{aiDiagFailed && aiDiagOpen}}" class="ai-diag-body"') >= 0, 'dutyNoEmptyExpand');
+  need(!!ds && !/class="ai-input"/.test(ds) && !/class="ai-diag"/.test(ds) && !/class="ai-result"/.test(ds), 'dutyNoEmptyExpand');
   /* 1.0.9.65-AI-rework-2 退回整改：重开弹层清空失败态锁死（断言只增不减） */
   const dao = dutyOpenJsOf(X.dutyJs), ddinit = dutyDataOf(X.dutyJs);
   need(!!ddinit && /aiDiagFailed: false/.test(ddinit), 'dutyDiagFailedInit');
@@ -79,7 +89,7 @@ function audit(X) {
 console.log('===== ① 两处自检界面零 AI/模型/代理痕迹 =====');
 const base = audit(S);
 ok(base.length === 0, '主线静态判据全过（' + (base.length ? base.join(',') : '14 项') + '）');
-ok(!/DeepSeek|deepseek|推理模型|proxy|API_KEY/.test(dutyDiagOf(S.dutyWxml)), '值日页自检面板零技术词');
+ok(!/DeepSeek|deepseek|推理模型|proxy|API_KEY/.test(dutyAiSheetOf(S.dutyWxml)), '值日一键生成弹层零技术词');
 ok(!/DeepSeek|deepseek|推理模型|proxy|API_KEY/.test(ttCheckOf(S.ttJs)), '课表页自检弹窗零技术词');
 
 console.log('===== ② 失败原因确定性脱敏映射 =====');
@@ -145,17 +155,18 @@ ok(!/btoa\s*\(|Buffer\.from|new Buffer/.test(MOD_SRC), '编码不依赖小程序
 
 console.log('===== ④ 内存变异自证（改坏必翻红）=====');
 const MUTANTS = [
-  { n: '值日页自检技术字段复原', f: (X) => { X.dutyWxml = X.dutyWxml.replace('{{aiDiagBrief}}', '{{aiDiag.route}}'); }, e: 'dutyTechFields' },
-  { n: '值日页自检技术字样复原', f: (X) => { X.dutyWxml = X.dutyWxml.replace('自检结果</text>', '出口状态</text>'); }, e: 'dutyTechWords' },
+  { n: '值日页自检技术字段复原', f: (X) => { X.dutyWxml = X.dutyWxml.replace('class="ai-actions ai-actions-solo"', '<text>{{aiDiag.route}}</text>\n<view class="ai-actions ai-actions-solo"'); }, e: 'dutyTechFields' },
+  { n: '值日页自检技术字样复原', f: (X) => { X.dutyWxml = X.dutyWxml.replace('class="ai-actions ai-actions-solo"', '<text>出口状态</text>\n<view class="ai-actions ai-actions-solo"'); }, e: 'dutyTechWords' },
   { n: '课表页自检技术字段复原', f: (X) => { X.ttJs = X.ttJs.replace('aiDiag.brief(d, errText)', "'模型：' + (d && d.model)"); }, e: 'ttTechFields' },
   { n: '模型锁定撤销', f: (X) => { X.sched = X.sched.replace("const model = 'deepseek-chat';", 'const model = cfg.model || AI_MODEL;'); }, e: 'modelLocked' },
-  { n: '值日页复制诊断码移除', f: (X) => { X.dutyWxml = X.dutyWxml.replace('复制诊断码', '复制技术信息'); }, e: 'dutyCopy' },
+  { n: '值日页自检面板复原', f: (X) => { X.dutyWxml = X.dutyWxml.replace('class="ai-actions ai-actions-solo"', '<view class="ai-diag"><text>复制诊断码</text></view>\n<view class="ai-actions ai-actions-solo"'); }, e: 'dutyCopy' },
   { n: '课表页成功态也显示复制', f: (X) => { X.ttJs = X.ttJs.replace('showCancel: bad', 'showCancel: true'); }, e: 'ttSuccessNoCopy' },
   { n: 'aiCheck 库配置写回 out.model', f: (X) => { X.sched = X.sched.replace('if (aiCfg && aiCfg.model) out.configuredModel = aiCfg.model;', 'if (aiCfg && aiCfg.model) { out.model = aiCfg.model; out.configuredModel = aiCfg.model; }'); }, e: 'aiCheckConfiguredOnly' },
   { n: 'aiCheck 推理模型误报恢复', f: (X) => { X.sched = X.sched.replace('if (aiCfg && aiCfg.model) out.configuredModel = aiCfg.model;', "out.reasoningModel = looksReasoning(out.model); if (out.reasoningModel) out.error = '当前模型'; if (aiCfg && aiCfg.model) out.configuredModel = aiCfg.model;"); }, e: 'aiCheckNoReasoningError' },
   { n: '课表 catch 泄露原始错误', f: (X) => { X.ttJs = X.ttJs.replace("show(null, (e && e.errMsg) || '自检失败');", "this.setData({ aiError: (e && e.errMsg) || '自检失败' });"); }, e: 'ttCatchSafe' },
   { n: '值日 catch 泄露原始错误', f: (X) => { X.dutyJs = X.dutyJs.replace('this._diagErr = this._errText(e);', 'this.setData({ aiError: this._errText(e) });'); }, e: 'dutyCatchSafe' },
-  { n: '值日成功态空展开恢复', f: (X) => { X.dutyWxml = X.dutyWxml.replace('wx:if="{{aiDiagFailed}}" class="ai-diag-arrow"', 'class="ai-diag-arrow"').replace('wx:if="{{aiDiagFailed && aiDiagOpen}}" class="ai-diag-body"', 'wx:if="{{aiDiagOpen}}" class="ai-diag-body"'); }, e: 'dutyNoEmptyExpand' },
+  { n: '值日一键生成弹层 AI 输入框复原', f: (X) => { X.dutyWxml = X.dutyWxml.replace('class="ai-actions ai-actions-solo"', '<textarea class="ai-input" />\n<view class="ai-actions ai-actions-solo"'); }, e: 'dutyNoEmptyExpand' },
+  { n: '值日智能排班按钮复原', f: (X) => { X.dutyWxml = X.dutyWxml.replace('class="ai-actions ai-actions-solo"', '<view class="ai-btn primary">智能排班</view>\n<view class="ai-actions ai-actions-solo"'); }, e: 'dutyCopy' },
   { n: '值日 aiDiagFailed 未初始化', f: (X) => { X.dutyJs = X.dutyJs.replace('aiDiag: null,\n    aiDiagFailed: false,', 'aiDiag: null,'); }, e: 'dutyDiagFailedInit' },
   { n: '值日重开弹层残留失败态', f: (X) => { X.dutyJs = X.dutyJs.replace(/(onAiOpen\(\) \{[\s\S]*?)\n  \},/, (m, g1) => g1.replace("      this._diagErr = '';\n", '').replace(/, aiDiagFailed: false/, '') + '\n  },'); }, e: 'dutyOpenReset' }
 ];

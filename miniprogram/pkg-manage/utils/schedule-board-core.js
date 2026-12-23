@@ -26,6 +26,10 @@ function initData(extra) {
     daysRaw: [], unfilledCount: 0, onlyUnfilled: false,
     // 按人查排（方案3）：展示层筛选态，双页同源、切周复位，绝不写回 daysRaw
     personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0,
+    // 2026-12-23 方案2：本周负荷分布与未排人员速查抽屉（双页同源、只读展示，切周/改排班复位）
+    workloadShow: false, workloadGroup: 'ALL',
+    workloadGroups: [{ key: 'ALL', text: '全部' }, { key: 'A', text: 'A 组' }, { key: 'B', text: 'B 组' }],
+    workload: { scheduled: [], unscheduled: [], summary: { text: '' } },
     actSheetShow: false, actName: '', actDate: '', actSid: 0,
     days: [], roster: [], stats: { total: 0, people: 0, sessions: 0 },
     busy: false, swipeCls: '',
@@ -191,6 +195,33 @@ function runBusyAction(page, promise, okToast) {
   });
 }
 
+/** 2026-12-23 方案2：按当前 daysRaw / roster / 分组重算负荷抽屉数据（双页同源单一真源） */
+function refreshWorkload(page) {
+  const w = gaps.deriveWorkload(page.data.daysRaw, page.data.roster, page.data.workloadGroup);
+  page.setData({ workload: w });
+  return w;
+}
+
+/** 打开负荷抽屉：底栏「负荷」胶囊 catchtap 调，绝不误触发布 */
+function openWorkload(page) {
+  page.setData({ workloadShow: true }, () => refreshWorkload(page));
+}
+
+/** 抽屉内未排人员分组切换（ALL / A / B） */
+function switchWorkloadGroup(page, e) {
+  const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'ALL');
+  if (key !== 'ALL' && key !== 'A' && key !== 'B') return;
+  page.setData({ workloadGroup: key }, () => refreshWorkload(page));
+}
+
+/** 点已排同学：关抽屉并写入 personKw + 关 onlyUnfilled，复用既有按人查排高亮定位 */
+function pickWorkloadMember(page, e) {
+  const name = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.name) || '');
+  if (!name) return;
+  page.setData({ workloadShow: false, personKw: name, onlyUnfilled: false }, () => page._applyView());
+}
+
 module.exports = {
-  errText, initData, paintBoard, openPicker, filterPicker, pickMember, runSubmit, runBusyAction
+  errText, initData, paintBoard, openPicker, filterPicker, pickMember, runSubmit, runBusyAction,
+  refreshWorkload, openWorkload, switchWorkloadGroup, pickWorkloadMember
 };

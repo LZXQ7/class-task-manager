@@ -1,5 +1,5 @@
 <!-- 防滚动穿透：选人弹层打开时锁页面滚动（check-scroll-lock 守） -->
-<page-meta page-style="{{(pickerShow || weekPickerShow || actSheetShow) ? 'overflow:hidden' : ''}}"></page-meta>
+<page-meta page-style="{{(pickerShow || weekPickerShow || actSheetShow || workloadShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
 <!-- 左右滑动切周：手势挂页面根节点（utils/swipe.js），选人弹层打开时在 onSwipeEnd 挡掉 -->
 <view class="page ms page-fade {{tClass}}" bindtouchstart="onSwipeStart" bindtouchend="onSwipeEnd">
@@ -10,7 +10,7 @@
     show-back="{{true}}"
     fixed="{{true}}"
     border="{{true}}"
-    sheet-open="{{pickerShow || weekPickerShow || actSheetShow}}"
+    sheet-open="{{pickerShow || weekPickerShow || actSheetShow || workloadShow}}"
   />
 
   <week-switcher
@@ -146,9 +146,12 @@
     </block>
   </view>
 
-  <!-- 底部固定条：统计 + 发布 -->
+  <!-- 底部固定条：统计 + 负荷速查 + 发布（负荷胶囊 catchtap 不误触发布） -->
   <view wx:if="{{!loading && !failed && daysRaw.length}}" class="ms-bar">
-    <text class="ms-bar-text">共 {{stats.total}} 人次 · {{stats.people}} 人 · {{stats.sessions}} 场 · 缺口 {{unfilledCount}}</text>
+    <view class="ms-bar-left">
+      <text class="ms-bar-text">共 {{stats.total}} 人次 · {{stats.people}} 人 · {{stats.sessions}} 场 · 缺口 {{unfilledCount}}</text>
+      <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ms-bar-load" catchtap="onWorkloadOpen">负荷</view>
+    </view>
     <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{published}}" class="ms-bar-btn ghost" bindtap="onUnpublish">撤回发布</view>
     <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable wx:else class="ms-bar-btn primary" bindtap="onPublish">发布给全班</view>
   </view>
@@ -201,6 +204,47 @@
       <view data-pressable class="btn btn-ghost act-btn" bindtap="onActReassign">{{actItems[0]}}</view>
       <view data-pressable class="btn btn-ghost act-btn" bindtap="onActSwap">{{actItems[1]}}</view>
       <view data-pressable class="btn btn-ghost act-btn danger" bindtap="onActRemove">{{actItems[2]}}</view>
+    </view>
+  </bottom-sheet>
+
+  <!-- 2026-12-23 方案2：本周负荷分布与未排人员速查抽屉（双页同源，只读展示） -->
+  <bottom-sheet show="{{workloadShow}}" title="本周排班负荷" bind:close="onWorkloadClose">
+    <view class="wl">
+      <view class="wl-sum">{{workload.summary.text}}</view>
+      <view class="wl-groups">
+        <view
+          wx:for="{{workloadGroups}}"
+          wx:key="key"
+          data-key="{{item.key}}"
+          class="wl-group {{workloadGroup === item.key ? 'on' : ''}}"
+          catchtap="onWorkloadGroup"
+          hover-class="press-dim"
+          hover-start-time="0"
+          hover-stay-time="60"
+        >{{item.text}}</view>
+      </view>
+      <view class="wl-sec-t">本周已排 · 按次数</view>
+      <view wx:if="{{!workload.scheduled.length}}" class="wl-empty">本周暂无已排同学</view>
+      <view
+        wx:for="{{workload.scheduled}}"
+        wx:key="id"
+        data-name="{{item.name}}"
+        class="wl-item"
+        catchtap="onWorkloadPick"
+        hover-class="press-dim"
+        hover-start-time="0"
+        hover-stay-time="60"
+      >
+        <text class="wl-name">{{item.name}}</text>
+        <text wx:if="{{item.heavy}}" class="wl-heavy">高负荷</text>
+        <text class="wl-cnt">{{item.count}} 次</text>
+      </view>
+      <view class="wl-sec-t">本周未排 · {{workload.unscheduled.length}} 人</view>
+      <view wx:if="{{!workload.unscheduled.length}}" class="wl-empty">该组同学本周均已排</view>
+      <view wx:for="{{workload.unscheduled}}" wx:key="id" class="wl-item muted">
+        <text class="wl-name">{{item.name}}</text>
+        <text class="wl-cnt">{{item.groupTag || ''}} 组</text>
+      </view>
     </view>
   </bottom-sheet>
 </view>

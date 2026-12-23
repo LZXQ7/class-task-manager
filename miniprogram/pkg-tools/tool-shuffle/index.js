@@ -46,7 +46,11 @@ Page({
     totalCount: 0,
     onlyUndone: false,
     rowsShown: [],
-    groupsShown: []
+    groupsShown: [],
+    /* 2026-12-23 方案3：组组长与跨组微调互换态（页内临时态，切名单/参数/重排自动复位） */
+    leaderOn: false,
+    swapMode: false,
+    swapFirst: null
   },
 
   onLoad(options) {
@@ -66,6 +70,7 @@ Page({
         rows: last.rows || [],
         groups: last.groups || [],
         stampText: last.stampText || '',
+        leaderOn: !!last.leaderOn,
         hasResult: !!(last.outputMode === 'group' ? (last.groups || []).length : (last.rows || []).length)
       }, () => this._recomputeProgress());
     }
@@ -88,7 +93,8 @@ Page({
       // 切班/切组/切数据源：结果与过滤态一并复位，杜绝旧结果串到新名单（M5）
       this.setData({
         rows: [], groups: [], rowsShown: [], groupsShown: [],
-        doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false
+        doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false,
+        leaderOn: false, swapMode: false, swapFirst: null
       });
     }
     this._sourceKey = key;
@@ -111,11 +117,15 @@ Page({
   _syncShown() {
     const only = !!this.data.onlyUndone;
     if (this.data.outputMode === 'group') {
+      const first = this.data.swapFirst;
       const groupsShown = (this.data.groups || []).map((g, gi) => {
         const list = [];
         (g.list || []).forEach((it, ri) => {
           if (only && it.done) return;
-          list.push(Object.assign({}, it, { _ri: ri }));
+          list.push(Object.assign({}, it, {
+            _ri: ri,
+            swapPending: !!(this.data.swapMode && first && first.gi === gi && first.ri === ri)
+          }));
         });
         return Object.assign({}, g, { _gi: gi, list });
       });
@@ -131,7 +141,12 @@ Page({
   },
 
   onOnlyUndoneTap() {
-    this.setData({ onlyUndone: !this.data.onlyUndone }, () => this._syncShown());
+    const next = !this.data.onlyUndone;
+    // 开「只看未完成」时仅退出互换态（严格互斥，M5），不得改写 leaderOn
+    // —— 否则按钮退回「抽组长」而列表仍标「（组长）」造成状态分裂（M5）。
+    this.setData(next
+      ? { onlyUndone: true, swapMode: false, swapFirst: null }
+      : { onlyUndone: false }, () => this._syncShown());
   },
 
   /** 重置勾选：全部恢复未完成并写回本地暂存，刷新进度与展示过滤 */
@@ -150,7 +165,8 @@ Page({
     if (key === this.data.outputMode) return;
     this.setData({
       outputMode: key, rows: [], groups: [], rowsShown: [], groupsShown: [],
-      doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false
+      doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false,
+      leaderOn: false, swapMode: false, swapFirst: null
     });
   },
 
@@ -160,7 +176,8 @@ Page({
     this.setData({
       groupBy: key, groupValue: key === 'size' ? '3' : '4',
       rows: [], groups: [], rowsShown: [], groupsShown: [],
-      doneCount: 0, totalCount: 0, onlyUndone: false, hasResult: false
+      doneCount: 0, totalCount: 0, onlyUndone: false, hasResult: false,
+      leaderOn: false, swapMode: false, swapFirst: null
     });
   },
 
@@ -190,7 +207,8 @@ Page({
   _clearResultForParamChange() {
     this.setData({
       rows: [], groups: [], rowsShown: [], groupsShown: [],
-      doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false
+      doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false,
+      leaderOn: false, swapMode: false, swapFirst: null
     });
   },
 
@@ -206,7 +224,10 @@ Page({
       const rows = rt.shuffle(items).map((it, i) => ({
         id: it.id, no: i + 1, name: it.name, done: false
       }));
-      this.setData({ rows, groups: [], stampText: stamp, hasResult: true }, () => {
+      this.setData({
+        rows, groups: [], stampText: stamp, hasResult: true,
+        leaderOn: false, swapMode: false, swapFirst: null
+      }, () => {
         this._recomputeProgress(); this._save();
       });
     } else {
@@ -214,7 +235,10 @@ Page({
         title: '第' + (i + 1) + '组',
         list: g.map(it => ({ id: it.id, name: it.name, done: false }))
       }));
-      this.setData({ groups, rows: [], stampText: stamp, hasResult: true }, () => {
+      this.setData({
+        groups, rows: [], stampText: stamp, hasResult: true,
+        leaderOn: false, swapMode: false, swapFirst: null
+      }, () => {
         this._recomputeProgress(); this._save();
       });
     }
@@ -228,8 +252,46 @@ Page({
       groupValue: this.data.groupValue,
       rows: this.data.rows,
       groups: this.data.groups,
-      stampText: this.data.stampText
+      stampText: this.data.stampText,
+      leaderOn: this.data.leaderOn
     });
+  },
+
+  /** 2026-12-23 方案3：均衡分组一键抽组长（可重抽，写本地暂存） */
+  onLeaderTap() {
+    if (this.data.outputMode !== 'group' || !this.data.hasResult || !(this.data.groups || []).length) return;
+    const groups = rt.pickGroupLeaders(this.data.groups);
+    this.setData(Object.assign({ groups, leaderOn: true }, { swapMode: false, swapFirst: null }), () => {
+      this._recomputeProgress(); this._save();
+    });
+    rt.vibrate();
+  },
+  /** 2026-12-23 方案3：「调组互换」开关（默认关闭，与勾选已完成严格互斥） */
+  onSwapModeTap() {
+    if (this.data.outputMode !== 'group' || !this.data.hasResult) return;
+    const next = !this.data.swapMode;
+    this.setData(next
+      ? { swapMode: true, swapFirst: null, onlyUndone: false }
+      : { swapMode: false, swapFirst: null }, () => this._syncShown());
+  },
+  /** 互换态点选：首位高亮「待互换」→ 再点同人取消 → 点另一组人原地互换并轻震动 */
+  _onSwapPick(gi, ri) {
+    const g = (this.data.groups || [])[gi];
+    const it = g && (g.list || [])[ri];
+    if (!it) return;
+    const first = this.data.swapFirst;
+    if (!first || (first.gi === gi && first.ri === ri)) {
+      this.setData({ swapFirst: first ? null : { gi, ri, id: it.id, name: it.name } }, () => this._syncShown());
+      return;
+    }
+    if (first.gi === gi) {
+      // 同组不互换，改选新首位
+      this.setData({ swapFirst: { gi, ri, id: it.id, name: it.name } }, () => this._syncShown());
+      return;
+    }
+    const groups = rt.swapGroupMembers(this.data.groups, first, { gi, ri });
+    this.setData({ groups, swapFirst: null }, () => { this._recomputeProgress(); this._save(); });
+    rt.vibrate();
   },
 
   onRowTap(e) {
@@ -237,6 +299,10 @@ Page({
     const gi = Number(ds.gi) || 0;
     const ri = Number(ds.ri) || 0;
     if (this.data.outputMode === 'group') {
+      if (this.data.swapMode) {
+        this._onSwapPick(gi, ri);
+        return;
+      }
       const groups = this.data.groups.map((g, i) => {
         if (i !== gi) return g;
         return Object.assign({}, g, {

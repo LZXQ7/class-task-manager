@@ -180,7 +180,7 @@ ok(/next = room \+ '大扫除'/.test(admCourse) && /next = '打扫' \+ room/.tes
   'admin-web：syncMainRoomCleaning 同口径（两边改不会互相覆盖）');
 ok(/mainRoom: String\(\(roomRows\[0\] && roomRows\[0\]\.main_room\) \|\| ''\)\.trim\(\)/.test(s1),
   'schedule：getSlots 回 mainRoom（同一张弹层要显示当前主教室）');
-ok(/api\.scheduleSetSlots\(\{ slots, mainRoom: room \}/.test(ui), '前端：保存时把主教室一起提交');
+ok(/api\.scheduleSetSlots\(\{ slots, mainRoom: room, cursorA: Number\(a\), cursorB: Number\(b\) \}/.test(ui), '前端：保存时把主教室与 A/B 组游标一起提交');
 ok(/bindinput="onRoomInput"/.test(wxml) && /value="\{\{cleanRoom\}\}"/.test(wxml),
   '前端：排班方式里有主教室输入框，且回显当前值');
 ok(/\{\{cleanTitle\}\}/.test(wxml), '前端：保洁标题跟着主教室走（不是写死「打扫主教室」）');
@@ -193,9 +193,18 @@ const segCheckAi = iCheckAi >= 0 ? ui.slice(iCheckAi, ui.indexOf('_briefDiag', i
 ok(iCheckAi > 0 && segCheckAi.indexOf('aiDiag:') < 0,
   '前端：_checkAi 不再把诊断结果塞进 aiDiag（否则一开弹层就展开）');
 ok(/aiDiagOpen: false/.test(ui), '前端：自检结果默认收起（aiDiagOpen 初值 false）');
-ok(/wx:if="\{\{aiDiagFailed && aiDiagOpen\}\}" class="ai-diag-body"/.test(wxml) &&
-  /wx:if="\{\{aiDiagFailed\}\}" class="ai-diag-arrow"/.test(wxml),
-  '前端：明细仅失败态可展开（wx:if 真不渲染，成功态无空展开）');
+/* 2026-12-23：值日一键生成弹层已去 AI 化，自检面板从 wxml 移除；
+ * 反向锁钉死零 ai-diag / 零 AI 输入 / 零智能排班按钮，仅留按序号轮转单主按钮。 */
+/* 信号源必须精确到值日一键生成弹层段（aiShow）——演讲弹层的「智能排班」按钮明确不动。 */
+const aiSheet = (() => {
+  const i = wxml.indexOf('show="{{aiShow}}"');
+  if (i < 0) return '';
+  const end = wxml.indexOf('</bottom-sheet>', i);
+  return wxml.slice(i, end > i ? end : undefined);
+})();
+ok(!!aiSheet && !/class="ai-diag"|class="ai-input"|智能排班/.test(aiSheet) &&
+  /bindtap="onGenerate"/.test(aiSheet) && /ai-btn-solo/.test(aiSheet),
+  '前端：值日一键生成弹层零自检面板/AI 输入/智能排班按钮，仅留按序号轮转单主按钮');
 
 console.log('');
 console.log('通过=' + pass + ' 失败=' + fail);

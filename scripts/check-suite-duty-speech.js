@@ -574,7 +574,10 @@ const cron = read('cloudfunctions/cron-weekly/index.js'); pin('保洁提醒文�
 /info\.courses\.join\('、'\) \|\| info\.cleanCourses\.join\('、'\) \|\| '打扫410'/, (s) => s.replace(/info\.courses\.join\('、'\) \|\| info\.cleanCourses\.join\('、'\) \|\| '打扫410'/, "info.courses.join('、') || '打扫410'"));
 console.log('\n── E. 前端展示 miniprogram/pages/duty'); const dutyJs = read('miniprogram/pages/duty/index.js'); pin('值日页保洁分组标题以 courseName 开头（周二显示「410大扫除 · 410」）', dutyJs,
 /g\.groupTitle = g\.isClean\s*\n?\s*\? \(\(g\.courseName \|\| '打扫410'\) \+ ' · '/, (s) => s.replace(/\(\(g\.courseName \|\| '打扫410'\) \+ ' · '/, "('打扫410' + ' · '"));
-const dutyWxml = read('miniprogram/pages/duty/index.wxml'); pin('一键生成预览的保洁标签取 courseName（周二显示「410大扫除」）', dutyWxml, /\{\{item\.course \|\| '打扫410'\}\}/, (s) => s.replace(/\{\{item\.course \|\| '打扫410'\}\}/, '打扫410'));
+const dutyWxml = read('miniprogram/pages/duty/index.wxml');
+/* 2026-12-23：一键生成预览确认区已按用户要求移除，原「预览保洁标签取 courseName」断言改为反向锁：
+ * 钉死旧预览标签不回退；保洁 courseName 口径由上方 dutyJs 分组标题与后端 cron 继续承载。 */
+pin('一键生成预览区已移除（旧保洁标签 {{item.course || 打扫410}} 不回退）', dutyWxml, /^(?![\s\S]*\{\{item\.course \|\| '打扫410'\}\})[\s\S]*$/, (s) => s.replace('<view class="ai">', '<view class="ai"><text>{{item.course || \'打扫410\'}}</text>'));
 console.log('\n── F. 边界：其它四天仍是「18点前 / 打扫410」'); const utilJs = read('miniprogram/utils/util.js'); if (/return kind === 'CLEAN' \? CLEAN_WHEN : \('第' \+ period \+ '节'\)/.test(utilJs)) {
 ok('util.whenText 仍把全部保洁课次统一显示「18点前」（周二也是「18点前」）'); } else { bad('util.whenText 不再是「保洁一律 18点前」口径'); }
 const doc = read('docs/微信订阅消息接入指引.md'); if (/周二为「\*\*18点前410大扫除\*\*」、其余为「\*\*18点前打扫410\*\*」/.test(doc)) { ok('订阅消息文档已写清周二与其它天的区别'); } else { bad('订阅消息文档没写清周二与其它天的区别'); }
