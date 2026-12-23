@@ -1,6 +1,9 @@
 .tt { min-height: 100vh; }
-.tt-nav-right { display: flex; align-items: center; }
-.tt-nav-btn { font-size: 30rpx; color: var(--brand); padding: 0 16rpx; }
+/* 2026-12-23（card#1115）：三枚按钮从右插槽整体移到空闲的左插槽，
+   右侧留空避让胶囊；padding 16→12rpx 使「校历+课程+冲突99」最坏总宽 312rpx
+   仍小于标题左沿 341rpx（扣 nav-body 16rpx 左内边距后余量 13rpx），全机型零重叠。 */
+.tt-nav-left { display: flex; align-items: center; }
+.tt-nav-btn { font-size: 30rpx; color: var(--brand); padding: 0 12rpx; }
 /* 2026-12-20 方案1：冲突入口与格子角标（轻量警示色，深浅色可读） */
 .tt-nav-btn.conflict { color: var(--danger); }
 .tt-cell-conflict {

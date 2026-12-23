@@ -7,7 +7,11 @@
 <view class="page tt {{tClass}} {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}}">
 
   <nav-bar title="课表">
-    <view slot="right" class="tt-nav-right">
+    <!-- 2026-12-23（card#1115）：三枚导航按钮全部收进空闲的左侧插槽，右侧彻底留空避让微信胶囊。
+         原先塞在右侧插槽时 padRight 是 px 单位（窄屏在 750rpx 坐标系下占到 232rpx），
+         叠加 3 枚按钮把左沿推进居中标题「课表」区 ⇒ 320~393px 机型重合；左插槽用 rpx 定位、
+         标题恒居中于 375rpx，几何与机型无关，详见 scripts/check-nav-capsule.js。 -->
+    <view slot="left" class="tt-nav-left">
       <!-- 2026-12-11 方案3：校历从超管配置页升级为全员可查可跳的学期导航。
            有课表即可见（普通成员/班委/辅导员选中已有课表班级时同样可见）；无课表空态仍不显示。
            ⚠️ 写操作入口在下方弹层内按 isSuper 隐藏，入口放开不等于放开写权限。 -->

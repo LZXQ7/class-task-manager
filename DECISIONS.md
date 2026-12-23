@@ -20,6 +20,17 @@
 
 ---
 
+## 2026-12-23 · 课表顶栏三枚按钮收进左插槽，根治与「课表」标题重合 + 修导航胶囊门禁假阴性
+
+- **需求原话**：本机 `miniprogram.bug feishu-mp-bug-timetable-nav` 派单（来源飞书 `feishu-msg:om_x100b7d8a58bb18a0dd776e5a94d6d64`，detail 首行 `[已复述确认: card#1115]`）：「课程表页，在部分手机上，顶部校历会和课表二字重合，手机分辨率不同大小不同，要自适应」。
+- **我理解的口径**：课表页 `<nav-bar title="课表">` 的「校历」「课程」「冲突N」三枚 `.tt-nav-btn` 原来并排塞在 `slot="right"`，叠加微信胶囊避让 `padRight`（px 单位，窄屏在 750rpx 坐标系下占到 232rpx），把按钮左沿推进绝对居中的「课表」标题区，320~393px 机型实锤重合；同时 `scripts/check-nav-capsule.js` 在第一个 `</text>` 处提前截断只估「校历」2 字，漏算其余按钮造成假阴性漏报。修复为把三枚按钮整体收进空闲的 `slot="left"`，`padding` 由 `0 16rpx` 收到 `0 12rpx`；同步重写门禁完整解析左右插槽全部按钮、按最坏两位冲突数估宽并补内存变异自证。
+  - **跨领域最优解对标**：对标微信原生导航 / iOS UINavigationBar「左侧动作区 + 绝对居中标题 + 右侧系统胶囊独占」布局范式。候选 A「调小 `.nav-title` 的 190rpx 内缩」会缩小标题安全区、令重叠更糟，否；候选 B「在右插槽内缩字号/收紧按钮」在 320px 上胶囊已吃掉 232rpx、空间根本不够且牺牲可点面积（M1/M3），否；取候选 C「三枚按钮全部移入空闲左插槽 + 收紧 padding」，因 WXML 全用 rpx、标题恒居中于 375rpx，左插槽几何与机型无关（自适配 320~768px），右侧彻底留空避让胶囊，与 detail 要求的「结合左侧空闲 slot 合理分流 / 动态自适应」一致且零动态计算、零运行时开销。
+  - **二三阶推演**：二阶——左插槽三按钮最坏「校历+课程+冲突99」总宽 = (2+2+4)×30 + 3×2×12 = 312rpx，扣 `.nav-body` 16rpx 左内边距后右沿 328rpx，恒小于标题左沿 341rpx（最紧 320px 机型余量约 5.6px），全机型零重叠；右侧空、`padRight` 不影响任何按钮、零压胶囊零裁切；三按钮的 `hasTimetable` / `conflictCount` 门控、`.tt-nav-btn` class 与 `onCalOpen`/`onCourseOpen`/`onConflictOpen` 绑定一字不动，权限与弹层逻辑零变化。三阶——`check-nav-capsule.js` 用真实 wxss 实测值覆盖按钮字号/内边距与侧栏宽，不再假阴性；3 组内存变异自证把「放回原右插槽重合布局必红（10/10）」「左插槽 padding 放宽撞标题必红（10/10）」「旧首个 `</text>` 截断解析对原布局误判绿（反证假阴性）」钉成反向锁（断言只增不减）；零 `cloudfunctions/`、数据库、权限、埋点键、线上写动作；主包源码净增仅注释与样式微调，无超 1460 KB 红线风险。
+- **触发文件**：`miniprogram/pages/timetable/index.wxml`、`miniprogram/pages/timetable/index.wxss`、`scripts/check-nav-capsule.js`；文档 `DECISIONS.md`（本条）／`CHANGELOG.md`／`outputs/v1.0.9.74-更新说明.md`／`HANDOFF.md`。
+- **确认结果**：detail 首行 `[已复述确认: card#1115]`，按新规 1 属已复述确认、直接开工、严禁重复弹 ask；本轮零待决策事项。**明确不动**：不动校历/课程总览/冲突清单弹层内部逻辑与写权限、不动 `nav-bar` 组件与 `app.js navMetrics()`、不动其余无关页面；不 push main、不部署云函数/admin-web、不上传开发版/体验版、不提审发版、不删数据、不改线上数据库与权限、不碰 `F:\LZXQ-XCX` 与微信开发者工具/模拟器/9420 端口；独立验收派发须用全新唯一 events id。
+
+---
+
 ## 2026-12-23 · 值日「一键生成值日表」弹层去写死高度、自适应露出「排班方式」并补底部安全边界
 
 - **需求原话**：本机 `miniprogram.bug feishu-mp-duty-sheet-overlap` 派单（来源飞书 `feishu-msg:om_x100b7d86b778fcb0ddf8855e939b467`，detail 首行 `[已复述确认: card#1105]`）：「一键生成值日表的弹层，下方排班方式被底部导航栏挡住了，没有做边界，修复」。
