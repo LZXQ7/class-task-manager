@@ -81,6 +81,12 @@ function judge(X) {
   expect(ms.displayMembers(rows, '9956').map(x => x.id).join(',') === '1', 'studentNoMatch', p);
   expect(ms.displayMembers(rows, '07').map(x => x.id).join(',') === '2', 'tailMatch', p);
   expect(ms.displayMembers(rows, '不存在的同学').length === 0, 'noMatch', p);
+  // ①a 1.0.9.71：混合词不得抠数字误命中公共学号前缀（与 tool-source/index.js:57 严格同源）
+  expect(/const digits = \/\^\\d\+\$\/\.test\(kw\) \? kw : '';/.test(utilSrc), 'digitsPureGuard', p);
+  expect(ms.displayMembers(rows, '不存在2').length === 0, 'mixedCnDigitNoLeak', p);
+  expect(ms.displayMembers(rows, 'z6').length === 0 && ms.displayMembers(rows, 'a8').length === 0, 'mixedAlphaDigitNoLeak', p);
+  expect(ms.displayMembers(rows, '9956').map(x => x.id).join(',') === '1'
+    && ms.displayMembers(rows, '07').map(x => x.id).join(',') === '2', 'pureDigitsStillMatch', p);
   const before = JSON.stringify(rows);
   ms.displayMembers(rows, '韩');
   expect(JSON.stringify(rows) === before, 'noMutation', p);
@@ -156,6 +162,8 @@ mutate('拼音首字母命中被删（displayMembers 不再复用真源）',
   { util: S.util.replace('if (initialsRange(m.name, kw)) return true;', '') }, 'displayPinyin');
 mutate('拼音前缀剪枝被删（多字首字母失配）',
   { util: S.util.replace('if (k.indexOf(np) === 0) next.push(np);', '') }, 'pinyinSong');
+mutate('数字提取退回混合词抠数字（误命中全班）',
+  { util: S.util.replace("const digits = /^\\d+$/.test(kw) ? kw : '';", "const digits = kw.replace(/\\D/g, '');") }, 'mixedCnDigitNoLeak');
 mutate('duty-sheet 搜索不再作用于展示数组',
   { sheetJs: S.sheetJs.replace('displayCandidates: ms.displayMembers(this.data.candidates, this.data.candidateKw)', 'displayCandidates: this.data.candidates') }, 'sheetDisplayDerived');
 mutate('duty-sheet 候选网格退回原数组（搜索白输）',

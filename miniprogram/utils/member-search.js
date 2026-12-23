@@ -1,8 +1,7 @@
 /**
  * 选人即时搜索单一真源：姓名模糊（大小写不敏感）、学号/尾号数字片段、拼音首字母
  * （全字母关键词，多音字多值，如 示例成员01→sal/syl/al/yl、示例成员13→my）。
- * ⚠️ 只派生展示数组、绝不改写传入 candidates；空词原样返回同一数组；拼音用前缀剪枝，
- *    非纯字母关键词（中文/数字/混合）不触发，原中文/学号/序号语义零改动。
+ * ⚠️ 只派生展示数组不改写 candidates，空词原样返回；拼音前缀剪枝、非纯字母不触发。
  */
 'use strict';
 
@@ -53,7 +52,7 @@ function displayMembers(list, keyword) {
   const rows = list || [];
   const kw = String(keyword == null ? '' : keyword).trim().toLowerCase();
   if (!kw) return rows;
-  const digits = kw.replace(/\D/g, '');
+  const digits = /^\d+$/.test(kw) ? kw : '';
   return rows.filter((m) => {
     if (!m) return false;
     if (String(m.name || '').toLowerCase().indexOf(kw) >= 0) return true;
