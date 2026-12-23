@@ -206,6 +206,28 @@ ok(!!aiSheet && !/class="ai-diag"|class="ai-input"|智能排班/.test(aiSheet) &
   /bindtap="onGenerate"/.test(aiSheet) && /ai-btn-solo/.test(aiSheet),
   '前端：值日一键生成弹层零自检面板/AI 输入/智能排班按钮，仅留按序号轮转单主按钮');
 
+/* 2026-12-23 card#1105：aiShow 弹层曾写死 height="{{420}}" 把下方「排班方式」
+ * 整行压进底部悬浮导航栏遮挡区、且无底部安全边界。修复为不写死 height，交由
+ * bottom-sheet 自适应高度 + tabbar 默认开启的 safeBottom+tabbarPx 底部留白托住
+ * （与同页 weekPickerShow/groupShow 不写死 height 的写法同源，M1）。
+ * 断言锁「不写死 height + 不关 tabbar + 排班方式入口在位」，并做反向变异自证。 */
+const aiSheetNoOverlap = (sheet) => !!sheet &&
+  !/\bheight="/.test(sheet) &&
+  !/\btabbar="\{\{false\}\}"/.test(sheet) &&
+  /class="ai-slot"/.test(sheet);
+ok(aiSheetNoOverlap(aiSheet),
+  '前端：值日一键生成弹层不写死 height、不关 tabbar，由自适应高度 + tabbar 留白托住「排班方式」整行');
+const mutHeight = aiSheet.replace('bind:close="onAiClose"', 'height="{{420}}" bind:close="onAiClose"');
+ok(mutHeight !== aiSheet && !aiSheetNoOverlap(mutHeight),
+  '变异自证：aiShow 写回固定 height="{{420}}" 必被判红');
+const mutTabbar = aiSheet.replace('bind:close="onAiClose"', 'tabbar="{{false}}" bind:close="onAiClose"');
+ok(mutTabbar !== aiSheet && !aiSheetNoOverlap(mutTabbar),
+  '变异自证：aiShow 关闭 tabbar 必被判红');
+/* 边界真源：bottom-sheet 内联 padding-bottom 仍由 safeBottom + tabbarPx 叠加 */
+const sheetWxml = fs.readFileSync(path.join(root, 'miniprogram/components/bottom-sheet/index.wxml'), 'utf8');
+ok(/padding-bottom:\{\{safeBottom \+ \(tabbar \? tabbarPx : 0\)\}\}px/.test(sheetWxml),
+  'bottom-sheet：底部留白仍由 safeBottom + tabbarPx 叠加（iPhone 安全区 / Android 32px 兜底同源）');
+
 console.log('');
 console.log('通过=' + pass + ' 失败=' + fail);
 if (fail) process.exit(1);

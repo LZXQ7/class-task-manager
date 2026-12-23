@@ -577,8 +577,10 @@
     </view>
   </bottom-sheet>
 
-  <!-- 一键生成 · 仅保留「按序号轮转」单主按钮 + 排班方式入口（2026-12-23 暂不开放智能排班） -->
-  <bottom-sheet show="{{aiShow}}" title="一键生成值日表" height="{{420}}" bind:close="onAiClose">
+  <!-- 一键生成 · 仅保留「按序号轮转」单主按钮 + 排班方式入口（2026-12-23 暂不开放智能排班）
+       不写死 height：交给 bottom-sheet 自适应高度 + tabbar 默认开启的 safeBottom+tabbarPx 底部边界，
+       否则下方「排班方式」整行会落进悬浮导航栏遮挡区（同页 weekPickerShow/groupShow 均不写死高度）。 -->
+  <bottom-sheet show="{{aiShow}}" title="一键生成值日表" bind:close="onAiClose">
     <view class="ai">
       <view class="ai-actions ai-actions-solo">
         <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-btn primary ai-btn-solo {{aiBusy ? 'off' : ''}}" bindtap="onGenerate">{{aiBusy ? '生成中…' : '按序号轮转'}}</view>

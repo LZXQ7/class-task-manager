@@ -20,6 +20,17 @@
 
 ---
 
+## 2026-12-23 · 值日「一键生成值日表」弹层去写死高度、自适应露出「排班方式」并补底部安全边界
+
+- **需求原话**：本机 `miniprogram.bug feishu-mp-duty-sheet-overlap` 派单（来源飞书 `feishu-msg:om_x100b7d86b778fcb0ddf8855e939b467`，detail 首行 `[已复述确认: card#1105]`）：「一键生成值日表的弹层，下方排班方式被底部导航栏挡住了，没有做边界，修复」。
+- **我理解的口径**：值日一键生成弹层（aiShow）被写死 `height="{{420}}"` 锁死高度，导致下方「排班方式」整行落进底部悬浮导航栏遮挡区、且无底部安全边界；移除该固定高度，改为自适应高度并保持 `bottom-sheet` 的 `tabbar` 默认开启（`.sheet-body-inner` 的 `padding-bottom:{{safeBottom + (tabbar ? tabbarPx : 0)}}px` 提供 iPhone 安全区 / Android 32px 兜底叠加边界），使「排班方式」整行在两类机型上完整露出在悬浮底栏上方且保留清晰底部留白；并在 `scripts/check-duty-slot.js` 补确定性防回归断言 + 反向变异自证。
+  - **跨领域最优解对标**：对标移动端底部抽屉（Bottom Sheet）「内容自适应 + 系统安全区/悬浮导航栏留白由容器统一推导」范式——候选 A「把 height 从 420 调大到某个固定值」在不同机型/字体缩放下仍会撞栏或留大片空白、且需反复试数（M1 同源多点漏改），否；候选 B「关掉 tabbar 让内容贴底」会直接被悬浮底栏盖住且丢安全区，否；取候选 C「移除写死 height，交由组件自适应高度 + tabbar 默认开启的 safeBottom+tabbarPx 同源边界」，与同页 `weekPickerShow` / `groupShow` 不写死 height 的既有写法严格一致（M1 单一真源）。不改 `.ai` 的 `padding:8rpx 32rpx 48rpx` 与 `.ai-slot` 样式（现有 48rpx 底部留白 + 容器 padding-bottom 已足）。
+  - **二三阶推演**：二阶——移除 height 后 `bottom-sheet` 走 `height:auto + max-height:calc(78vh - 124rpx)` 与 `bodyMaxH` 滚动兜底，`.ai` 内容（约 268rpx）远小于上限，面板高度 = 标题栏 124rpx + 内容 + `.sheet-body-inner` 底部 padding（safeBottom + tabbarPx ≈ 162~166rpx），「排班方式」整行完整露出且不贴底；`resizeAnim` 默认 false，`_animateResize` 对自适应弹层亦不触发额外动画；tabbar 默认 true 与同页两处无 height 弹层同源，iPhone 安全区与 Android 32px 兜底均由 `app.sheetMetrics()` 一处提供，零 M1 漂移。三阶——`check-duty-slot.js` 的 `aiSheet` 信号源已精确锁定到 `show="{{aiShow}}"` 段，补「不写死过矮 height 且 tabbar 未被关」断言 + 反向变异自证（写回 `height="{{420}}"` 或加 `tabbar="{{false}}"` 必翻红），把不变量钉成反向锁（断言只增不减），防 M4 复发；零云函数/数据库/呈现新口径/权限/埋点键/线上写动作；主包源码净减约 16 B，无超 1460 KB 红线风险。
+- **触发文件**：`miniprogram/pages/duty/index.wxml`、`scripts/check-duty-slot.js`；文档 `DECISIONS.md`（本条）／`CHANGELOG.md`／`outputs/v1.0.9.73-更新说明.md`／`HANDOFF.md`。
+- **确认结果**：detail 首行 `[已复述确认: card#1105]`，按新规 1 属已复述确认、直接开工、严禁重复弹 ask；本轮零待决策事项。**明确不动**：不动按序号轮转逻辑、不动「排班方式」内部表单与游标逻辑、不动 `bottom-sheet` 组件与 `.ai`/`.ai-slot` 样式、不动 `cloudfunctions/` 云函数与线上数据、不扩改同页其他弹层；不 push main、不部署云函数/admin-web、不上传开发版/体验版、不提审发版、不删数据、不改线上数据库与权限、不碰 `F:\LZXQ-XCX` 与微信开发者工具/模拟器/9420 端口；独立验收派发须用全新唯一 events id。
+
+---
+
 ## 2026-12-23 · 值日一键生成收敛为「按序号轮转」单主按钮 + 排班方式新增 A/B 组已排到学号游标
 
 - **需求原话**：本机 `miniprogram.feature feishu-mp-duty-cursor-no-ai` 派单（detail 首行 `[已复述确认: card#1090]`）：「小程序，值日的一键生成，排班方式增加和课前演讲排班一样的 a 组已排到学号，b 组已排到学号。暂时不要 ai 排班了，不要智能排班按钮，仅保留按序号轮转单独按钮，居中拉宽。」
