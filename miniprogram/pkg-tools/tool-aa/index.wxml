@@ -1,8 +1,14 @@
-<!-- AA 分账：整数分均摊 + 余数前 N 人 + 一键复制脱敏文本 -->
+<!-- AA 分账：整数分均摊 + 多笔垫付最少转账结算 + 一键复制脱敏文本 -->
 <view class="page page-fade {{tClass}}">
   <nav-bar title="AA 分账" show-back="{{true}}" bind:back="onBack" />
 
   <view class="aa-body">
+    <view class="aa-mode">
+      <view class="aa-mode-btn {{mode === 'single' ? 'on' : ''}}" data-mode="single" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onModeTap">单笔均摊</view>
+      <view class="aa-mode-btn {{mode === 'multi' ? 'on' : ''}}" data-mode="multi" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onModeTap">多笔结算</view>
+    </view>
+
+    <block wx:if="{{mode === 'single'}}">
     <view class="aa-card card">
       <view class="aa-sec-t">输入</view>
       <view class="aa-field">
@@ -33,6 +39,75 @@
         <view class="aa-sum">合计 {{sumText}} 元 · 与总额一致</view>
       </block>
     </view>
+    </block>
+
+    <block wx:else>
+      <view class="aa-card card">
+        <view class="aa-sec-t">参与成员（2~20 位，换行或顿号分隔）</view>
+        <textarea class="aa-ta" value="{{multiNamesInput}}" bindinput="onMultiNamesInput" maxlength="200" auto-height placeholder="如：甲、乙、丙" />
+        <view wx:if="{{multiMembers.length}}" class="aa-chips">
+          <view wx:for="{{multiMembers}}" wx:key="id" class="aa-chip">
+            <text class="aa-chip-n">{{item.name}}</text>
+            <text class="aa-chip-x" data-id="{{item.id}}" catchtap="onMultiMemberDel">×</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="aa-card card">
+        <view class="aa-sec-t">记一笔消费（最多 30 笔）</view>
+        <view class="aa-field">
+          <text class="aa-field-l">垫付人</text>
+          <scroll-view scroll-x class="aa-payers">
+            <view class="aa-payer-row">
+              <view wx:for="{{multiMembers}}" wx:key="id" class="aa-payer {{multiPayerId === item.id ? 'on' : ''}}" data-id="{{item.id}}" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onMultiPayerTap">{{item.name}}</view>
+            </view>
+          </scroll-view>
+        </view>
+        <view class="aa-field">
+          <text class="aa-field-l">金额</text>
+          <input class="aa-input {{multiErr ? 'err' : ''}}" type="digit" value="{{multiAmountInput}}" bindinput="onMultiAmountInput" maxlength="10" placeholder="0.00" />
+          <text class="aa-field-u">元</text>
+        </view>
+        <view class="aa-field">
+          <text class="aa-field-l">事由</text>
+          <input class="aa-input" value="{{multiReasonInput}}" bindinput="onMultiReasonInput" maxlength="24" placeholder="选填，如午餐" />
+        </view>
+        <view wx:if="{{multiErr}}" class="aa-err">{{multiErr}}</view>
+        <view class="aa-add" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onMultiItemAdd">＋ 记入这一笔</view>
+      </view>
+
+      <view class="aa-card card">
+        <view class="aa-sec-t">消费明细 · {{multiItems.length}} 笔 / 总花费 {{multiTotalText}} 元</view>
+        <view wx:if="{{!multiItems.length}}" class="aa-empty">记一笔消费后自动结算</view>
+        <view wx:for="{{multiItems}}" wx:key="id" class="aa-row">
+          <view class="aa-item-l">
+            <text class="aa-who">{{item.payer}} 垫付</text>
+            <text wx:if="{{item.reason}}" class="aa-item-r">{{item.reason}}</text>
+          </view>
+          <view class="aa-item-r">
+            <text class="aa-amt">{{item.amountText}} 元</text>
+            <text class="aa-del" data-id="{{item.id}}" catchtap="onMultiItemDel">删</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="aa-card card">
+        <view class="aa-sec-t">每人实付 · 人均 {{multiPerText}} 元</view>
+        <view wx:if="{{!multiShares.length}}" class="aa-empty">填写至少 2 位成员后自动计算</view>
+        <block wx:else>
+          <view wx:for="{{multiShares}}" wx:key="i" class="aa-row">
+            <text class="aa-who">{{item.name}} · 实付 {{item.paidText}} / 应担 {{item.fairText}}</text>
+            <text class="aa-amt aa-net">{{item.netSign}} {{item.netText}}</text>
+          </view>
+          <view class="aa-sum">最少转账 · {{multiTransferCount}} 笔（合计 {{multiTransferSumText}} 元）</view>
+          <view wx:if="{{!multiTransfers.length}}" class="aa-tip">账目已两清，无需转账</view>
+          <view wx:for="{{multiTransfers}}" wx:key="key" class="aa-row">
+            <text class="aa-who">{{item.from}} 转给 {{item.to}}</text>
+            <text class="aa-amt">{{item.amountText}} 元</text>
+          </view>
+        </block>
+      </view>
+    </block>
 
     <view class="aa-ops">
       <view class="aa-btn ghost" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onClear">清空</view>

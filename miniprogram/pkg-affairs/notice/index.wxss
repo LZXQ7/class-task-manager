@@ -697,3 +697,33 @@
   color: var(--brand);
   font-size: 24rpx;
 }
+
+/* 2026-12-24 方案2：已读率进度条 + 跨池搜索 + 状态徽章（主题令牌深浅色可读） */
+.ad-progress { margin: 0 0 16rpx; }
+.ad-pbar {
+  height: 12rpx; border-radius: 999rpx; overflow: hidden;
+  background: var(--bg-fill);
+}
+.ad-pfill {
+  height: 100%; border-radius: 999rpx;
+  background: var(--brand); transition: width 200ms ease;
+}
+.ad-pfill.full { background: var(--success, var(--brand)); }
+.ad-ptxt { display: block; margin-top: 8rpx; font-size: 22rpx; color: var(--text-3); }
+.ad-ptxt.full { color: var(--success, var(--brand)); }
+.ad-search {
+  display: flex; flex-direction: row; align-items: center;
+  height: 68rpx; margin-bottom: 16rpx; padding: 0 20rpx; box-sizing: border-box;
+  border: 1rpx solid var(--line-1); border-radius: 999rpx;
+  background: var(--bg-fill);
+}
+.ad-search-ico { margin-right: 12rpx; font-size: 24rpx; color: var(--text-3); }
+.ad-search-input { flex: 1; font-size: 26rpx; color: var(--text-1); }
+.ad-search-ph { color: var(--text-3); }
+.ad-search-x { margin-left: 12rpx; font-size: 32rpx; color: var(--text-3); }
+.ad-badge {
+  flex: 0 0 72rpx; height: 36rpx; line-height: 36rpx; text-align: center;
+  border-radius: 8rpx; font-size: 20rpx; font-weight: 600;
+}
+.ad-badge.unacked { color: var(--danger); background: var(--danger-bg); }
+.ad-badge.acked { color: var(--brand); background: var(--brand-light); }

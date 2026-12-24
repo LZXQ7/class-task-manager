@@ -277,12 +277,30 @@
        双段切换用 data-tab，不引入新组件；接口未部署时静默降级展示已有已读名单。 -->
   <bottom-sheet show="{{ackDetailShow}}" title="{{ackDetailTitle}}" tall bind:close="onAckDetailClose">
     <view class="ad">
-      <view class="ad-overview">已读 {{ackDetailAcked.length}} / {{ackDetailAcked.length + ackDetailUnacked.length}} 人</view>
+      <view class="ad-overview">{{ackOverviewText}}</view>
+      <!-- 2026-12-24 方案2 rework：仅完整回包(ackDetailFull)才显示进度条，加载中/降级不误刷 100% 绿条 -->
+      <view class="ad-progress" wx:if="{{ackDetailFull}}">
+        <view class="ad-pbar"><view class="ad-pfill {{ackProgressAllRead ? 'full' : ''}}" style="width:{{ackProgressPct}}%"></view></view>
+        <text class="ad-ptxt {{ackProgressAllRead ? 'full' : ''}}">{{ackProgressText}}</text>
+      </view>
+      <view class="ad-search">
+        <text class="ad-search-ico">搜</text>
+        <input class="ad-search-input" value="{{ackSearchKw}}" placeholder="搜姓名 / 拼音首字母 / 学号尾号" placeholder-class="ad-search-ph" confirm-type="search" bindinput="onAckSearchInput" />
+        <text hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-pressable wx:if="{{ackHasSearch}}" class="ad-search-x" catchtap="onAckSearchClear">×</text>
+      </view>
       <view class="ad-tabs">
         <view data-pressable class="ad-tab {{ackDetailTab === 'unacked' ? 'on' : ''}}" data-tab="unacked" bindtap="onAckDetailTab" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">未读 {{ackDetailUnacked.length}}</view>
         <view data-pressable class="ad-tab {{ackDetailTab === 'acked' ? 'on' : ''}}" data-tab="acked" bindtap="onAckDetailTab" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">已读 {{ackDetailAcked.length}}</view>
       </view>
       <view wx:if="{{ackDetailLoading}}" class="ad-tip">加载中…</view>
+      <block wx:elif="{{ackHasSearch}}">
+        <view wx:if="{{!ackSearchCount}}" class="ad-tip">没有匹配的成员</view>
+        <view wx:for="{{ackSearchHits}}" wx:key="key" class="ad-row">
+          <text class="ad-badge {{item.pool}}">{{item.badge}}</text>
+          <text class="ad-seq">{{item.seq}}号</text>
+          <text class="ad-name">{{item.name}}</text>
+        </view>
+      </block>
       <block wx:else>
         <view wx:if="{{ackDetailTab === 'unacked'}}">
           <view wx:if="{{!ackDetailUnacked.length}}" class="ad-tip">没有未读成员</view>

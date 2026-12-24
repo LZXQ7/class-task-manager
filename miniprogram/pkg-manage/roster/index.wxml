@@ -434,6 +434,9 @@
         <!-- ⚠️ 用**名单行数**而不是 leaveStat —— 后者是顶部「在位」卡的实时口径，
              两个口径不能互套（数字恒等于行数，统计同源） -->
         <view class="lv-sec-t">今日请假 · {{leaveList.length}} 人</view>
+        <view class="lv-today-ops">
+          <text hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-pressable class="lv-report-btn" catchtap="onTodayReportCopy">复制今日请假汇报</text>
+        </view>
         <view wx:if="{{leaveListA.length}}" class="lv-grp">
           <text class="lv-grp-t">A 组 · {{leaveListA.length}} 人</text>
           <view wx:for="{{leaveListA}}" wx:key="leaveId" class="lv-row">
@@ -663,12 +666,24 @@
         </view>
 
         <view class="lv-sec-t">历史请假 · {{leaveHistCount}} 条</view>
+        <!-- 2026-12-24 方案3：按日期 / 按人双视角（只读派生，不新增弹层） -->
+        <view class="lv-hist-view">
+          <text hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-pressable data-view="date" class="lv-hv-btn {{histView === 'date' ? 'on' : ''}}" catchtap="onHistViewTap">按日期</text>
+          <text hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-pressable data-view="person" class="lv-hv-btn {{histView === 'person' ? 'on' : ''}}" catchtap="onHistViewTap">按人</text>
+        </view>
+        <block wx:if="{{histView === 'person'}}">
+          <view wx:if="{{!leaveHistByPerson.length}}" class="lv-empty">没有可汇总的请假记录</view>
+          <view wx:for="{{leaveHistByPerson}}" wx:key="key" class="lv-person-row" data-key="{{item.key}}" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onHistPersonTap">
+            <text class="lv-person-n">{{item.name}}</text>
+            <text class="lv-person-s">{{item.count}} 次 · 累计 {{item.days}} 天</text>
+          </view>
+        </block>
 
         <!-- 按开始日期分组：组头是日期，下面挂当天所有请假（含跨天假，只出现一次）
              ⚠️ 1.0.7 起组头不再做「白底 sticky 横条」—— 全站只有这一处是 sticky，
                 贴白底压在记录行上会显得像另一层卡片。改为和其他小节标题
                 （.lv-sec-t / .lv-grp-t）同一种轻量标题，靠上方留白分组。 -->
-        <view wx:for="{{leaveHistGroups}}" wx:key="key" wx:for-item="grp" class="lv-hgrp">
+        <view wx:if="{{histView === 'date'}}" wx:for="{{leaveHistGroups}}" wx:key="key" wx:for-item="grp" class="lv-hgrp">
           <view class="lv-hgrp-t">
             <text class="lv-hgrp-date">{{grp.label}}</text>
             <text class="lv-hgrp-c">{{grp.count}} 条</text>
@@ -725,7 +740,7 @@
           </view>
         </view>
 
-        <view wx:if="{{!leaveHistCount}}" class="lv-empty">{{histAny ? '没有符合筛选条件的记录' : '还没有请假记录'}}</view>
+        <view wx:if="{{histView === 'date' && !leaveHistCount}}" class="lv-empty">{{histAny ? '没有符合筛选条件的记录' : '还没有请假记录'}}</view>
         <view wx:else class="lv-hint">假条图片在请假结束后保留 7 天，之后自动清除（撤销的同样 7 天）。</view>
       </view>
     </view>
@@ -790,6 +805,9 @@
       </view>
 
       <view wx:if="{{leaveTab === 'today'}}" class="{{leavePane === 'l' ? 'lv-pane-l' : ''}}">
+        <view class="lv-today-ops">
+          <text hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-pressable class="lv-report-btn" catchtap="onTodayReportCopy">复制今日请假汇报</text>
+        </view>
         <view wx:if="{{leaveViewListA.length}}" class="lv-grp">
           <text class="lv-grp-t">A 组 · {{leaveViewListA.length}} 人</text>
           <view wx:for="{{leaveViewListA}}" wx:key="leaveId" class="lv-row">
@@ -891,8 +909,20 @@
         </view>
 
         <view class="lv-sec-t">历史请假 · {{leaveHistCount}} 条</view>
+        <!-- 2026-12-24 方案3：按日期 / 按人双视角（只读派生，不新增弹层） -->
+        <view class="lv-hist-view">
+          <text hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-pressable data-view="date" class="lv-hv-btn {{histView === 'date' ? 'on' : ''}}" catchtap="onHistViewTap">按日期</text>
+          <text hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-pressable data-view="person" class="lv-hv-btn {{histView === 'person' ? 'on' : ''}}" catchtap="onHistViewTap">按人</text>
+        </view>
+        <block wx:if="{{histView === 'person'}}">
+          <view wx:if="{{!leaveHistByPerson.length}}" class="lv-empty">没有可汇总的请假记录</view>
+          <view wx:for="{{leaveHistByPerson}}" wx:key="key" class="lv-person-row" data-key="{{item.key}}" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onHistPersonTap">
+            <text class="lv-person-n">{{item.name}}</text>
+            <text class="lv-person-s">{{item.count}} 次 · 累计 {{item.days}} 天</text>
+          </view>
+        </block>
 
-        <view wx:for="{{leaveHistGroups}}" wx:key="key" wx:for-item="grp" class="lv-hgrp">
+        <view wx:if="{{histView === 'date'}}" wx:for="{{leaveHistGroups}}" wx:key="key" wx:for-item="grp" class="lv-hgrp">
           <view class="lv-hgrp-t">
             <text class="lv-hgrp-date">{{grp.label}}</text>
             <text class="lv-hgrp-c">{{grp.count}} 条</text>
@@ -917,7 +947,7 @@
           </view>
         </view>
 
-        <view wx:if="{{!leaveHistCount}}" class="lv-empty">{{histAny ? '没有符合筛选条件的记录' : '还没有请假记录'}}</view>
+        <view wx:if="{{histView === 'date' && !leaveHistCount}}" class="lv-empty">{{histAny ? '没有符合筛选条件的记录' : '还没有请假记录'}}</view>
       </view>
     </view>
   </bottom-sheet>

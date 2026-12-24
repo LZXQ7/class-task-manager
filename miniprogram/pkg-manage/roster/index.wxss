@@ -1298,3 +1298,25 @@
   margin-left: 10rpx;
   line-height: 1;
 }
+
+/* 2026-12-24 方案3：今日请假汇报复制 + 历史按日期/按人双视角（主题令牌深浅色可读） */
+.lv-today-ops { display: flex; flex-direction: row; margin: 8rpx 0 16rpx; }
+.lv-report-btn {
+  padding: 10rpx 22rpx; border-radius: var(--r-pill);
+  background: var(--brand-light); color: var(--brand);
+  font-size: 23rpx; font-weight: 600;
+}
+.lv-hist-view {
+  display: flex; flex-direction: row; gap: 12rpx; margin: 4rpx 0 18rpx;
+}
+.lv-hv-btn {
+  padding: 8rpx 24rpx; border-radius: var(--r-pill);
+  background: var(--bg-fill); color: var(--text-2); font-size: 23rpx;
+}
+.lv-hv-btn.on { background: var(--brand-light); color: var(--brand); font-weight: 600; }
+.lv-person-row {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+  padding: 20rpx 12rpx; border-bottom: 2rpx solid var(--bg-fill);
+}
+.lv-person-n { font-size: 27rpx; color: var(--text-1); font-weight: 600; }
+.lv-person-s { font-size: 23rpx; color: var(--text-2); }

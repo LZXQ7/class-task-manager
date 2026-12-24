@@ -27,6 +27,8 @@ const motion = require('../../utils/motion');
 const dq = require('../utils/date-quick');
 /** 未绑定名单只读复制文案（2026-12-15）：单一真源，页面只传已过滤名单 */
 const rosterCopy = require('../utils/roster-copy');
+/** 今日请假脱敏汇报 + 历史按人频次汇总（2026-12-24 card#1122 方案3） */
+const leaveSummary = require('../utils/leave-summary');
 
 /**
  * 筛选作用域 → 空态文案（2026-10-24：新增 A/B 组后占位提示要跟着作用域走，
@@ -403,6 +405,9 @@ Page({
     leaveHistGroups: [],
     /** 筛选后的总条数（标题上的数字走它，不走 leaveHistory.length） */
     leaveHistCount: 0,
+    /** 2026-12-24 方案3：历史「按日期 / 按人」视图态 + 按人频次汇总（只读派生） */
+    histView: 'date',
+    leaveHistByPerson: [],
     /**
      * 2026-12-02 需求①：历史记录编辑弹层（有 canLeave 权，点历史行进入）。
      * 字段刻意带 _ed 前缀，与今日登记表单的 leave* 完全隔离，避免两套表单串值。
@@ -894,6 +899,7 @@ Page({
       histPickedNames: pickedNames,
       leaveHistGroups: groups,
       leaveHistCount: rows.length,
+      leaveHistByPerson: leaveSummary.buildPersonSummary(rows),
       histAny: this._historyFiltered()
     }, () => { this._resizeLeaveSheet(); });
   },
@@ -959,12 +965,53 @@ Page({
     this.setData({ histTo: e.detail.value, histRange: '' }, () => this._applyHistoryFilter());
   },
 
-  /** 清空全部筛选（人员多选 / 搜索词 / 日期区间 / 快捷时段一起清） */
+  /** 清空全部筛选（人员多选 / 搜索词 / 日期区间 / 快捷时段一起清；历史视图复位按日期） */
   onHistClear() {
     this.setData({
       histFrom: '', histTo: '', histRange: '', histKw: '',
-      histMembers: [], histCands: [], histCandShow: false
+      histMembers: [], histCands: [], histCandShow: false,
+      histView: 'date'
     }, () => this._applyHistoryFilter());
+  },
+
+  /** 2026-12-24 方案3：历史「按日期 / 按人」双视角切换（只读派生，不重拉接口） */
+  onHistViewTap(e) {
+    const view = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.view) || '') === 'person' ? 'person' : 'date';
+    if (view === this.data.histView) return;
+    this.setData({ histView: view }, () => this._resizeLeaveSheet());
+  },
+
+  /** 点按人汇总行 → 带入该人筛选并切回按日期明细（联动复用既有筛选链） */
+  onHistPersonTap(e) {
+    const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '');
+    const hit = (this.data.leaveHistByPerson || []).find((x) => x.key === key);
+    if (!hit) return;
+    // 保留用户已选的日期条件（histRange/histFrom/histTo），明细与汇总口径一致；
+    // 无 memberId 时同步清空旧 histMembers，避免与旧选人 AND 筛空
+    const patch = {
+      histView: 'date',
+      histKw: '',
+      histCands: [], histCandShow: false
+    };
+    if (hit.memberId) patch.histMembers = [hit.memberId];
+    else { patch.histMembers = []; patch.histKw = hit.name; }
+    this.setData(patch, () => this._applyHistoryFilter());
+  },
+
+  /** 今日请假脱敏汇报一键复制（班委 / 辅导员双弹层同源；catchtap 防误触） */
+  onTodayReportCopy() {
+    const d = this.data;
+    const text = leaveSummary.buildTodayReport({
+      date: util.todayStr(),
+      leaveStat: d.leaveStat,
+      leaveListA: d.leaveViewShow ? d.leaveViewListA : d.leaveListA,
+      leaveListB: d.leaveViewShow ? d.leaveViewListB : d.leaveListB
+    });
+    wx.setClipboardData({
+      data: text,
+      success() { util.toast('今日请假汇报已复制'); },
+      fail(err) { console.error('[leaveSummary] 复制失败', err); util.toast('复制失败，请重试'); }
+    });
   },
 
   /** 人员搜索：出/收候选面板 */
@@ -1161,6 +1208,7 @@ _clockNow() {
     this.setData({
       leaveShow: true,
       leaveTab: 'today',
+      histView: 'date',
       // 开弹层一律从「今日」进，方向类必须清干净（否则会误播一次入场动画）
       leavePane: '',
       leaveStart: today,
@@ -1292,7 +1340,7 @@ _clockNow() {
   },
 
   onLeaveClose() {
-    this.setData({ leaveShow: false });
+    this.setData({ leaveShow: false, histView: 'date' });
   },
 
   /**
@@ -1308,6 +1356,7 @@ _clockNow() {
       this.setData({
         leaveViewShow: true,
         leaveTab: 'today',
+        histView: 'date',
         leavePane: '',
         leaveViewListA: list.filter(x => x.groupTag === 'A'),
         leaveViewListB: list.filter(x => x.groupTag === 'B')
@@ -1318,7 +1367,7 @@ _clockNow() {
   },
 
   onLeaveViewClose() {
-    this.setData({ leaveViewShow: false });
+    this.setData({ leaveViewShow: false, histView: 'date' });
   },
 
   /**

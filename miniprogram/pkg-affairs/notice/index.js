@@ -21,6 +21,8 @@ const noticeTimeline = require('../utils/notice-timeline');
 const unreadCopy = require('../utils/notice-unread-copy');
 // 2026-12-22 方案3：重要通知本机星标收藏（按 classId 分域、仅存数字 ID、对账清理）
 const noticeStar = require('../utils/notice-star');
+// 2026-12-24 方案2：回执已读率进度条 + 跨未读/已读双池拼音秒查（只读展示派生）
+const ackView = require('../utils/notice-ack-view');
 /** 左滑删除区总露出宽度（px，包含删除区本身 + 与卡片的间距；
  *  WXSS 里 .nt-del-zone 实际宽度更小，靠 right 留出间距） */
 const BTN_WIDTH = 88;
@@ -176,6 +178,17 @@ Page({
     ackDetailAcked: [],
     ackDetailLoading: false,
     ackDetailCanCopy: false,
+    /* 2026-12-24 方案2 rework：仅 msgAckDetail 成功回包置 true，加载中/降级绝不刷 100% 绿条 */
+    ackDetailFull: false,
+    ackOverviewText: '已读 0 / 0 人',
+    /* 2026-12-24 方案2：只读派生展示态（绝不回写 ackDetailUnacked / ackDetailAcked 真源） */
+    ackProgressPct: 0,
+    ackProgressText: '暂无回执数据',
+    ackProgressAllRead: false,
+    ackSearchKw: '',
+    ackSearchHits: [],
+    ackSearchCount: 0,
+    ackHasSearch: false,
 
     /* 图片查看器（v0.7.14，截图② Shared-element Image Expansion）：
        点击缩略图 → 图片从缩略图位置连续放大到全屏，关闭时缩回原位置。
@@ -251,7 +264,7 @@ Page({
       this._loadGen = (this._loadGen || 0) + 1;
       this._onlyStarred = false;
       this._starSet = {};
-      this.setData({ ackDetailShow: false, ackDetailCanCopy: false, ackDetailId: 0 });
+      this.setData({ ackDetailShow: false, ackDetailCanCopy: false, ackDetailId: 0, ackDetailFull: false, ackSearchKw: '', ackHasSearch: false, ackSearchHits: [], ackSearchCount: 0 });
       this.setData({ viewClassId: gView, viewClassName: '', navTitle: '通知', onlyStarred: false });
       this.load();
     }
@@ -647,31 +660,62 @@ Page({
     const cachedAcked = keyed(item && item.ackList);
     this.setData({
       ackDetailShow: true, ackDetailId: id, ackDetailTitle: title,
-      ackDetailTab: 'unacked', ackDetailLoading: true,
+      ackDetailTab: 'unacked', ackDetailLoading: true, ackDetailFull: false,
       ackDetailUnacked: [], ackDetailAcked: cachedAcked,
-      ackDetailCanCopy: !!(item && item.canSeeAck)
-    });
+      ackDetailCanCopy: !!(item && item.canSeeAck),
+      ackSearchKw: '', ackHasSearch: false, ackSearchHits: [], ackSearchCount: 0
+    }, () => this._syncAckView());
     api.msgAckDetail(this._noticeArg(id), { toast: false })
       .then((r) => {
         if (!this.data.ackDetailShow || Number(this.data.ackDetailId) !== id) return;
         this.setData({
           ackDetailUnacked: keyed(r && r.unackedList),
           ackDetailAcked: (r && r.ackedList) ? keyed(r.ackedList) : cachedAcked,
-          ackDetailLoading: false
-        });
+          ackDetailLoading: false, ackDetailFull: true
+        }, () => this._syncAckView());
       })
       .catch(() => {
         // 静默降级：保留已有 ackList，仅清加载态（接口未部署 / 网络失败都不打扰用户）
+        // 缺未读名单时 ackDetailFull 保持 false，不标 allRead、不刷 100% 绿条
         if (this.data.ackDetailShow && Number(this.data.ackDetailId) === id) {
-          this.setData({ ackDetailLoading: false });
+          this.setData({ ackDetailLoading: false, ackDetailFull: false }, () => this._syncAckView());
         }
       });
+  },
+  /** 只读派生：已读率进度 + 跨池搜索命中，绝不改 ackDetailUnacked/ackDetailAcked 与未读复制真源 */
+  _syncAckView() {
+    const u = this.data.ackDetailUnacked || [];
+    const a = this.data.ackDetailAcked || [];
+    const found = ackView.searchAckPools(u, a, this.data.ackSearchKw);
+    // 仅完整回包才按双池算进度；加载中 / 降级缺未读名单时绝不把「已读 N / N」误刷成 100% 绿条
+    const full = !!this.data.ackDetailFull;
+    const prog = full ? ackView.ackProgress(a.length, u.length) : {
+      pct: 0, allRead: false, acked: a.length, total: a.length,
+      text: this.data.ackDetailLoading ? '回执加载中…' : ('已读 ' + a.length + ' 人（未读名单暂未加载）')
+    };
+    this.setData({
+      ackProgressPct: prog.pct,
+      ackProgressText: prog.text,
+      ackProgressAllRead: prog.allRead,
+      ackOverviewText: full ? ('已读 ' + prog.acked + ' / ' + prog.total + ' 人') : prog.text,
+      ackSearchHits: found.hits,
+      ackSearchCount: found.count,
+      ackHasSearch: found.hasKw
+    });
+  },
+  /** 跨池搜索输入：命中项合并未读/已读并标徽章（非空时覆盖双段展示） */
+  onAckSearchInput(e) {
+    this.setData({ ackSearchKw: String((e && e.detail && e.detail.value) || '') }, () => this._syncAckView());
+  },
+  /** 一键清空搜索（catchtap 防误触关闭弹层） */
+  onAckSearchClear() {
+    this.setData({ ackSearchKw: '', ackHasSearch: false, ackSearchHits: [], ackSearchCount: 0 }, () => this._syncAckView());
   },
   onAckDetailTab(e) {
     const tab = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.tab) === 'acked' ? 'acked' : 'unacked';
     if (tab !== this.data.ackDetailTab) this.setData({ ackDetailTab: tab });
   },
-  onAckDetailClose() { this.setData({ ackDetailShow: false, ackDetailCanCopy: false }); },
+  onAckDetailClose() { this.setData({ ackDetailShow: false, ackDetailCanCopy: false, ackDetailFull: false, ackSearchKw: '', ackHasSearch: false, ackSearchHits: [], ackSearchCount: 0 }); },
 
   onUnreadCopy() {
     const id = Number(this.data.ackDetailId) || 0;
@@ -740,7 +784,7 @@ Page({
       this._deleting = false;
       this._flyId = null;
       if (this._openId === id) this._openId = null;
-      if (Number(this.data.ackDetailId) === id) this.setData({ ackDetailShow: false, ackDetailCanCopy: false, ackDetailId: 0 });
+      if (Number(this.data.ackDetailId) === id) this.setData({ ackDetailShow: false, ackDetailCanCopy: false, ackDetailId: 0, ackDetailFull: false, ackSearchKw: '', ackHasSearch: false, ackSearchHits: [], ackSearchCount: 0 });
       notice.removeFromCache(id);       // 同步缓存，返回列表页它不会又冒出来
       // 2026-12-01：筛选栏未读数与角标同源，删掉未读后必须立刻重算（M1 同源多点漏改）。
       this._all = (this._all || []).filter((x) => x.id !== id);  // 全量视图也要摘掉，筛选切回来才不会复活

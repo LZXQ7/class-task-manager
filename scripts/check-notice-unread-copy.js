@@ -63,8 +63,11 @@ function judge(S) {
   p(wxml.indexOf('wx:if="{{ackDetailCanCopy}}"') >= 0, 'wxml 复制入口未做 canCopy 门控');
   p(wxml.indexOf('catchtap="onUnreadCopy"') >= 0, '复制入口未接 catchtap（会误触 onOpen 消费未读）');
   p(js.indexOf('ackDetailCanCopy: !!(item && item.canSeeAck)') >= 0, 'onAckDetail 未从 canSeeAck 下发复制权限');
-  p(wxml.indexOf('已读 {{ackDetailAcked.length}} / {{ackDetailAcked.length + ackDetailUnacked.length}} 人') >= 0,
-    '已读概览未与明细同源');
+  // rework：已读概览改由 _syncAckView 从双池同源派生 ackOverviewText，
+  // 加载中/降级不谎报 N/N，完整回包仍与明细同源
+  p(wxml.indexOf('{{ackOverviewText}}') >= 0 &&
+    js.indexOf('ackOverviewText: full ? (') >= 0 && js.indexOf('const full = !!this.data.ackDetailFull;') >= 0,
+    '已读概览未与明细同源（ackOverviewText 派生缺失）');
   p(wxml.indexOf('>已收到 {{item.ackText}}') >= 0, '卡脚已读 x/y 概览被破坏');
 
   // 切班 / 删通知复位

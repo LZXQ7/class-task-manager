@@ -67,7 +67,9 @@ const util = new Function('module',
   'return { todayStr, dateAddDays };')({});
 // 1.0.9.67：历史请假姓名搜索复用 member-search 单一真源（含拼音首字母），注入真函数。
 const ms = require(path.join(ROOT, 'miniprogram/utils/member-search.js'));
-const DEPS = { util, ms };
+// 2026-12-24 方案3：_applyHistoryFilter 新增按人频次汇总派生，注入单一真源（断言只增不减）
+const leaveSummary = require(path.join(ROOT, 'miniprogram/pkg-manage/utils/leave-summary.js'));
+const DEPS = { util, ms, leaveSummary };
 
 /* ================= 假页面 ================= */
 /** 五个方法互相调用（_applyHistoryFilter → _historyFiltered / _histDateLabel → _histWeekday，
@@ -78,7 +80,7 @@ const METHODS = [
   ['_histSub', []],
   ['_histDateLabel', ['util']],
   ['_histMatch', ['ms']],
-  ['_applyHistoryFilter', ['util']]
+  ['_applyHistoryFilter', ['util', 'leaveSummary']]
 ];
 
 function makePage(data, srcOverride) {
@@ -150,6 +152,9 @@ function allAssertions(chk, srcOverride) {
   chk(d.leaveHistGroups[0].key === '2026-10-08' && d.leaveHistGroups[0].count === 3, '首组 = 10-08 且 3 条');
   chk(d.leaveHistCount === 8, '总数 8 条（6 条原始夹具 + 11/21 两条差异探针）');
   chk(d.histAny === false, '未筛选时 histAny = false');
+  // 2026-12-24 方案3：按人频次汇总与筛选切片同源（断言只增不减）
+  chk(Array.isArray(d.leaveHistByPerson) && d.leaveHistByPerson.length === 8 &&
+    d.leaveHistByPerson.every((x) => x.count === 1 && x.days >= 1), '按人频次汇总与筛选切片同源');
   chk(d.leaveHistGroups.map((g) => g.key).join(',') === '2026-10-08,2026-10-07,2026-10-06,2026-10-05,2026-10-02,2026-09-20',
     '组序严格倒序（依赖后端 start_date DESC，代码内不再排一次）');
 

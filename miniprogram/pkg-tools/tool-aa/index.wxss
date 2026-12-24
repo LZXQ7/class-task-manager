@@ -39,3 +39,44 @@
 }
 .aa-btn.ghost { margin-right: 20rpx; border: 1rpx solid var(--line-1); color: var(--text-2); background: var(--fill-soft); }
 .aa-btn.primary { margin-left: 20rpx; color: #FFFFFF; background: var(--brand); }
+
+/* 多笔垫付 + 最少转账结算（2026-12-24 方案1） */
+.aa-mode {
+  display: flex; flex-direction: row; margin: 24rpx 32rpx 0; padding: 6rpx;
+  border-radius: 16rpx; background: var(--fill-soft); border: 1rpx solid var(--line-1);
+}
+.aa-mode-btn {
+  flex: 1; height: 68rpx; line-height: 68rpx; text-align: center;
+  border-radius: 12rpx; font-size: 28rpx; color: var(--text-2);
+}
+.aa-mode-btn.on { color: #FFFFFF; background: var(--brand); font-weight: 600; }
+.aa-ta {
+  width: 100%; min-height: 96rpx; margin-top: 16rpx; padding: 16rpx 20rpx; box-sizing: border-box;
+  border: 1rpx solid var(--line-1); border-radius: 12rpx;
+  background: var(--fill-soft); color: var(--text-1); font-size: 28rpx; line-height: 40rpx;
+}
+.aa-chips { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 16rpx; }
+.aa-chip {
+  display: flex; flex-direction: row; align-items: center; margin: 0 12rpx 12rpx 0;
+  padding: 8rpx 16rpx; border-radius: 999rpx;
+  border: 1rpx solid var(--line-1); background: var(--fill-soft);
+}
+.aa-chip-n { font-size: 24rpx; color: var(--text-1); }
+.aa-chip-x { margin-left: 12rpx; font-size: 28rpx; color: var(--text-3); }
+.aa-payers { flex: 1; overflow-x: auto; white-space: nowrap; }
+.aa-payer-row { display: flex; flex-direction: row; }
+.aa-payer {
+  padding: 10rpx 20rpx; margin-right: 12rpx; border-radius: 999rpx;
+  border: 1rpx solid var(--line-1); background: var(--fill-soft);
+  font-size: 24rpx; color: var(--text-2); white-space: nowrap;
+}
+.aa-payer.on { border-color: var(--brand); color: var(--brand); font-weight: 600; }
+.aa-add {
+  margin-top: 24rpx; height: 72rpx; line-height: 72rpx; text-align: center;
+  border-radius: 12rpx; border: 1rpx solid var(--brand);
+  color: var(--brand); font-size: 28rpx; font-weight: 600;
+}
+.aa-item-l { display: flex; flex-direction: row; align-items: center; }
+.aa-item-r { display: flex; flex-direction: row; align-items: center; }
+.aa-del { margin-left: 16rpx; font-size: 24rpx; color: var(--text-3); }
+.aa-net { font-size: 26rpx; }

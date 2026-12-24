@@ -1,0 +1,259 @@
+#!/usr/bin/env node
+/**
+ * 门禁：AA 分账「多笔垫付 + 最少转账结算」（2026-12-24 · card#1122 方案1）
+ * ============================================================
+ * 静态锁住：单一纯函数真源、零 wx/storage/请求、单笔路径原入口与门禁锚点零回归、
+ *   删人先清绑定明细防孤儿 payerId、复制与删项/删人用 catchtap、脱敏复制零长数字与外链。
+ * 行为回放：真跑 settleMulti / buildMultiCopyText / maskLongDigits（净额代数和恒 0、
+ *   转账合计 = 人均合计 = 总花费、转账笔数 ≤ N-1、3 人 3 笔最少转账、页数上限）与页面态回放。
+ * 变异自证：改坏任一关键锚点必翻红（M2/M5）。
+ * 用法：node scripts/check-aa-multi-settle.js
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.resolve(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const stripJs = (t) => String(t || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+const stripWxml = (t) => String(t || '').replace(/<!--[\s\S]*?-->/g, '');
+
+const REL = {
+  fn: 'miniprogram/pkg-tools/utils/aa-split.js',
+  js: 'miniprogram/pkg-tools/tool-aa/index.js',
+  wxml: 'miniprogram/pkg-tools/tool-aa/index.wxml',
+  wxss: 'miniprogram/pkg-tools/tool-aa/index.wxss'
+};
+const RAW = {};
+Object.keys(REL).forEach((k) => { RAW[k] = read(REL[k]); });
+
+function loadFn(code) {
+  const box = { module: { exports: {} } };
+  box.exports = box.module.exports;
+  vm.runInNewContext(code, box, { filename: 'aa-split.js' });
+  return box.module.exports;
+}
+
+function loadPage(S, modAa) {
+  const box = {
+    module: { exports: {} }, exports: {}, console, Date, Math, Number, String, Object, Array,
+    require: (p) => (p.indexOf('aa-split') >= 0 ? modAa : { rootClass: () => '', mount() {}, unmount() {} }),
+    getApp: () => ({}), wx: {},
+    Page: (def) => { box.__def = def; }
+  };
+  // 用本轮真实源码（支持 S.js 变异）
+  vm.runInNewContext(S.js, box, { filename: 'tool-aa/index.js' });
+  const def = box.__def;
+  const page = Object.assign({}, def);
+  page.data = Object.assign({}, def.data);
+  page.setData = function (patch, cb) { Object.assign(this.data, patch); if (typeof cb === 'function') cb.call(this); };
+  return { def, page };
+}
+
+function judge(S) {
+  const out = [];
+  const p = (c, m) => { if (!c) out.push(m); };
+  const js = stripJs(S.js);
+  const wxml = stripWxml(S.wxml);
+
+  // ① 单一真源与零运行时依赖
+  p(S.fn.indexOf('function settleMulti(') >= 0 && S.fn.indexOf('function buildMultiCopyText(') >= 0 &&
+    S.fn.indexOf('function normalizeNames(') >= 0 && S.fn.indexOf('function maskLongDigits(') >= 0,
+  'aa-split 缺多笔结算真源函数');
+  p(!/\b(wx\.|require\(|api\.|getApp\(|setStorage|getStorage)/.test(S.fn), '多笔真源引入运行时依赖');
+  p(S.js.indexOf("require('../utils/aa-split')") >= 0 && js.indexOf('aa.settleMulti(') >= 0 &&
+    js.indexOf('aa.buildMultiCopyText(') >= 0 && js.indexOf('aa.normalizeNames(') >= 0,
+  'AA 页未调用多笔结算真源');
+  p(!/\b(api\.|request\(|getStorage|setStorage)/.test(js), 'AA 页含请求或持久化（应纯本地）');
+
+  // ② 单笔路径零回归
+  p(js.indexOf('aa.toCents(') >= 0 && js.indexOf('aa.split(') >= 0 && js.indexOf('aa.buildCopyText(') >= 0,
+  '单笔均摊路径被误伤');
+  p(wxml.indexOf('type="digit"') >= 0 && wxml.indexOf('type="number"') >= 0 &&
+    wxml.indexOf('catchtap="onCopy"') >= 0 && wxml.indexOf('catchtap="onClear"') >= 0,
+  '单笔入口/复制清空 catchtap 被误伤');
+  p(wxml.indexOf('mode === \'single\'') >= 0 && wxml.indexOf('data-mode="multi"') >= 0,
+  '单笔/多笔轻切换入口缺失');
+  p(wxml.indexOf('catchtap="onMultiItemDel"') >= 0 && wxml.indexOf('catchtap="onMultiMemberDel"') >= 0 &&
+    wxml.indexOf('catchtap="onMultiItemAdd"') >= 0, '多笔增删明细/成员未接 catchtap');
+  p(S.wxss.indexOf('var(--brand)') >= 0 && S.wxss.indexOf('var(--text-1)') >= 0 && S.wxss.indexOf('var(--fill-soft)') >= 0,
+  '多笔样式未用主题令牌');
+  p(!/AI|智能/.test(wxml + js), '界面或逻辑出现技术字眼');
+  p(!/https?:\/\/|收款码|二维码/.test(wxml + js), '出现外链或收款码字样');
+
+  // ③ 删人先清绑定明细（防孤儿 payerId）
+  const delMember = (js.match(/onMultiMemberDel\(e\)\s*\{([\s\S]*?)\n  \}/) || [])[1] || '';
+  p(delMember.indexOf('it.payerId !== id') >= 0 && delMember.indexOf('m.id !== id') >= 0,
+  '删成员未先清其绑定明细');
+  const namesInput = (js.match(/onMultiNamesInput\(e\)\s*\{([\s\S]*?)\n  \}/) || [])[1] || '';
+  p(namesInput.indexOf('validIds[it.payerId]') >= 0, '改名册未清已删成员的孤儿明细');
+  const clearBody = (js.match(/onClear\(\)\s*\{([\s\S]*?)\n  \}/) || [])[1] || '';
+  p(clearBody.indexOf("multiTotalText: '0.00'") >= 0 && clearBody.indexOf("multiPerText: '0.00'") >= 0 &&
+    clearBody.indexOf("multiTransferSumText: '0.00'") >= 0, '清空未复位多笔文案（残留脏金额）');
+  // rework 7 项前 5 项静态锁：去重 / 单一分隔符真源 / 字符串 payerId / 降序贪心
+  p(S.fn.indexOf('if (v && !seen[v])') >= 0 && S.fn.indexOf('seen[v] = true;') >= 0,
+  'normalizeNames 未按首次出现顺序去重');
+  p(namesInput.indexOf('aa.normalizeNames(raw)') >= 0 && namesInput.indexOf('raw.split(') < 0,
+  '改名册未直接传 raw 给单一真源 normalizeNames（分隔符漂移 M1）');
+  p(namesInput.indexOf("String(this.data.multiPayerId || '')") >= 0 && namesInput.indexOf('validIds[payerId]') >= 0 &&
+    js.indexOf("multiPayerId: ''") >= 0, '选中垫付人未走字符串口径（编辑成员即被重置）');
+  p(S.fn.indexOf('creditors.sort((a, b) => b.left - a.left)') >= 0 &&
+    S.fn.indexOf('debtors.sort((a, b) => b.left - a.left)') >= 0, '贪心撮合未按金额降序排序');
+
+  // ④ 行为回放：纯函数不变量
+  const m = loadFn(S.fn);
+  const names = ['甲', '乙', '丙'];
+  const items = [
+    { payer: '甲', cents: 3000, reason: '午餐' },
+    { payer: '乙', cents: 1500, reason: '打车' },
+    { payer: '丙', cents: 1500, reason: '饮料' }
+  ];
+  const r = m.settleMulti(names, items);
+  p(!!r, 'settleMulti 正常输入返回空');
+  p(r.totalCents === 6000 && r.perCents === 2000 && r.remainder === 0, '总花费/人均计算错误（6000/3=2000）');
+  const netSum = r.shares.reduce((a, b) => a + b.netCents, 0);
+  const paidSum = r.shares.reduce((a, b) => a + b.paidCents, 0);
+  const fairSum = r.shares.reduce((a, b) => a + b.fairCents, 0);
+  const posSum = r.shares.reduce((a, b) => a + Math.max(0, b.netCents), 0);
+  p(netSum === 0, '净额代数和不为 0（' + netSum + '）');
+  p(paidSum === r.totalCents && fairSum === r.totalCents, '实付/应担合计不等于总花费（守恒破坏）');
+  p(r.transferSumCents === posSum, '转账合计不等于应收方净额之和（守恒破坏）');
+  p(r.transferCount <= names.length - 1, '转账笔数超过 N-1（' + r.transferCount + '）');
+  // 甲垫3000/乙1500/丙1500，人均2000 ⇒ 甲净+1000（应收）、乙丙各-500（各付500给甲）
+  p(r.transferCount === 2 && r.transfers.every((t) => t.to === '甲' && t.cents === 500),
+  '3 人 3 笔（甲垫30/乙15/丙15）应为 2 笔各「乙/丙转给甲 5.00 元」');
+  p(r.shares[0].netCents === 1000 && r.shares[1].netCents === -500 && r.shares[2].netCents === -500,
+  '每人净额错误（甲+1000/乙-500/丙-500）');
+
+  // 余额余数分给前 N 人，守恒仍成立
+  const rRem = m.settleMulti(['甲', '乙', '丙'], [{ payer: '甲', cents: 1000 }]);
+  p(rRem.perCents === 333 && rRem.remainder === 1 && rRem.shares[0].fairCents === 334 &&
+    rRem.shares[1].fairCents === 333 && rRem.shares[2].fairCents === 333, '余数分未给前 N 人');
+  const remPos = rRem.shares.reduce((a, b) => a + Math.max(0, b.netCents), 0);
+  p(rRem.shares.reduce((a, b) => a + b.fairCents, 0) === 1000 && rRem.transferSumCents === remPos,
+  '余数场景守恒破坏');
+  p(rRem.transferCount === 2 && rRem.transferCount <= 2, '余数场景转账笔数应 ≤ N-1=2');
+
+  // 全平账 / 多笔复杂场景
+  const rEven = m.settleMulti(['甲', '乙'], [{ payer: '甲', cents: 1000 }, { payer: '乙', cents: 1000 }]);
+  p(rEven.transferCount === 0 && rEven.transferSumCents === 0, '已平账仍生成转账');
+  const rBig = m.settleMulti(['a', 'b', 'c', 'd', 'e'], [
+    { payer: 'a', cents: 999 }, { payer: 'b', cents: 1201 }, { payer: 'c', cents: 500 }, { payer: 'd', cents: 2300 }
+  ]);
+  const bigPos = rBig.shares.reduce((a, b) => a + Math.max(0, b.netCents), 0);
+  p(rBig.shares.reduce((a, b) => a + b.netCents, 0) === 0 && rBig.transferSumCents === bigPos &&
+    rBig.transferCount <= 4, '5 人复杂场景守恒或笔数失败');
+
+  // 归一化与 fail-closed
+  p(m.normalizeNames(['甲', ' ', '乙']).length === 2, '2 位成员归一失败');
+  // rework：首次出现顺序去重、空格分隔单一真源、去重后 <2 人 fail-closed
+  p(JSON.stringify(m.normalizeNames(['甲', '甲', '乙'])) === '["甲","乙"]', '重名未去重（财务守恒崩塌）');
+  p(JSON.stringify(m.normalizeNames('甲 乙 丙')) === '["甲","乙","丙"]', '空格分隔归一失败（分隔符漂移）');
+  p(m.normalizeNames('甲 甲').length === 0, '去重后不足 2 人未 fail-closed');
+  const dupRes = m.settleMulti(['甲', '甲', '乙'], [{ payer: '甲', cents: 300 }]);
+  p(dupRes && dupRes.names.length === 2 && dupRes.totalCents === 300 &&
+    dupRes.shares.reduce((a, b) => a + b.paidCents, 0) === 300 &&
+    dupRes.shares.reduce((a, b) => a + b.netCents, 0) === 0, '重名入参破坏财务守恒');
+  // 4 人净额 [+50,+150,-150,-50] 对称用例应仅 2 笔（降序贪心）
+  const sym = m.settleMulti(['a', 'b', 'c', 'd'], [
+    { payer: 'a', cents: 250 }, { payer: 'b', cents: 350 },
+    { payer: 'c', cents: 50 }, { payer: 'd', cents: 150 }
+  ]);
+  p(sym.shares.map((s) => s.netCents).join(',') === '50,150,-150,-50' &&
+    sym.transferCount === 2 && sym.transferSumCents === 200 &&
+    sym.shares.reduce((a, b) => a + b.netCents, 0) === 0, '4 人对称净额未跑出最优 2 笔（贪心未排序）');
+  p(m.normalizeNames(['甲']).length === 0 && m.normalizeNames([]).length === 0, '少于 2 人未 fail-closed');
+  const many = [];
+  for (let i = 0; i < 25; i++) many.push('人' + i);
+  p(m.normalizeNames(many).length === 20, '超过 20 人未截断');
+  const manyItems = [];
+  for (let i = 0; i < 40; i++) manyItems.push({ payer: '甲', cents: 100 });
+  p(m.settleMulti(['甲', '乙'], manyItems).items.length === 30, '超过 30 笔未截断');
+  p(m.settleMulti(['甲', '乙'], [{ payer: '不存在', cents: 100 }]).totalCents === 0, '孤儿 payer 未被忽略');
+  p(m.settleMulti(['甲', '乙'], [{ payer: '甲', cents: -100 }]).totalCents === 0, '负数金额未被拦');
+
+  // 脱敏复制：连续 6+ 位数字打码、零 undefined / 外链
+  const txt = m.buildMultiCopyText(r);
+  p(txt.indexOf('乙 转给 甲 5.00 元') >= 0 && txt.indexOf('3 人 / 3 笔') >= 0, '复制文案缺关键结算行');
+  p(txt.indexOf('undefined') < 0 && !/https?:\/\//.test(txt), '复制文案含 undefined 或外链');
+  const dirty = m.buildMultiCopyText(m.settleMulti(['甲'], []) || m.settleMulti(['甲', '乙'], [
+    { payer: '甲', cents: 1000, reason: '手机号13812345678 学号20261234' }
+  ]));
+  p(dirty.indexOf('13812345678') < 0 && dirty.indexOf('20261234') < 0 && !/\d{6,}/.test(dirty),
+  '连续 6+ 位数字未打码（学号/手机号泄漏）');
+  p(m.maskLongDigits('ab1234567cd') === 'ab12**67cd', '长数字打码口径错误');
+  p(m.maskLongDigits('3.34') === '3.34', '金额小数被误打码');
+
+  // ⑤ 页面态回放：删成员先清明细 + 重算
+  const { def, page } = loadPage(S, m);
+  page.setData({
+    mode: 'multi',
+    multiMembers: [{ id: 'm0', name: '甲' }, { id: 'm1', name: '乙' }, { id: 'm2', name: '丙' }],
+    multiNamesInput: '甲、乙、丙',
+    multiPayerId: 'm0',
+    multiItems: [
+      { id: 'i1', payerId: 'm0', payer: '甲', cents: 3000, amountText: '30.00', reason: '' },
+      { id: 'i2', payerId: 'm1', payer: '乙', cents: 1500, amountText: '15.00', reason: '' }
+    ]
+  });
+  def._recomputeMulti.call(page);
+  p(page.data.multiTransferCount === 1 && page.data.multiTransferSumText === '15.00', '页面多笔结算回放错误');
+  def.onMultiMemberDel.call(page, { currentTarget: { dataset: { id: 'm1' } } });
+  p(page.data.multiMembers.length === 2 && page.data.multiItems.length === 1 &&
+    page.data.multiItems[0].payerId === 'm0', '删成员未同步清除其绑定明细（孤儿 payerId）');
+  // 删人后仅剩甲(3000)/丙(0)，总 3000 人均 1500 ⇒ 应收方净额 1500，1 笔转账守恒
+  p(page.data.multiTransferSumCents === 1500 && page.data.multiTotalCents === 3000 && page.data.multiTransferCount === 1,
+  '删人重算后转账不守恒');
+  // rework 页面态回放：空格分隔、重名去重、选中垫付人不被重置、清空归零
+  def.onMultiNamesInput.call(page, { detail: { value: '甲 乙 丙' } });
+  p(page.data.multiMembers.length === 3, '页面空格分隔成员归一失败');
+  def.onMultiPayerTap.call(page, { currentTarget: { dataset: { id: 'm1_乙' } } });
+  p(page.data.multiPayerId === 'm1_乙', '选择垫付人失败');
+  def.onMultiNamesInput.call(page, { detail: { value: '甲 乙 丙 丁' } });
+  p(page.data.multiPayerId === 'm1_乙' && page.data.multiMembers.length === 4,
+  '编辑成员把选中垫付人重置回首位（字符串 id 被 Number 强转）');
+  def.onMultiNamesInput.call(page, { detail: { value: '甲、甲、乙、丙、丁' } });
+  p(page.data.multiMembers.length === 4 && page.data.multiPayerId === 'm1_乙',
+  '页面重名未去重或垫付人错乱');
+  def.onClear.call(page);
+  p(page.data.multiTotalText === '0.00' && page.data.multiPerText === '0.00' &&
+    page.data.multiTransferSumText === '0.00' && page.data.multiPayerId === '',
+  '清空后残留多笔脏文案或垫付人');
+
+  return out;
+}
+
+const fails = judge(RAW);
+if (fails.length) {
+  console.error('[check-aa-multi-settle] FAIL ' + fails.length + ':');
+  fails.forEach((f) => console.error('  - ' + f));
+  process.exit(1);
+}
+
+function mutate(name, patch) {
+  const S = Object.assign({}, RAW);
+  patch(S);
+  let f;
+  try { f = judge(S); } catch (e) { return; }
+  if (!f.length) { console.error('[check-aa-multi-settle] 变异未翻红: ' + name); process.exit(1); }
+}
+mutate('真源缺 settleMulti', (S) => { S.fn = S.fn.replace('function settleMulti(', 'function _settleMulti('); });
+mutate('净额改反向', (S) => { S.fn = S.fn.replace('netCents: (paid[name] || 0) - fairCents', 'netCents: fairCents - (paid[name] || 0)'); });
+mutate('余数分给后 N 人', (S) => { S.fn = S.fn.replace('const fairCents = perCents + (i < remainder ? 1 : 0);', 'const fairCents = perCents + (i >= n - remainder ? 1 : 0);'); });
+mutate('转账额不取最小', (S) => { S.fn = S.fn.replace('const amt = Math.min(c.left, d.left);', 'const amt = c.left;'); });
+mutate('复制不打码长数字', (S) => { S.fn = S.fn.replace('return maskLongDigits(lines.join(\'\\n\'));', 'return lines.join(\'\\n\');'); });
+mutate('页面删人未清明细', (S) => { S.js = S.js.replace('it.payerId !== id', 'true'); });
+mutate('页面改名册未清孤儿', (S) => { S.js = S.js.replace('!!validIds[it.payerId]', 'true'); });
+mutate('页面未调 settleMulti', (S) => { S.js = S.js.replace('aa.settleMulti(', 'aa._settleMulti('); });
+mutate('WXML 切换改 bindtap', (S) => { S.wxml = S.wxml.replace('catchtap="onMultiItemDel"', 'bindtap="onMultiItemDel"'); });
+mutate('页面引入持久化', (S) => { S.js = S.js.replace('  onModeTap(e) {', '  onModeTap(e) { wx.setStorageSync("k", 1);'); });
+mutate('normalizeNames 去掉去重', (S) => { S.fn = S.fn.replace('if (v && !seen[v])', 'if (v)'); });
+mutate('改名册退回页面 split', (S) => { S.js = S.js.replace('aa.normalizeNames(raw)', "aa.normalizeNames(raw.split(/[\\n,，、;；]+/))"); });
+mutate('垫付人退回 Number 强转', (S) => { S.js = S.js.replace("String(this.data.multiPayerId || '')", 'Number(this.data.multiPayerId) || 0'); });
+mutate('清空漏清 multiTotalText', (S) => { S.js = S.js.replace(/multiTotalText: '0\.00'/g, "multiTotalText: '90.00'"); });
+mutate('清空漏清 multiPerText', (S) => { S.js = S.js.replace(/multiPerText: '0\.00'/g, "multiPerText: '30.00'"); });
+mutate('清空漏清 multiTransferSumText', (S) => { S.js = S.js.replace(/multiTransferSumText: '0\.00'/g, "multiTransferSumText: '60.00'"); });
+mutate('贪心撮合不再降序排序', (S) => { S.fn = S.fn.replace('creditors.sort((a, b) => b.left - a.left);', ''); });
+
+console.log('[check-aa-multi-settle] PASS — 静态断言 + 行为回放 + 18 组变异自证全绿');
