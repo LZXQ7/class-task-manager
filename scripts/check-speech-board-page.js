@@ -29,6 +29,9 @@ function check(cond, msg) {
 }
 
 const F = {
+  homeW: 'miniprogram/pages/home/index.wxml',
+  timetableW: 'miniprogram/pages/timetable/index.wxml',
+  classinfoW: 'miniprogram/pages/classinfo/index.wxml',
   mineW: 'miniprogram/pages/mine/index.wxml',
   mineJ: 'miniprogram/pages/mine/index.js',
   dutyW: 'miniprogram/pages/duty/index.wxml',
@@ -37,6 +40,9 @@ const F = {
   speechJ: 'miniprogram/pkg-manage/speech/index.js',
   appJson: 'miniprogram/app.json'
 };
+/* 5 个常驻自定义悬浮底栏（custom-tab-bar）的 Tab 页：
+   <bottom-sheet> 必须保留 tabbar 让位，绝不可写死 tabbar="{{false}}" 致内容落入底栏遮挡区（M1 反向锁）。 */
+const TAB_WXML = ['homeW', 'timetableW', 'classinfoW', 'dutyW', 'mineW'];
 const SRC = {};
 Object.keys(F).forEach((k) => { SRC[k] = exists(F[k]) ? read(F[k]) : ''; });
 
@@ -78,10 +84,18 @@ function evalAll(s) {
     && /bindtap="onPublish"/.test(sw) && /bindtap="onUnpublish"/.test(sw);
   const registered = require('./lib/mp-paths').allAppPages(aj).indexOf('pkg-manage/speech/index') >= 0;
 
+  /* ⑤ Tab 页 bottom-sheet 底栏让位反向锁（断言只增不减）：
+     剥注释后逐页核对每页确有 <bottom-sheet>，且无一处写死 tabbar="{{false}}"；
+     只锁 5 个 Tab 页，不影响分包内非 Tab 页的合法贴底用法。 */
+  const tabSheets = TAB_WXML.map(k => stripXml(s[k]));
+  const tabHasSheets = tabSheets.every(w => (w.match(/<bottom-sheet\b/g) || []).length > 0);
+  const tabSheetsNoTabbarFalse = tabHasSheets
+    && tabSheets.every(w => w.indexOf('tabbar="{{false}}"') < 0);
+
   return {
     mineValueDuty, mineTagManual, mineSpeechEntry, mineGoSpeech, mineCanSpeechData,
     dutyActionData, dutyTapOpensAction, dutyActionMethods, dutyActionSheetW, dutyNoNativeSheet,
-    spReadBoard, spWrites, spAddRemove, spWxmlOps, registered
+    spReadBoard, spWrites, spAddRemove, spWxmlOps, registered, tabHasSheets, tabSheetsNoTabbarFalse
   };
 }
 
@@ -108,7 +122,11 @@ check(S.spAddRemove, '有 onAdd / _removeSpeech 增删处理');
 check(S.spWxmlOps, '页面有添加 / 成员 / 发布 / 撤回按钮');
 check(S.registered, 'app.json 注册 pkg-manage/speech/index');
 
-console.log('\n── ④ 变异自证（改坏 → 判据必须翻红）');
+console.log('\n── ④ Tab 页 bottom-sheet 底栏让位反向锁（1.0.9.75，防 M1 同源漏改）');
+check(S.tabHasSheets, '5 个 Tab 页均含 <bottom-sheet>（防空串假绿）');
+check(S.tabSheetsNoTabbarFalse, '5 个 Tab 页 bottom-sheet 均无 tabbar="{{false}}"（悬浮底栏让位同源）');
+
+console.log('\n── ⑤ 变异自证（改坏 → 判据必须翻红）');
 const MUT = [
   { name: '更多页文案退回「手动排班」', probe: 'mineValueDuty', file: 'mineW',
     from: '<text class="mn-row-text">值日排班</text>', to: '<text class="mn-row-text">手动排班</text>' },
@@ -126,7 +144,10 @@ const MUT = [
     from: 'api.speechAdd({ week: this.data.week, sessionId: session.sessionId, memberId })',
     to: 'Promise.resolve()' },
   { name: 'app.json 删掉演讲排班页注册', probe: 'registered', file: 'appJson',
-    from: ',\n        "speech/index"', to: '' }
+    from: ',\n        "speech/index"', to: '' },
+  { name: '演讲动作菜单 tabbar="{{false}}" 误关底栏让位（M1 复发）', probe: 'tabSheetsNoTabbarFalse', file: 'dutyW',
+    from: 'title="{{spActionTarget ? spActionTarget.name : \'演讲安排\'}}" bind:close="onSpActionClose"',
+    to: 'title="{{spActionTarget ? spActionTarget.name : \'演讲安排\'}}" tabbar="{{false}}" bind:close="onSpActionClose"' }
 ];
 
 MUT.forEach((mu) => {

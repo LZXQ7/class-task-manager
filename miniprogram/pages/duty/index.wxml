@@ -803,7 +803,7 @@
   </bottom-sheet>
 
   <!-- ===== 演讲：点人名动作菜单（1.0.8.67）：取消该场 / 换人 ===== -->
-  <bottom-sheet show="{{spActionShow}}" title="{{spActionTarget ? spActionTarget.name : '演讲安排'}}" tabbar="{{false}}" bind:close="onSpActionClose">
+  <bottom-sheet show="{{spActionShow}}" title="{{spActionTarget ? spActionTarget.name : '演讲安排'}}" bind:close="onSpActionClose">
     <view class="dt-group">
       <view data-pressable class="dt-group-row" hover-class="tap-hover" hover-start-time="0" hover-stay-time="60" bindtap="onSpActionReassign">
         <view class="dt-row-info"><text class="dt-row-name">换人</text><text class="dt-row-sub">从全班选一位同学替换</text></view>

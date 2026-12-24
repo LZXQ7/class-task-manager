@@ -109,6 +109,35 @@ function fails(S) {
   const txtOld = m.shuffleText('随机排序', 'group', groups, '2026-12-23 09:00');
   need(txtOld.indexOf('· 张三\n') >= 0 && txtOld.indexOf('（组长）') < 0, '无组长时与旧版文案不一致');
 
+  /* 2026-12-24 M5：抽组长后三类跨组互换，均须保持每非空组严格 1 位组长、
+     无 leader:undefined 脏键、原入参零污染、复制文本每组恰 1 个「（组长）」。 */
+  const lead0 = m.pickGroupLeaders(groups, () => 0.01); // 第1组 leader=张三(0,0)，第2组 leader=赵六(1,0)
+  const leadSnap = JSON.stringify(lead0);
+  function assertSwapInvariant(res, label, aIdx, aId, bIdx, bId) {
+    need(JSON.stringify(lead0) === leadSnap, label + '：污染了入参');
+    need(res[0].list.length === 3 && res[1].list.length === 2 && res[2].list.length === 0,
+      label + '：破坏各组人数均衡');
+    need(res[0].list.filter(x => x.leader).length === 1 && res[1].list.filter(x => x.leader).length === 1
+      && res[2].list.filter(x => x.leader).length === 0, label + '：未保持每非空组严格 1 位组长');
+    need(!res.some(g => g.list.some(x => Object.prototype.hasOwnProperty.call(x, 'leader') && x.leader === undefined)),
+      label + '：存在 leader:undefined 脏键');
+    need(res[0].list[aIdx].id === aId && res[1].list[bIdx].id === bId, label + '：成员身份未随人互换');
+    const t = m.shuffleText('随机排序', 'group', res, '2026-12-24 09:00');
+    need((t.match(/（组长）/g) || []).length === 2, label + '：复制文本（组长）数量 ≠ 非空组数');
+  }
+  assertSwapInvariant(m.swapGroupMembers(lead0, { gi: 0, ri: 0 }, { gi: 1, ri: 1 }), '组长↔非组长', 0, 'e', 1, 'a');
+  assertSwapInvariant(m.swapGroupMembers(lead0, { gi: 0, ri: 0 }, { gi: 1, ri: 0 }), '组长↔组长', 0, 'd', 0, 'a');
+  assertSwapInvariant(m.swapGroupMembers(lead0, { gi: 0, ri: 1 }, { gi: 1, ri: 1 }), '非组长↔非组长', 1, 'e', 1, 'b');
+  const withDone = m.pickGroupLeaders([
+    { title: '第1组', list: [{ id: 'a', name: '张三', done: true }, { id: 'b', name: '李四' }] },
+    { title: '第2组', list: [{ id: 'd', name: '赵六' }, { id: 'e', name: '孙七' }] }
+  ], () => 0.01);
+  const doneSwap = m.swapGroupMembers(withDone, { gi: 0, ri: 0 }, { gi: 1, ri: 1 });
+  need(doneSwap[0].list[0].done === undefined && doneSwap[1].list[1].done === true,
+    'done 勾选态未随个人走');
+  need(doneSwap[0].list[0].leader === true && !Object.prototype.hasOwnProperty.call(doneSwap[1].list[1], 'leader'),
+    '组长归属未留在原组槽位（或写了脏键）');
+
   // 行为回放：页面关键方法体
   const bodies = {
     leader: methodBody(js, 'onLeaderTap'),
@@ -187,7 +216,9 @@ variant('抽组长按钮误触勾选', V => { V.wxml = V.wxml.replace('catchtap=
 variant('组长标不再显示', V => { V.wxml = V.wxml.replace("{{it.leader ? '（组长）' : ''}}", ''); });
 variant('重抽不清旧 leader（旧组长残留）', V => { V.rt = V.rt.replace('else delete next.leader;', 'else next.leader = it.leader;'); });
 variant('开只看未完成误改 leaderOn', V => { V.js = V.js.replace('? { onlyUndone: true, swapMode: false, swapFirst: null }', '? { onlyUndone: true, leaderOn: false, swapMode: false, swapFirst: null }'); });
+variant('跨组互换退回直接交换整个人对象（组长随人漂移）', V => { V.rt = V.rt.replace(/const fromA = la\[ia\], fromB = lb\[ib\];[\s\S]*?lb\[ib\] = nextB;/, 'const tmp = la[ia]; la[ia] = lb[ib]; lb[ib] = tmp;'); });
+variant('无组长槽位写 leader:undefined 脏键', V => { V.rt = V.rt.replace('else delete nextA.leader;', 'else nextA.leader = undefined;'); });
 
-console.log('变异自证：' + caught + '/12 抓到');
-if (base.length || caught !== 12) { console.log('[FAIL] 抽组长与互换门禁未通过'); process.exit(1); }
+console.log('变异自证：' + caught + '/14 抓到');
+if (base.length || caught !== 14) { console.log('[FAIL] 抽组长与互换门禁未通过'); process.exit(1); }
 console.log('[PASS] 抽组长与互换门禁 静态 + 行为回放 + 变异自证 全部通过');

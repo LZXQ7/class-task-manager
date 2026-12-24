@@ -234,7 +234,9 @@ function pickGroupLeaders(groups, rnd) {
 
 /**
  * 2026-12-23 方案3：两两跨组微调互换（a/b = {gi, ri}）。
- * 严格校验不同组索引与合法下标；返回新数组不改入参、各组人数守恒（交换整个人对象含 leader 标）。
+ * 严格校验不同组索引与合法下标；返回新数组不改入参、各组人数守恒。
+ * 互换双方成员身份与个人状态（含 done），但 leader 归属留在各自原组槽位，
+ * 保证抽组长后任意跨组互换仍使每非空组严格仅 1 位组长（M5）；无 leader 时 delete，绝不写脏键。
  * 非法入参一律原样返回副本，fail-closed 防串组（M3/M5）。
  */
 function swapGroupMembers(groups, a, b) {
@@ -245,9 +247,15 @@ function swapGroupMembers(groups, a, b) {
   if (ga === gb || ga < 0 || gb < 0 || ga >= list.length || gb >= list.length) return list;
   const la = list[ga].list, lb = list[gb].list;
   if (ia < 0 || ia >= la.length || ib < 0 || ib >= lb.length) return list;
-  const tmp = la[ia];
-  la[ia] = lb[ib];
-  lb[ib] = tmp;
+  const fromA = la[ia], fromB = lb[ib];
+  const nextA = Object.assign({}, fromB);
+  const nextB = Object.assign({}, fromA);
+  if (fromA.leader) nextA.leader = true;
+  else delete nextA.leader;
+  if (fromB.leader) nextB.leader = true;
+  else delete nextB.leader;
+  la[ia] = nextA;
+  lb[ib] = nextB;
   return list;
 }
 

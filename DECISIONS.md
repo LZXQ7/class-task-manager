@@ -20,6 +20,17 @@
 
 ---
 
+## 2026-12-24 · 值日演讲动作菜单恢复底栏让位 + 随机分组跨组互换保持每组唯一组长
+
+- **需求原话**：本机 `miniprogram.bug daily-bug`（`daily-bug-20261224-1`）每日定时只读 Bug 巡检派单（基线 `main = 1d53708` / v1.0.9.74）：「修复值日页演讲动作菜单误关底栏让位遮挡取消按钮（M1）及随机分组跨组互换破坏每组唯一组长不变量（M5）」。巡检已明确根因与方案，属新规 1「每日巡检已明确根因的自动化修复单」，直接开工、不重复弹 ask。
+- **我理解的口径**：两处纯前端缺陷一并最小化修复。① `miniprogram/pages/duty/index.wxml:806` 的 `spActionShow` 演讲动作菜单误写 `tabbar="{{false}}"` 且未隐藏常驻自定义悬浮底栏（custom-tab-bar 98rpx≈49px），同页其余 10 个 `<bottom-sheet>` 均开启 tabbar 让位；移除该属性回归默认 true，使内层 `.sheet-body-inner` 的 `safeBottom + tabbarPx` 留白生效，第 3 项「取消该场」不再落入悬浮导航栏遮挡区、也不易误触切 Tab。② `miniprogram/pkg-tools/utils/random-tools.js` 的 `swapGroupMembers` 直接交换含 `leader` 的整个人对象，抽组长后跨组互换会出现「某组 0 组长、另一组 2 组长」；改为克隆交换双方后互换成员身份与个人状态（含 `done`），但把原 `la[ia].leader` / `lb[ib].leader` 归属保留在各自原组槽位（无 leader 则 `delete`，绝不写 `leader:undefined`），使每非空组恒严格 1 位组长。同步补强 `check-speech-board-page.js`（Tab 页 bottom-sheet 禁 `tabbar="{{false}}"` 反向断言）与 `check-shuffle-leader-swap.js`（三类跨组互换回放 + 变异自证）。
+  - **跨领域最优解对标**：①对标移动端 Bottom Sheet「悬浮导航栏让位由容器统一推导」范式——候选 A「给 `.dt-group` 手动加高底部 padding」会与同页 10 个弹层产生第二套留白口径（M1 同源多点漏改）且跨机型/安全区仍不准，否；候选 B「隐藏 bottom-sheet 期间同时隐藏自定义 tabbar」牵动全局导航状态语义、代价大，否；取候选 C「移除误写的 `tabbar="{{false}}"` 回归组件默认 true」，与同页其余弹层严格同源、零运行时开销。②对标组织/排班系统「组长是组内角色槽位，不是人的固有属性」——跨组互换微调的是「谁在哪个组」，组内角色编制（每非空组 1 位）不随人员流动增减；候选 A「互换后按组重抽组长」会无故改选未参与互换的人、体验突兀，否；候选 B「只禁止组长参与互换」牺牲功能、且非组长互换仍可能因 done 等状态漂移，否；取候选 C「组长归属留在原组槽位、身份与个人状态随人走」，人数守恒且不变量恒立。
+  - **二三阶推演**：二阶——①仅恢复 `bottom-sheet` 内层 `safeBottom + tabbarPx` 留白，`onSpActionReassign`/`onSpActionExchange`/`onSpActionRemove` 事件、权限与演示态逻辑一字不动，主包净减约 18 B；②未抽组长时两边均无 leader、行为与旧版 100% 一致，`done` 勾选态随个人走，人数守恒与 fail-closed 越界拒收不变，改动全落 `pkg-tools` 分包、主包 0 B 增量。三阶——`check-speech-board-page.js` 反向断言仅锁定 5 个 Tab 页（home/timetable/classinfo/duty/mine）的 `<bottom-sheet>` 不得出现 `tabbar="{{false}}"`（不放宽分包内非 Tab 页的合法用法），`check-shuffle-leader-swap.js` 回放「组长↔非组长 / 组长↔组长 / 非组长↔非组长」三类跨组互换并验每非空组严格 1 位组长、无 `leader:undefined` 脏键、原入参零污染、复制文本每组恰 1 个「（组长）」，两门禁补内存变异自证钉成反向锁（断言只增不减）；零云函数/数据库/接口/权限/埋点键/线上写动作。
+- **触发文件**：`miniprogram/pages/duty/index.wxml`、`scripts/check-speech-board-page.js`、`scripts/check-shuffle-leader-swap.js`、`miniprogram/pkg-tools/utils/random-tools.js`；文档 `DECISIONS.md`（本条）／`CHANGELOG.md`／`outputs/v1.0.9.75-更新说明.md`／`HANDOFF.md`。
+- **确认结果**：每日定时只读 Bug 巡检已明确根因与方案、非外部直投且风险可控，按新规 1「每日巡检已明确根因的自动化修复单」直接开工、未重复弹 ask；本轮零待决策事项。**明确不动**：不动下悬浮底栏组件 `bottom-sheet` 与 `custom-tab-bar` 本体、不动演讲动作按钮事件与权限、不动分包内非 Tab 页的 `tabbar="{{false}}"` 合法用法、不动 `pickGroupLeaders` 与 `shuffleText` 既有口径；不 push main、不部署云函数/admin-web、不上传开发版/体验版、不提审发版、不删数据、不改线上数据库与权限、不碰 `F:\LZXQ-XCX` 与微信开发者工具/模拟器/9420 端口；独立验收派发须用全新唯一 events id。
+
+---
+
 ## 2026-12-23 · 课表顶栏三枚按钮收进左插槽，根治与「课表」标题重合 + 修导航胶囊门禁假阴性
 
 - **需求原话**：本机 `miniprogram.bug feishu-mp-bug-timetable-nav` 派单（来源飞书 `feishu-msg:om_x100b7d8a58bb18a0dd776e5a94d6d64`，detail 首行 `[已复述确认: card#1115]`）：「课程表页，在部分手机上，顶部校历会和课表二字重合，手机分辨率不同大小不同，要自适应」。
