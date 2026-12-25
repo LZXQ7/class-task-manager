@@ -32,6 +32,9 @@ function _hitOne(row, kw, digits) {
   const seq = String(row.seq == null ? '' : row.seq).replace(/\D/g, '');
   const seqText = String(row.seqText == null ? '' : row.seqText).replace(/\D/g, '');
   if (seq.indexOf(digits) >= 0 || seqText.indexOf(digits) >= 0) return true;
+  // 后端 partitionAck 仅产出数字 seq（如 7，无 studentNo/seqText）：两位纯数字检索派生
+  // "01"~"09" 补零串参与匹配；仅 digits≥2 位时启用，避免单数字 "0" 误命中 1~9 号。
+  if (seq.length === 1 && seq !== '0' && digits.length >= 2 && ('0' + seq).indexOf(digits) >= 0) return true;
   const no = String(row.studentNo || '').replace(/\D/g, '');
   return !!(no && no.indexOf(digits) >= 0);
 }

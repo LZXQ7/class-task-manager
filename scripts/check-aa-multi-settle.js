@@ -100,6 +100,14 @@ function judge(S) {
     js.indexOf("multiPayerId: ''") >= 0, '选中垫付人未走字符串口径（编辑成员即被重置）');
   p(S.fn.indexOf('creditors.sort((a, b) => b.left - a.left)') >= 0 &&
     S.fn.indexOf('debtors.sort((a, b) => b.left - a.left)') >= 0, '贪心撮合未按金额降序排序');
+  // 删至 1 人 fail-closed 与 1 人态禁止记账（M1/M5）
+  p(delMember.indexOf('if (members.length < 2)') >= 0 &&
+    delMember.indexOf('multiMembers: [],') >= 0 && delMember.indexOf('multiItems: [],') >= 0 &&
+    delMember.indexOf("multiPayerId: ''") >= 0, '删至 1 人未与 onMultiNamesInput 同源 fail-closed');
+  const itemAdd = (js.match(/onMultiItemAdd\(\)\s*\{([\s\S]*?)\n  \}/) || [])[1] || '';
+  p(itemAdd.indexOf('(this.data.multiMembers || []).length < 2') >= 0, 'onMultiItemAdd 缺人数下限守卫');
+  p(js.indexOf("this.data.mode === 'multi' ? '请先填写至少 2 位成员' : '请先输入金额'") >= 0,
+  'multi 模式无文案复制提示未区分口径');
 
   // ④ 行为回放：纯函数不变量
   const m = loadFn(S.fn);
@@ -220,6 +228,25 @@ function judge(S) {
   p(page.data.multiTotalText === '0.00' && page.data.multiPerText === '0.00' &&
     page.data.multiTransferSumText === '0.00' && page.data.multiPayerId === '',
   '清空后残留多笔脏文案或垫付人');
+  // 删至 1 人回放：零孤儿明细、总花费 0.00 且 itemsLen=0、保留剩余姓名便于补人
+  page.setData({
+    mode: 'multi', multiNamesInput: '甲、乙',
+    multiMembers: [{ id: 'm0_甲', name: '甲' }, { id: 'm1_乙', name: '乙' }],
+    multiPayerId: 'm0_甲',
+    multiItems: [{ id: 'i1', payerId: 'm0_甲', payer: '甲', cents: 3000, amountText: '30.00', reason: '' }]
+  });
+  def._recomputeMulti.call(page);
+  def.onMultiMemberDel.call(page, { currentTarget: { dataset: { id: 'm1_乙' } } });
+  p(page.data.multiMembers.length === 0 && page.data.multiItems.length === 0 &&
+    page.data.multiPayerId === '' && page.data.multiNamesInput === '甲' &&
+    page.data.multiTotalText === '0.00' && page.data.multiCopyText === '',
+  '删至 1 人未 fail-closed（残留孤儿明细/总花费撕裂）');
+  // 1 人态禁止继续记入消费（与 onMultiNamesInput 行为同源）
+  page.setData({ multiMembers: [{ id: 'm0_甲', name: '甲' }], multiPayerId: 'm0_甲',
+    multiAmountInput: '10.00', multiItems: [], multiErr: '' });
+  def.onMultiItemAdd.call(page);
+  p(page.data.multiItems.length === 0 && page.data.multiErr === '请先填写至少 2 位成员简称',
+  '不足 2 人时 onMultiItemAdd 仍可记账（与 onMultiNamesInput 行为漂移）');
 
   return out;
 }
@@ -255,5 +282,7 @@ mutate('清空漏清 multiTotalText', (S) => { S.js = S.js.replace(/multiTotalTe
 mutate('清空漏清 multiPerText', (S) => { S.js = S.js.replace(/multiPerText: '0\.00'/g, "multiPerText: '30.00'"); });
 mutate('清空漏清 multiTransferSumText', (S) => { S.js = S.js.replace(/multiTransferSumText: '0\.00'/g, "multiTransferSumText: '60.00'"); });
 mutate('贪心撮合不再降序排序', (S) => { S.fn = S.fn.replace('creditors.sort((a, b) => b.left - a.left);', ''); });
+mutate('删至 1 人 fail-closed 被去掉', (S) => { S.js = S.js.replace('if (members.length < 2) {', 'if (false) {'); });
+mutate('onMultiItemAdd 人数守卫被去掉', (S) => { S.js = S.js.replace("if ((this.data.multiMembers || []).length < 2) { this.setData({ multiErr: '请先填写至少 2 位成员简称' }); return; }", ''); });
 
-console.log('[check-aa-multi-settle] PASS — 静态断言 + 行为回放 + 18 组变异自证全绿');
+console.log('[check-aa-multi-settle] PASS — 静态断言 + 行为回放 + 20 组变异自证全绿');

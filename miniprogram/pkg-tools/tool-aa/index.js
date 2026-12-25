@@ -135,6 +135,7 @@ Page({
 
   /** 新增一笔消费：垫付人合法 + 金额为正数分 + 最多 30 笔，纯内存 push */
   onMultiItemAdd() {
+    if ((this.data.multiMembers || []).length < 2) { this.setData({ multiErr: '请先填写至少 2 位成员简称' }); return; }
     const payerId = this.data.multiPayerId;
     const member = (this.data.multiMembers || []).find((m) => m.id === payerId);
     if (!member) { this.setData({ multiErr: '请先填写至少 2 位成员简称' }); return; }
@@ -172,6 +173,18 @@ Page({
     const items = (this.data.multiItems || []).filter((it) => it.payerId !== id);
     let payerId = this.data.multiPayerId;
     if (payerId === id) payerId = members.length ? members[0].id : '';
+    // 删至不足 2 人时与 onMultiNamesInput 同源 fail-closed：保留剩余姓名到输入框便于继续补人，
+    // 清空成员/明细/垫付人再重算，杜绝「消费明细 1 笔 / 总花费 0.00 元」状态撕裂（M1/M5）。
+    if (members.length < 2) {
+      this.setData({
+        multiNamesInput: members.map((m) => m.name).join('、'),
+        multiMembers: [],
+        multiItems: [],
+        multiPayerId: '',
+        multiErr: ''
+      }, () => this._recomputeMulti());
+      return;
+    }
     this.setData({
       multiMembers: members,
       multiNamesInput: members.map((m) => m.name).join('、'),
@@ -240,7 +253,10 @@ Page({
   /** 复制脱敏文本（catchtap 阻断冒泡，只写剪贴板，不碰任何写链路） */
   onCopy() {
     const text = this.data.mode === 'multi' ? this.data.multiCopyText : this.data.copyText;
-    if (!text) { wx.showToast({ title: '请先输入金额', icon: 'none' }); return; }
+    if (!text) {
+      wx.showToast({ title: this.data.mode === 'multi' ? '请先填写至少 2 位成员' : '请先输入金额', icon: 'none' });
+      return;
+    }
     wx.setClipboardData({
       data: text,
       success() { wx.showToast({ title: '已复制 AA 结果', icon: 'none' }); },

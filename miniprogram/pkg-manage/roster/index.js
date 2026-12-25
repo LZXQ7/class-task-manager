@@ -1128,6 +1128,9 @@ _clockNow() {
       leaveList: list,
       leaveListA: list.filter(x => x.groupTag === 'A'),
       leaveListB: list.filter(x => x.groupTag === 'B'),
+      // 辅导员只读弹层与班委弹层同源：回包后一次写齐，避免名单/今日汇报停留在旧快照
+      leaveViewListA: list.filter(x => x.groupTag === 'A'),
+      leaveViewListB: list.filter(x => x.groupTag === 'B'),
       leaveMap: map,
       leaveStat: Object.assign({ leave: 0, leaveA: 0, leaveB: 0, onAll: 0, onA: 0, onB: 0 }, stat),
       leaveCands: this._leaveFilter(this.data.leaveKw, this.data.members),
@@ -1352,6 +1355,9 @@ _clockNow() {
   onLeaveViewOpen() {
     if (this.data.canLeave) { this.onLeaveOpen(); return; }
     if (this.data.isCounselor) {
+      // 打开即主动刷新看板（回包经 _applyLeaveRows 一次写齐双弹层名单），
+      // 避免首屏抢点或刷新后弹层与今日汇报停留在旧快照/空名单（M1/M5）。
+      this._loadLeaveBoard(true);
       const list = this.data.leaveList || [];
       this.setData({
         leaveViewShow: true,

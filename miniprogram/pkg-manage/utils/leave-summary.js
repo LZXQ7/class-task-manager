@@ -81,9 +81,12 @@ function buildPersonSummary(rows) {
   (rows || []).forEach((x) => {
     if (!x || x.state === 'CANCELLED' || x.status === 'CANCELLED') return;
     const name = String(x.name || '');
-    const key = x.memberId != null ? ('id_' + x.memberId) : ('n_' + name);
+    // 与 roster.onHistPersonTap 的 if (hit.memberId) 同源：仅正数 ID 才按 ID 分组，
+    // 否则 memberId=0/'' 的不同成员会撞在同一键 'id_0' 上错并统计。
+    const mid = Number(x.memberId) || 0;
+    const key = mid > 0 ? ('id_' + mid) : ('n_' + name);
     const days = naturalDays(x.startDate, x.endDate);
-    if (!map[key]) map[key] = { memberId: x.memberId || 0, name: name, count: 0, days: 0, key: key };
+    if (!map[key]) map[key] = { memberId: mid, name: name, count: 0, days: 0, key: key };
     map[key].count += 1;
     map[key].days += days;
   });

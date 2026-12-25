@@ -101,6 +101,15 @@ function judge(S) {
   p(S.wxss.indexOf('var(--brand-light)') >= 0 && S.wxss.indexOf('var(--text-1)') >= 0,
   '新增样式未用主题令牌');
   p(!/AI|智能/.test(wxml + S.fn), '界面出现技术字眼');
+  // 辅导员只读弹层同步 + memberId=0/'' 独立汇总（M1/M5）
+  const applyRows = (js.match(/_applyLeaveRows\(list, backendStat, dropped\)\s*\{([\s\S]*?)\n  \}/) || [])[1] || '';
+  p(applyRows.indexOf('leaveViewListA:') >= 0 && applyRows.indexOf('leaveViewListB:') >= 0,
+  '_applyLeaveRows 回包未同步写齐辅导员只读弹层名单');
+  const viewOpen = (js.match(/onLeaveViewOpen\(\)\s*\{([\s\S]*?)\n  \}/) || [])[1] || '';
+  p(viewOpen.indexOf('this._loadLeaveBoard(true)') >= 0, '辅导员打开只读弹层未主动刷新看板');
+  p(S.fn.indexOf('const mid = Number(x.memberId) || 0;') >= 0 &&
+    S.fn.indexOf("const key = mid > 0 ? ('id_' + mid) : ('n_' + name);") >= 0 &&
+    S.fn.indexOf('memberId: mid,') >= 0, '按人汇总未按正数 memberId 判定（0/空串撞键）');
 
   // ③ 行为回放：纯函数不变量
   const m = loadFn(S.fn);
@@ -149,6 +158,18 @@ function judge(S) {
     { memberId: 5, name: '戊', startDate: '2026-12-01', endDate: '2026-12-03', state: 'ENDED' }
   ]);
   p(tie[0].name === '戊' && tie[1].name === '丁', '同次数未按累计天数降序');
+  // memberId=0/''/undefined 的不同成员按姓名独立汇总，不再撞键 'id_0' 错并（与 onHistPersonTap 同源）
+  const zeroId = m.buildPersonSummary([
+    { memberId: 0, name: '甲', startDate: '2026-12-20', endDate: '2026-12-20', state: 'ENDED' },
+    { memberId: '', name: '乙', startDate: '2026-12-21', endDate: '2026-12-21', state: 'ENDED' },
+    { memberId: undefined, name: '丙', startDate: '2026-12-22', endDate: '2026-12-22', state: 'ENDED' },
+    { memberId: 7, name: '丁', startDate: '2026-12-23', endDate: '2026-12-23', state: 'ENDED' }
+  ]);
+  p(zeroId.length === 4 && zeroId.every((x) => x.count === 1 && x.days === 1) &&
+    zeroId.some((x) => x.name === '甲' && x.key === 'n_甲' && x.memberId === 0) &&
+    zeroId.some((x) => x.name === '乙' && x.key === 'n_乙' && x.memberId === 0) &&
+    zeroId.some((x) => x.name === '丁' && x.key === 'id_7' && x.memberId === 7),
+  'memberId=0/空串的不同成员撞键合并');
 
   // ④ 页面态回放：切视角 / 点按人行联动带入筛选 / 复位
   const { def, page } = loadPage(S, m);
@@ -169,6 +190,24 @@ function judge(S) {
   def.onHistViewTap.call(page, { currentTarget: { dataset: { view: 'person' } } });
   def.onHistClear.call(page);
   p(page.data.histView === 'date' && page.data.histMembers.length === 0, '清空筛选未复位按日期视角');
+  // 辅导员只读弹层：打开即刷新，回包后 _applyLeaveRows 一次写齐班委与辅导员双弹层名单
+  page.__loadLoud = null;
+  page._loadLeaveBoard = (loud) => { page.__loadLoud = loud; };
+  page._loadLeaveHistory = () => {};
+  page._applyLeaveStat = () => {};
+  page._refreshLeaveImageUrls = () => {};
+  page.setData({ canLeave: false, isCounselor: true, leaveList: [] });
+  def.onLeaveViewOpen.call(page);
+  p(page.__loadLoud === true, '辅导员打开只读弹层未主动刷新 _loadLeaveBoard(true)');
+  const boardRows = [
+    { memberId: 1, name: '甲', groupTag: 'A', startDate: '2026-12-25', endDate: '2026-12-25', state: 'ONGOING' },
+    { memberId: 2, name: '乙', groupTag: 'B', startDate: '2026-12-25', endDate: '2026-12-25', state: 'ONGOING' }
+  ];
+  def._applyLeaveRows.call(page, boardRows, {}, 0);
+  p(page.data.leaveViewListA.length === 1 && page.data.leaveViewListA[0].name === '甲' &&
+    page.data.leaveViewListB.length === 1 && page.data.leaveViewListB[0].name === '乙' &&
+    page.data.leaveListA.length === 1 && page.data.leaveListB.length === 1,
+  '_applyLeaveRows 回包后辅导员弹层名单未与班委弹层同源');
 
   return out;
 }
@@ -200,5 +239,8 @@ mutate('新增无关 bottom-sheet', (S) => { S.wxml = S.wxml.replace('<view clas
 mutate('按人联动错清日期条件', (S) => { S.js = S.js.replace("      histKw: '',\n      histCands: [], histCandShow: false", "      histRange: '', histFrom: '', histTo: '', histKw: '',\n      histCands: [], histCandShow: false"); });
 mutate('无 memberId 未清旧选人', (S) => { S.js = S.js.replace('else { patch.histMembers = []; patch.histKw = hit.name; }', 'else patch.histKw = hit.name;'); });
 mutate('空态丢 histView 守卫', (S) => { S.wxml = S.wxml.replace('wx:if="{{histView === \'date\' && !leaveHistCount}}"', 'wx:if="{{!leaveHistCount}}"'); });
+mutate('_applyLeaveRows 漏更新辅导员弹层', (S) => { S.js = S.js.replace('leaveViewListA: list.filter(x => x.groupTag === \'A\'),', ''); });
+mutate('辅导员打开弹层未刷新看板', (S) => { S.js = S.js.replace('      this._loadLeaveBoard(true);\n      const list = this.data.leaveList || [];', '      const list = this.data.leaveList || [];'); });
+mutate('按人汇总退回 memberId != null 撞键', (S) => { S.fn = S.fn.replace("const mid = Number(x.memberId) || 0;\n    const key = mid > 0 ? ('id_' + mid) : ('n_' + name);", "const key = x.memberId != null ? ('id_' + x.memberId) : ('n_' + name);"); });
 
-console.log('[check-roster-leave-summary] PASS — 静态断言 + 行为回放 + 13 组变异自证全绿');
+console.log('[check-roster-leave-summary] PASS — 静态断言 + 行为回放 + 16 组变异自证全绿');

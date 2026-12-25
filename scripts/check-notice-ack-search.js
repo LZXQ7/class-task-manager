@@ -117,13 +117,15 @@ function judge(S) {
   p(m.ackProgress(3, -1).pct === 100, '负数未兜底');
   p(m.searchAckPools([{ name: '甲', seq: 1 }], [], '').hasKw === false, '空词应返回空命中');
 
+  // 夹具严格对齐后端真实结构（cloudfunctions/media partitionAck 与 notice/index keyed
+  // 仅产出 {name, seq, key}，不含 studentNo/seqText），杜绝虚构字段致门禁假绿（M2）。
   const unacked = [
-    { name: '示例成员01', seq: 7, studentNo: '260107' },
-    { name: '示例成员13', seq: 3, studentNo: '260203' }
+    { name: '示例成员01', seq: 7, key: 'a0' },
+    { name: '示例成员13', seq: 3, key: 'a1' }
   ];
   const acked = [
-    { name: '陈熙', seq: 12, studentNo: '260112' },
-    { name: '撒贝宁', seq: 5, studentNo: '260305' }
+    { name: '陈熙', seq: 12, key: 'a0' },
+    { name: '撒贝宁', seq: 5, key: 'a1' }
   ];
   const byPinyin = m.searchAckPools(unacked, acked, 'syl');
   p(byPinyin.count === 1 && byPinyin.hits[0].name === '示例成员01' && byPinyin.hits[0].badge === '未读',
@@ -137,7 +139,17 @@ function judge(S) {
   p(byCn.count === 1 && byCn.hits[0].name === '示例成员13' && byCn.hits[0].pool === 'unacked', '中文跨池检索错误');
   const byDigits = m.searchAckPools(unacked, acked, '07');
   p(byDigits.count === 1 && byDigits.hits[0].name === '示例成员01' && byDigits.hits[0].badge === '未读',
-  '纯数字学号/序号尾号 07 未命中');
+  '纯数字两位尾号 07 未命中（无 studentNo 真实后端结构）');
+  // 两位补零串回放：01~09 命中 1~9 号，单数字 "0" 不误命中，两位 "07" 不误命中 70 号
+  const byDigits03 = m.searchAckPools(unacked, acked, '03');
+  p(byDigits03.count === 1 && byDigits03.hits[0].name === '示例成员13' && byDigits03.hits[0].pool === 'unacked',
+  '两位尾号 03 未命中 3 号');
+  const byDigits7 = m.searchAckPools(unacked, acked, '7');
+  p(byDigits7.count === 1 && byDigits7.hits[0].name === '示例成员01', '单数字 7 未命中');
+  const byDigit0 = m.searchAckPools(unacked, acked, '0');
+  p(byDigit0.count === 0, '单数字 0 误命中 1~9 号补零串');
+  const byDigits70 = m.searchAckPools([{ name: '七十号', seq: 70, key: 'a0' }], [], '07');
+  p(byDigits70.count === 0, '两位尾号 07 误命中 70 号');
   const byMixed = m.searchAckPools(unacked, acked, '不存在2');
   p(byMixed.count === 0, '混合词「不存在2」抠数字误命中');
   const neither = m.searchAckPools(unacked, acked, 'z9');
@@ -214,5 +226,7 @@ mutate('派生忽略加载完成标志', (S) => { S.js = S.js.replace('const ful
 mutate('成功回包未置 ackDetailFull', (S) => { S.js = S.js.replace('ackDetailLoading: false, ackDetailFull: true', 'ackDetailLoading: false'); });
 mutate('进度条丢 ackDetailFull 守卫', (S) => { S.wxml = S.wxml.replace('<view class="ad-progress" wx:if="{{ackDetailFull}}">', '<view class="ad-progress">'); });
 mutate('关弹层未复位 ackDetailFull', (S) => { S.js = S.js.replace('onAckDetailClose() { this.setData({ ackDetailShow: false, ackDetailCanCopy: false, ackDetailFull: false,', 'onAckDetailClose() { this.setData({ ackDetailShow: false, ackDetailCanCopy: false,'); });
+mutate('两位补零串派生被去掉', (S) => { S.fn = S.fn.replace("if (seq.length === 1 && seq !== '0' && digits.length >= 2 && ('0' + seq).indexOf(digits) >= 0) return true;", ''); });
+mutate('补零串丢 digits≥2 守卫', (S) => { S.fn = S.fn.replace('digits.length >= 2 && ', ''); });
 
-console.log('[check-notice-ack-search] PASS — 静态断言 + 行为回放 + 13 组变异自证全绿');
+console.log('[check-notice-ack-search] PASS — 静态断言 + 行为回放 + 15 组变异自证全绿');
