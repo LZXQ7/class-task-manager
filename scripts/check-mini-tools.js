@@ -290,14 +290,23 @@ function judge(X) {
   lotCtx.data.noRepeat = false;
   callMethod(X.lotJs, '_recomputeRemaining', lotCtx, {});
   expect(lotCtx.data.remaining === 3, 'lotRemainingNoRepeat', p);
+  // history/roundGroups 严格同源 derived.history（M5 单一真源）：两轮各 1 人，重抽弹最新整轮
+  const redrawRounds = [
+    { roundNo: 1, label: '第 1 轮', winners: [{ id: 'm:3', name: '丙' }], stamp: '2026-12-25 09:00' },
+    { roundNo: 2, label: '第 2 轮', winners: [{ id: 'm:1', name: '甲' }], stamp: '2026-12-25 09:05' }
+  ];
+  const redrawDerived = loadUtil(S.util).lotteryGroups(redrawRounds);
   const redrawCtx = {
     data: { rolling: false, hasResult: true, result: [{ id: 'm:1', name: '甲' }], drawnIds: ['m:1', 'm:2'],
-      history: [{ id: 'm:1' }, { id: 'm:3' }], classId: 0, sourceItems: [{ id: 'm:1' }, { id: 'm:2' }], noRepeat: true },
+      rounds: redrawRounds, roundGroups: redrawDerived.groups, history: redrawDerived.history,
+      classId: 0, sourceItems: [{ id: 'm:1' }, { id: 'm:2' }], noRepeat: true },
     setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); },
     _recomputeRemaining() {},
     onDraw() { this._drew = true; }
   };
-  callMethod(X.lotJs, 'onRedraw', redrawCtx, {}, { rt: { STORE_LOTTERY: 'k', writeLast: () => {} } });
+  callMethod(X.lotJs, 'onRedraw', redrawCtx, {}, {
+    rt: Object.assign({}, loadUtil(S.util), { STORE_LOTTERY: 'k', writeLast: () => {} })
+  });
   expect(redrawCtx.data.drawnIds.join(',') === 'm:2' && redrawCtx.data.history.length === 1
     && redrawCtx.data.history[0].id === 'm:3' && redrawCtx._drew === true, 'lotRedrawRollback', p);
 
@@ -534,7 +543,7 @@ mutate('重抽本轮按钮断开',
   { lotWxml: S.lotWxml.replace('catchtap="onRedraw"', 'catchtap="onGone"') },
   'lotRedrawWired');
 mutate('重抽本轮弹出旧记录（退错轮）',
-  { lotJs: S.lotJs.replace('(this.data.history || []).slice(winners.length)', '(this.data.history || []).slice(0, -winners.length)') },
+  { lotJs: S.lotJs.replace('const popped = rt.popLastLotteryRound(this.data.rounds || []);', 'const popped = { rounds: (this.data.rounds || []).slice(1), last: (this.data.rounds || [])[0] || null };') },
   'lotRedrawRollback');
 mutate('只看未完成开关断开',
   { shWxml: S.shWxml.replace('catchtap="onOnlyUndoneTap"', 'catchtap="onGone"') },

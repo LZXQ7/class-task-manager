@@ -92,7 +92,7 @@ function judge(S) {
   p(/this\.setData\(\{ \[key\]: e\.detail\.value \}, \(\) => this\._loadConflicts\(\)\)/.test(js),
     'onDateChange 既有锚点被破坏（check-leave-conflict-preview 依赖）');
   p(/_loadConflicts\(\) \{\s*this\._recalcRange\(\);/.test(js), '_loadConflicts 未统一触发 _recalcRange');
-  p(/this\.setData\(\{ myList: list, loading: false \}\);\s*this\._recalcRange\(\);/.test(js), 'myList 刷新未重算重叠');
+  p(/this\.setData\(\{ myList: list, loading: false(?:, myFilter: 'ALL')? \}\);\s*this\._recalcRange\(\);/.test(js), 'myList 刷新未重算重叠');
   p(/\}, \(\) => \{ if \(cb\) cb\(\); else this\._recalcRange\(\); \}\);/.test(js), '时段切换未重算重叠');
   p(/findOverlaps\(\s*\{ startDate, endDate, periods: leavePeriods \}, myList \|\| \[\]/.test(js),
     '_recalcRange 未直接消费 myList（零新请求契约）');
@@ -126,10 +126,11 @@ const base = judge(RAW);
 if (base.length) base.forEach(bad);
 else ok('全部基础判据通过');
 
-function mutate(label, key, from, to) {
+function mutate(label, key, from, to, all) {
   if (RAW[key].indexOf(from) < 0) { bad(label + '：变异锚点未命中'); return; }
   const S = Object.assign({}, RAW);
-  S[key] = RAW[key].replace(from, to);
+  // 2026-12-25：跨天短标现出现在待审批/我的申请/已处理三处，变异须全局替换防锚点不唯一假绿（M2）
+  S[key] = all ? RAW[key].split(from).join(to) : RAW[key].replace(from, to);
   const res = judge(S);
   if (res.length) ok(label + '：变异后翻红 ' + res.length + ' 项');
   else bad(label + '：变异后仍全绿（门禁失效）');
@@ -149,9 +150,9 @@ mutate('变异8 页面重算不再消费 myList', 'js',
 mutate('变异9 倒挂红字接线丢失', 'wxml',
   'wx:if="{{dateReversed}}" class="lv-date-err">结束日期早于开始日期',
   'wx:if="{{false}}" class="lv-date-err">结束日期早于开始日期');
-mutate('变异10 待审批跨天天数短标丢失', 'wxml',
+mutate('变异10 跨天天数短标全部丢失（含待审批）', 'wxml',
   'wx:if="{{item.endDate !== item.startDate && item.daysText}}" class="lv-days-inline"',
-  'wx:if="{{false}}" class="lv-days-inline"');
+  'wx:if="{{false}}" class="lv-days-inline"', true);
 
 console.log(failed === 0 ? '✅ check-leave-overlap 全部通过' : '❌ check-leave-overlap 失败 ' + failed + ' 项');
 process.exit(failed === 0 ? 0 : 1);

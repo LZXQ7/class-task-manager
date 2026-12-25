@@ -36,7 +36,23 @@
         </view>
         <switch checked="{{noRepeat}}" bindchange="onNoRepeatChange" color="var(--brand)" />
       </view>
-      <view class="lt-remain">剩余候选 {{remaining}} 人 · 本轮已抽 {{history.length}} 人</view>
+      <view class="lt-tag-sec">
+        <text class="lt-tag-t">本轮标签（选填）</text>
+        <view class="lt-tag-opts">
+          <view
+            wx:for="{{roundTagOpts}}"
+            wx:key="*this"
+            data-tag="{{item}}"
+            class="lt-tag-chip {{roundLabel === item ? 'on' : ''}}"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+            catchtap="onRoundTagTap"
+          >{{item}}</view>
+        </view>
+        <input class="lt-tag-input" type="text" value="{{roundLabel}}" bindinput="onRoundLabelInput" maxlength="12" placeholder="留空自动记「第 N 轮」" />
+      </view>
+      <view class="lt-remain">剩余候选 {{remaining}} 人 · 累计已抽 {{history.length}} 人次</view>
     </view>
 
     <view class="lt-stage card">
@@ -48,7 +64,7 @@
       <view wx:elif="{{hasResult}}" class="lt-winners">
         <view
           wx:for="{{result}}"
-          wx:key="id"
+          wx:key="key"
           class="lt-winner"
         >
           <text class="lt-winner-no">{{index + 1}}</text>
@@ -61,11 +77,20 @@
       <view wx:else class="lt-empty">选好名单，点底部「开始抽取」</view>
     </view>
 
-    <view wx:if="{{history.length}}" class="lt-card card">
-      <view class="lt-sec-t">本轮已中奖</view>
-      <view wx:for="{{history}}" wx:key="id" class="lt-hist-row">
-        <text class="lt-hist-name">{{item.name}}</text>
-        <text class="lt-hist-time">{{item.stamp}}</text>
+    <view wx:if="{{roundGroups.length}}" class="lt-card card">
+      <view class="lt-hist-head">
+        <view class="lt-sec-t">中奖记录（按轮次）</view>
+        <view data-pressable class="lt-copy-all" catchtap="onCopyAll" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制全部中奖</view>
+      </view>
+      <view wx:for="{{roundGroups}}" wx:for-item="grp" wx:key="roundNo" class="lt-round">
+        <view class="lt-round-head">
+          <text class="lt-round-label">{{grp.label}}</text>
+          <text class="lt-round-stamp">{{grp.stamp}}</text>
+        </view>
+        <view wx:for="{{grp.rows}}" wx:for-item="row" wx:key="key" class="lt-hist-row">
+          <text class="lt-hist-name">{{row.name}}</text>
+          <text class="lt-hist-time">{{row.stamp}}</text>
+        </view>
       </view>
     </view>
 

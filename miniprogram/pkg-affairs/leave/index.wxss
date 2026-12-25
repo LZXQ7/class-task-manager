@@ -239,6 +239,65 @@
   margin-bottom: 16rpx;
 }
 .lv-filters .lv-chip { flex: 1; min-width: 0; }
+/* 2026-12-25 方案2：我的申请汇总条与四态筛选胶囊 */
+.lv-my-summary {
+  margin: 0 32rpx 12rpx;
+  padding: 20rpx 24rpx;
+  background: var(--bg-fill);
+  border-radius: 16rpx;
+}
+.lv-my-summary-t {
+  display: block;
+  font-size: 24rpx;
+  line-height: 34rpx;
+  color: var(--text-2);
+}
+.lv-my-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 12rpx;
+}
+.lv-my-filter {
+  padding: 8rpx 20rpx;
+  background: var(--bg-page);
+  border: 1rpx solid var(--line-1);
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-2);
+}
+.lv-my-filter.on {
+  color: var(--brand);
+  background: var(--brand-light);
+  border-color: var(--brand);
+  font-weight: 600;
+}
+/* 2026-12-25 方案2：已处理当前筛选统计行与复制汇总 */
+.lv-review-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14rpx;
+  padding: 14rpx 20rpx;
+  background: var(--bg-fill);
+  border-radius: 16rpx;
+}
+.lv-review-stat-t {
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-2);
+}
+.lv-review-copy {
+  flex-shrink: 0;
+  margin-left: 12rpx;
+  padding: 8rpx 18rpx;
+  background: var(--brand-light);
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--brand);
+}
 /* 2026-12-15 方案1：已处理区本地快搜（左侧输入 + 右侧一键清空，catchtap 不误触筛选 chip） */
 .lv-review-search {
   display: flex; align-items: center;

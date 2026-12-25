@@ -75,3 +75,22 @@
 .hs-d-date { min-width: 150rpx; font-size: 21rpx; color: var(--text-3); }
 .hs-d-period { margin-left: 8rpx; font-size: 20rpx; color: var(--text-3); }
 .hs-d-name { margin-left: 12rpx; font-size: 24rpx; color: var(--text-1); }
+
+/* 2026-12-25 方案3：按成员多维排序胶囊 + 出勤率进度条（全走 var(--*) 令牌） */
+.hs-sort-row { flex-wrap: wrap; height: auto; padding: 8rpx 0; }
+.hs-sort-row .hs-quick-p { margin-bottom: 8rpx; }
+.hs-rate {
+  display: flex; flex-direction: row; align-items: center;
+  width: 100%; margin-top: 12rpx;
+}
+.hs-rate-row { margin-top: 10rpx; }
+.hs-rate-t { flex-shrink: 0; font-size: 21rpx; color: var(--text-3); }
+.hs-rate-bar {
+  flex: 1; height: 12rpx; margin: 0 16rpx;
+  border-radius: var(--r-pill); background: var(--fill-soft);
+  overflow: hidden;
+}
+.hs-rate-fill {
+  height: 100%; border-radius: var(--r-pill); background: var(--brand);
+}
+.hs-rate-n { flex-shrink: 0; min-width: 68rpx; text-align: right; font-size: 21rpx; font-weight: 600; color: var(--brand); }

@@ -14,6 +14,8 @@ const theme = require('../../utils/theme');
 const courseQuick = require('../utils/course-quick-action');
 // 2026-12-22 方案1：天数即时统计 + 已有假条重叠软提醒（纯函数单一真源，零新请求）
 const leaveRange = require('../utils/leave-range-check');
+// 2026-12-25 方案2：我的申请状态筛选统计 + 已处理筛选汇总复制（零新请求，纯函数单一真源）
+const leaveView = require('../utils/leave-view-stats');
 
 /** 左滑删除区总露出宽度（px），与通知页 BTN_WIDTH 同口径 */
 const LV_BTN_WIDTH = 88;
@@ -143,6 +145,11 @@ Page({
     rejectOpts: REJECT_QUICK,
     /* ---- 列表 ---- */
     myList: [],
+    /** 2026-12-25 方案2：我的申请四态筛选，只派生 myShown，绝不改 myList 真源 */
+    myFilter: 'ALL',
+    myFilterOpts: leaveView.MY_FILTERS,
+    myShown: [],
+    mySummary: { approvedCount: 0, approvedDays: 0, pendingCount: 0, summaryText: '' },
     pendingList: [],
     /** 2026-12-07 方案三：审批 tab 内「待审批 / 已处理」子切换 + 结果筛选 */
     subTab: 'pending',
@@ -150,6 +157,7 @@ Page({
     reviewFilter: 'ALL',
     reviewList: [],
     reviewShown: [],
+    reviewStats: { total: 0, approved: 0, rejected: 0, days: 0, summaryText: '' },
     /** 2026-12-15 方案1：已处理区本地快搜关键词（姓名 / 日期 / 事由，不写回原列表） */
     reviewKw: '',
     busyId: 0,
@@ -220,8 +228,10 @@ Page({
     api.leaveMyList({}, { toast: false })
       .then((r) => {
         const list = ((r && r.list) || []).map((x) => this._decorate(x));
-        this.setData({ myList: list, loading: false });
+        // 重载复位四态筛选为 ALL，避免已通过筛选下提交的新待审批申请被隐藏（M5）
+        this.setData({ myList: list, loading: false, myFilter: 'ALL' });
         this._recalcRange();   // myList 刷新后同法重算重叠软提醒（零新请求）
+        this._refreshMyView(); // 重载复位筛选与滑开态，按真源重派生 myShown 与汇总
         this._refreshImages('myList');
       })
       .catch(() => this.setData({ loading: false }));
@@ -279,7 +289,45 @@ Page({
         return hay.indexOf(kw) >= 0 || ms.matchName(x.name, kw);
       });
     }
-    this.setData({ reviewShown: shown });
+    this.setData({ reviewShown: shown }, () => this._refreshReviewStats());
+  },
+
+  /** 2026-12-25 方案2：我的申请四态派生展示与汇总条（只读 myList，零新请求） */
+  _refreshMyView() {
+    this._openId = null;
+    const myList = this.data.myList || [];
+    this.setData({
+      myShown: leaveView.filterMyList(myList, this.data.myFilter),
+      mySummary: leaveView.mySummaryOf(myList)
+    });
+  },
+
+  /** 2026-12-25 方案2：已处理当前筛选统计行（只读 reviewShown，与复制汇总同源） */
+  _refreshReviewStats() {
+    this.setData({ reviewStats: leaveView.reviewStatsOf(this.data.reviewShown || []) });
+  },
+
+  onMyFilter(e) {
+    const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.filter) || 'ALL';
+    if (key === this.data.myFilter) return;
+    this._openId = null;
+    this.setData({ myFilter: key, myShown: leaveView.filterMyList(this.data.myList || [], key) });
+  },
+
+  /** 复制已处理当前筛选汇总（脱敏，0 条提示不复制空壳） */
+  onCopyReviewSummary() {
+    const text = leaveView.reviewCopyText(this.data.reviewShown || []);
+    if (!text) {
+      wx.showToast({ title: '当前没有可复制的记录', icon: 'none' });
+      return;
+    }
+    wx.setClipboardData({
+      data: text,
+      fail: (err) => {
+        console.error('[leave] 复制汇总失败', err && err.errMsg ? err.errMsg : err);
+        wx.showToast({ title: '复制失败，请重试', icon: 'none' });
+      }
+    });
   },
 
   /** 2026-12-15 方案1：已处理区关键词输入，即时派生 reviewShown */
@@ -323,6 +371,8 @@ Page({
       // 已处理列表的缩略图要同步到筛选后的展示列表，否则点开还是旧的无图对象
       // 2026-12-15 方案1：回写 reviewList 后同法重算，关键词 / 结果筛选一并生效（M1 单一派生口径）
       if (listName === 'reviewList') this._applyReviewFilter();
+      // 我的申请换链后同步重派生 myShown（保留当前 myFilter），否则假条缩略图空白（M1 同源漏改）
+      if (listName === 'myList') this._refreshMyView();
     };
     if (!ids.length) { apply(); return; }
     request.getTempFileURL(ids)
@@ -337,7 +387,9 @@ Page({
   onTabChange(e) {
     const key = e.detail ? e.detail.key : '';
     if (!key || key === this.data.tab) return;
-    this.setData({ tab: key });
+    // 切 tab 复位我的申请筛选与滑开态，避免切回残留旧筛选/滑开卡片（M5）
+    this._openId = null;
+    this.setData({ tab: key, myFilter: 'ALL', myShown: leaveView.filterMyList(this.data.myList || [], 'ALL') });
   },
 
   /* ---------------- 申请表单 ---------------- */
@@ -562,12 +614,13 @@ Page({
     const t = e.touches[0];
     const id = Number(e.currentTarget.dataset.id);
     const index = Number(e.currentTarget.dataset.index);
-    const item = this.data.myList[index];
+    // 2026-12-25 方案2：筛选态下按 myShown 索引定位，绝不串行到 myList 真源（M1/M5）
+    const item = (this.data.myShown || [])[index];
     if (!item || item.status === 'APPROVED') return;
     // 先收起其它已展开的卡片
     if (this._openId && this._openId !== id) {
-      const i = (this.data.myList || []).findIndex(x => x.leaveId === this._openId);
-      if (i >= 0) this.setData({ ['myList[' + i + '].offset']: 0, ['myList[' + i + '].swiping']: false });
+      const i = (this.data.myShown || []).findIndex(x => x.leaveId === this._openId);
+      if (i >= 0) this.setData({ ['myShown[' + i + '].offset']: 0, ['myShown[' + i + '].swiping']: false });
       this._openId = null;
     }
     this._swipe = {
@@ -576,7 +629,7 @@ Page({
       startY: t.clientY,
       startOffset: (item && item.offset) || 0
     };
-    this.setData({ ['myList[' + index + '].swiping']: true });
+    this.setData({ ['myShown[' + index + '].swiping']: true });
   },
 
   onSwipeMove(e) {
@@ -589,14 +642,14 @@ Page({
     let offset = this._swipe.startOffset + dx;
     if (offset > 0) offset = 0;
     if (offset < -LV_BTN_WIDTH) offset = -LV_BTN_WIDTH;
-    this.setData({ ['myList[' + this._swipe.index + '].offset']: offset });
+    this.setData({ ['myShown[' + this._swipe.index + '].offset']: offset });
   },
 
   onSwipeEnd() {
     if (!this._swipe) return;
     const s = this._swipe;
     this._swipe = null;
-    const item = this.data.myList[s.index];
+    const item = (this.data.myShown || [])[s.index];
     const offset = (item && item.offset) || 0;
     let target = 0;
     if (offset <= -LV_BTN_WIDTH / 2) {
@@ -607,8 +660,8 @@ Page({
       if (this._openId === s.id) this._openId = null;
     }
     this.setData({
-      ['myList[' + s.index + '].swiping']: false,
-      ['myList[' + s.index + '].offset']: target
+      ['myShown[' + s.index + '].swiping']: false,
+      ['myShown[' + s.index + '].offset']: target
     });
   },
 

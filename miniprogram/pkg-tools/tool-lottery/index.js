@@ -12,6 +12,7 @@ const theme = require('../../utils/theme');
 const rt = require('../utils/random-tools');
 
 const COUNT_OPTS = [1, 2, 3, 5];
+const ROUND_TAG_OPTS = ['一等奖', '二等奖', '三等奖', '幸运奖'];
 const SLOW_DOWN = [90, 120, 170, 240, 330, 460];
 
 Page({
@@ -29,6 +30,11 @@ Page({
     rollName: '准备开始',
     result: [],
     history: [],
+    rounds: [],
+    roundGroups: [],
+    roundLabel: '',
+    roundTagOpts: ROUND_TAG_OPTS,
+    allRoundCount: 0,
     drawnIds: [],
     remaining: 0,
     stampText: '',
@@ -45,9 +51,16 @@ Page({
     });
     const last = rt.readLast(rt.STORE_LOTTERY, id);
     if (last) {
+      // 旧缓存无 rounds 时由扁平 history 平滑降级为单轮，不崩溃不丢状态（M5）
+      const rounds = rt.normalizeLotteryRounds(last);
+      const derived = rt.lotteryGroups(rounds);
       this.setData({
-        result: last.result || [],
-        history: last.history || [],
+        // WXML 已改 wx:key="key"：恢复旧缓存 result 须补唯一 key，否则渲染键告警（M5）
+        result: (last.result || []).map((w, i) => Object.assign({ key: 'cur_' + i }, w)),
+        rounds,
+        roundGroups: derived.groups,
+        history: derived.history.length ? derived.history : (last.history || []),
+        allRoundCount: rounds.length,
         drawnIds: last.drawnIds || [],
         remaining: Number(last.remaining) || 0,
         stampText: last.stampText || '',
@@ -85,7 +98,8 @@ Page({
     const cacheMismatch = !this._sourceKey && this._restoredSourceLabel != null
       && this._restoredSourceLabel !== label;
     if ((this._sourceKey && this._sourceKey !== key) || cacheMismatch) {
-      this.setData({ result: [], history: [], drawnIds: [], remaining: 0, stampText: '', hasResult: false });
+      this.setData({ result: [], history: [], rounds: [], roundGroups: [], roundLabel: '',
+        allRoundCount: 0, drawnIds: [], remaining: 0, stampText: '', hasResult: false });
     }
     this._sourceKey = key;
     this._restoredSourceLabel = null; // 仅首次核对，之后一律以 _sourceKey 为准
@@ -206,11 +220,18 @@ Page({
     }
     const stamp = rt.stampNow();
     const drawnIds = this.data.noRepeat ? this.data.drawnIds.concat(r.winners.map(w => w.id)) : this.data.drawnIds;
-    const history = r.winners.map(w => ({ id: w.id, name: w.name, stamp })).concat(this.data.history || []);
+    const rounds = rt.appendLotteryRound(this.data.rounds || [], {
+      label: this.data.roundLabel, winners: r.winners, stamp
+    });
+    const derived = rt.lotteryGroups(rounds);
     this.setData({
       rolling: false,
-      result: r.winners,
-      history,
+      result: r.winners.map((w, i) => Object.assign({ key: 'cur_' + i }, w)),
+      rounds,
+      roundGroups: derived.groups,
+      history: derived.history,
+      allRoundCount: rounds.length,
+      roundLabel: '',
       drawnIds,
       remaining: r.remaining,
       stampText: stamp,
@@ -221,6 +242,7 @@ Page({
       rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {
         result: this.data.result,
         history: this.data.history,
+        rounds: this.data.rounds,
         drawnIds: this.data.drawnIds,
         remaining: this.data.remaining,
         stampText: this.data.stampText,
@@ -235,14 +257,22 @@ Page({
     if (this.data.rolling || !this.data.hasResult) return;
     const winners = this.data.result || [];
     if (!winners.length) return;
+    // 精准弹出最新一整轮；自定义标签沿用，自动「第 N 轮」留空让下一轮按计数重编
+    const popped = rt.popLastLotteryRound(this.data.rounds || []);
+    const rounds = popped.rounds;
+    const derived = rt.lotteryGroups(rounds);
+    const last = popped.last;
+    const roundLabel = last && last.label && !/^第\s*\d+\s*轮$/.test(last.label) ? last.label : '';
+    // 退回口径与弹出轮次严格同源：以 last.winners 退 drawnIds，history 与 roundGroups 统一取 derived.history（M5）
     const ids = {};
-    winners.forEach((w) => { ids[w.id] = true; });
-    const drawnIds = (this.data.drawnIds || []).filter((id) => !ids[id]);
-    const history = (this.data.history || []).slice(winners.length);
-    this.setData({ drawnIds, history, result: [], hasResult: false, stampText: '' }, () => {
+    ((last && last.winners) || []).forEach((w) => { ids[String(w.id)] = true; });
+    const drawnIds = (this.data.drawnIds || []).filter((id) => !ids[String(id)]);
+    const history = derived.history;
+    this.setData({ drawnIds, history, rounds, roundGroups: derived.groups, roundLabel,
+      allRoundCount: rounds.length, result: [], hasResult: false, stampText: '' }, () => {
       // 先落盘退回态：重抽动画途中退出也不会恢复到旧结果
       rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {
-        result: [], history, drawnIds, remaining: 0, stampText: '', sourceLabel: this.data.sourceLabel
+        result: [], history, rounds, drawnIds, remaining: 0, stampText: '', sourceLabel: this.data.sourceLabel
       });
       this._recomputeRemaining();
       this.onDraw();
@@ -251,11 +281,35 @@ Page({
 
   onResetPool() {
     if (this.data.rolling) return;
-    this.setData({ result: [], history: [], drawnIds: [], remaining: 0, stampText: '', hasResult: false }, () => this._recomputeRemaining());
+    this.setData({ result: [], history: [], rounds: [], roundGroups: [], roundLabel: '',
+      allRoundCount: 0, drawnIds: [], remaining: 0, stampText: '', hasResult: false }, () => this._recomputeRemaining());
     rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {
-      result: [], history: [], drawnIds: [], remaining: 0, stampText: '', sourceLabel: this.data.sourceLabel
+      result: [], history: [], rounds: [], drawnIds: [], remaining: 0, stampText: '', sourceLabel: this.data.sourceLabel
     });
     wx.showToast({ title: '奖池已重置', icon: 'none' });
+  },
+
+  /** 预设奖项标签：再点同一枚取消，留空自动记为「第 N 轮」 */
+  onRoundTagTap(e) {
+    if (this.data.rolling) return;
+    const tag = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.tag) || '');
+    this.setData({ roundLabel: this.data.roundLabel === tag ? '' : tag });
+  },
+
+  onRoundLabelInput(e) {
+    if (this.data.rolling) return;
+    const raw = (e && e.detail && e.detail.value != null) ? String(e.detail.value) : '';
+    this.setData({ roundLabel: raw.slice(0, 12) });
+  },
+
+  /** 复制全部中奖：按轮次正序导出整场完整清单（区分底部「复制结果」仅当轮） */
+  onCopyAll() {
+    const rounds = this.data.rounds || [];
+    if (!rounds.length) {
+      wx.showToast({ title: '还没有中奖记录', icon: 'none' });
+      return;
+    }
+    rt.copyText(rt.lotterySummaryText(rounds, '随机抽奖中奖清单'));
   },
 
   onCopy() {

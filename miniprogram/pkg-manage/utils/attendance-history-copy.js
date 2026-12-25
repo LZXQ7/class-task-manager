@@ -9,6 +9,78 @@ function num(v) {
   return isFinite(n) ? n : 0;
 }
 
+/** 2026-12-25 方案3：连续 6+ 位数字打码（与 leave-copy 同口径，零完整学号/手机号） */
+function maskLongDigits(s) {
+  return String(s == null ? '' : s).replace(/\d{6,}/g, (m) => m.slice(0, 2) + '****' + m.slice(-2));
+}
+
+/** 2026-12-25 方案3：出勤率整数百分比，分母 0 兜底 0%（normal / 总人数） */
+function attendanceRate(row) {
+  const r = row || {};
+  const normal = num(r.normal);
+  const total = normal + num(r.leave) + num(r.late) + num(r.absent);
+  if (total <= 0) return 0;
+  return Math.min(100, Math.max(0, Math.round(normal * 100 / total)));
+}
+
+function rateText(row) {
+  return attendanceRate(row) + '%';
+}
+
+/** 2026-12-25 方案3：按成员 5 维排序（总异常/旷课/迟到分/请假/学号），默认总异常与旧版一致 */
+const MEMBER_SORT_OPTS = [
+  { key: 'anomaly', text: '总异常' },
+  { key: 'absent', text: '旷课' },
+  { key: 'late', text: '迟到分' },
+  { key: 'leave', text: '请假' },
+  { key: 'seq', text: '学号' }
+];
+function sortMembers(list, sortKey) {
+  const key = MEMBER_SORT_OPTS.some((o) => o.key === sortKey) ? sortKey : 'anomaly';
+  const cmp = (a, b) => {
+    const d = num(b.anomaly) - num(a.anomaly);
+    return d !== 0 ? d : num(a.seq) - num(b.seq);
+  };
+  return (list || []).slice().sort((a, b) => {
+    if (key === 'absent') {
+      const d = num(b.absent) - num(a.absent);
+      return d !== 0 ? d : cmp(a, b);
+    }
+    if (key === 'late') {
+      const d = num(b.lateMinutes) - num(a.lateMinutes);
+      return d !== 0 ? d : (num(b.late) - num(a.late)) || cmp(a, b);
+    }
+    if (key === 'leave') {
+      const d = num(b.leave) - num(a.leave);
+      return d !== 0 ? d : cmp(a, b);
+    }
+    if (key === 'seq') {
+      return (num(a.seq) - num(b.seq)) || cmp(a, b);
+    }
+    return cmp(a, b);
+  });
+}
+
+/** 2026-12-25 方案3：单人异常课次明细复制（脱敏，与屏幕同源；0 条返回空串） */
+function memberAnomalyText(ctx) {
+  const c = ctx || {};
+  const details = c.details || [];
+  if (!details.length) return '';
+  const lines = ['【个人考勤异常记录】'];
+  const who = [maskLongDigits(String(c.noText || '').trim()), maskLongDigits(String(c.name || '').trim()),
+    c.groupText ? '（' + maskLongDigits(String(c.groupText).trim()) + '）' : ''].filter(Boolean).join(' ');
+  lines.push('成员：' + who + (c.dateFrom ? (' · 区间 ' + String(c.dateFrom) + ' ~ ' + String(c.dateTo || '')) : ''));
+  details.forEach((d) => {
+    let line = '· ' + String(d.dateText || '') + (d.periodText ? ' ' + String(d.periodText) : '')
+      + ' · ' + maskLongDigits(String(d.courseName || '请假').trim())
+      + ' · ' + String(d.statusText || '');
+    if (d.reasonText) line += '（' + maskLongDigits(String(d.reasonText).trim()) + '）';
+    if (d.extraText) line += ' ' + maskLongDigits(String(d.extraText).trim());
+    lines.push(line);
+  });
+  return lines.join('\n');
+}
+
 /** 阶段汇总：按当前视角 / 区间 / 分组拼装 */
 function phaseSummaryText(ctx) {
   const c = ctx || {};
@@ -35,7 +107,9 @@ function phaseSummaryText(ctx) {
     }
   } else {
     const s = c.stat || {};
-    lines.push('课次统计：出勤 ' + num(s.normal) + ' · 请假 ' + num(s.leave) + ' · 迟到 ' + num(s.late) + ' · 旷课 ' + num(s.absent));
+    // 2026-12-25 方案3：同步附出勤率（分母 0 兜底 0%，不出现 NaN）
+    lines.push('课次统计：出勤 ' + num(s.normal) + ' · 请假 ' + num(s.leave) + ' · 迟到 ' + num(s.late) + ' · 旷课 ' + num(s.absent)
+      + ' · 出勤率 ' + rateText(s));
     const rows = (c.rows || []).slice();
     if (!rows.length) {
       lines.push('课次明细：该区间暂无记录');
@@ -43,7 +117,8 @@ function phaseSummaryText(ctx) {
       lines.push('课次明细：');
       rows.slice(0, 12).forEach((r) => {
         lines.push('· ' + String(r.dateText || '') + ' ' + String(r.periodText || '') + ' · ' + String(r.courseName || '未命名课程')
-          + '：出勤 ' + num(r.normal) + ' / 请假 ' + num(r.leave) + ' / 迟到 ' + num(r.late) + ' / 旷课 ' + num(r.absent));
+          + '：出勤 ' + num(r.normal) + ' / 请假 ' + num(r.leave) + ' / 迟到 ' + num(r.late) + ' / 旷课 ' + num(r.absent)
+          + ' · 出勤率 ' + rateText(r));
       });
       if (rows.length > 12) lines.push('· 另有 ' + (rows.length - 12) + ' 节课次未列出');
     }
@@ -72,4 +147,7 @@ function sessionAnomalyText(ctx) {
   return lines.join('\n');
 }
 
-module.exports = { phaseSummaryText, sessionAnomalyText };
+module.exports = {
+  phaseSummaryText, sessionAnomalyText,
+  maskLongDigits, attendanceRate, rateText, MEMBER_SORT_OPTS, sortMembers, memberAnomalyText
+};

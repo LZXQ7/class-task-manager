@@ -115,6 +115,22 @@
 
       <!-- 我的申请列表 -->
       <view class="lv-sec-t">我的申请</view>
+      <!-- 2026-12-25 方案2：个人汇总条 + 四态筛选胶囊（只读 myList 派生 myShown，零新请求） -->
+      <view wx:if="{{myList.length}}" class="lv-my-summary">
+        <text class="lv-my-summary-t">{{mySummary.summaryText}}</text>
+        <view class="lv-my-filters">
+          <view
+            wx:for="{{myFilterOpts}}"
+            wx:key="key"
+            data-pressable
+            data-filter="{{item.key}}"
+            class="lv-my-filter {{myFilter === item.key ? 'on' : ''}}"
+            catchtap="onMyFilter"
+            hover-class="press-dim"
+            hover-stay-time="60"
+          >{{item.text}}</view>
+        </view>
+      </view>
       <skeleton wx:if="{{loading && !myList.length}}" type="card" rows="{{3}}" height="{{160}}" />
       <empty-state
         wx:elif="{{!myList.length}}"
@@ -123,11 +139,19 @@
         desc="在上面填好日期和时段，提交第一条申请吧"
         padding="{{100}}"
       />
+      <empty-state
+        wx:elif="{{!myShown.length}}"
+        icon="empty-box"
+        title="当前筛选下没有记录"
+        desc="换个状态看看"
+        padding="{{80}}"
+      />
       <block wx:else>
         <!-- 2026-12-02：我的申请支持左滑删除（与通知页同款手势）。
              删除区在卡片后方，靠 offset 控制显形（玻璃卡静止时会透出底色）。
-             APPROVED 不挂删除区：通过后值日已标 LEAVE，后端也拒删。 -->
-        <view wx:for="{{myList}}" wx:key="leaveId" class="lv-swipe-wrap">
+             APPROVED 不挂删除区：通过后值日已标 LEAVE，后端也拒删。
+             2026-12-25 方案2：遍历 myShown 派生数组，按 leaveId 精准定位滑开态。 -->
+        <view wx:for="{{myShown}}" wx:key="leaveId" class="lv-swipe-wrap">
           <view
             wx:if="{{item.status !== 'APPROVED'}}"
             data-pressable
@@ -153,6 +177,7 @@
           >
             <view class="lv-row-head">
               <text class="lv-row-name">{{item.name}}</text>
+              <text wx:if="{{item.endDate !== item.startDate && item.daysText}}" class="lv-days-inline">{{item.daysText}}</text>
               <view class="lv-status {{item.statusClass}}">{{item.statusText}}</view>
             </view>
             <view class="lv-row-sub">{{item.startDate}}<text wx:if="{{item.endDate !== item.startDate}}"> ~ {{item.endDate}}</text> · {{item.periodsText}} · {{item.reasonText}}</view>
@@ -213,6 +238,11 @@
 
       <!-- 已处理：结果筛选 + 历史追溯（只读，保留假条缩略图预览） -->
       <block wx:else>
+        <!-- 2026-12-25 方案2：当前筛选统计行 + 一键复制脱敏汇总（与 reviewShown 同源，零新请求） -->
+        <view class="lv-review-stat">
+          <text class="lv-review-stat-t">{{reviewStats.summaryText}}</text>
+          <view data-pressable class="lv-review-copy" catchtap="onCopyReviewSummary" hover-class="press-dim" hover-stay-time="60">复制当前汇总</view>
+        </view>
         <view class="lv-filters">
           <view data-pressable data-filter="ALL" class="lv-chip {{reviewFilter === 'ALL' ? 'on' : ''}}" bindtap="onReviewFilter" hover-class="press-dim" hover-stay-time="60">全部</view>
           <view data-pressable data-filter="APPROVED" class="lv-chip {{reviewFilter === 'APPROVED' ? 'on' : ''}}" bindtap="onReviewFilter" hover-class="press-dim" hover-stay-time="60">已通过</view>
@@ -235,6 +265,7 @@
             <view class="lv-row-head">
               <text class="lv-row-name">{{item.name}}</text>
               <text wx:if="{{item.className}}" class="lv-row-cls">{{item.className}}</text>
+              <text wx:if="{{item.endDate !== item.startDate && item.daysText}}" class="lv-days-inline">{{item.daysText}}</text>
               <text class="lv-status {{item.statusClass}}">{{item.statusText}}</text>
             </view>
             <view class="lv-row-sub">{{item.startDate}}<text wx:if="{{item.endDate !== item.startDate}}"> ~ {{item.endDate}}</text> · {{item.periodsText}} · {{item.reasonText}}</view>

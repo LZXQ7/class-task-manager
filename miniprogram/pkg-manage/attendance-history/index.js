@@ -67,6 +67,9 @@ Page({
     searchKey: '',
     onlyAnomaly: false,
     viewMemberList: [],
+    /** 2026-12-25 方案3：按成员 5 维排序（只重排派生 viewMemberList，不改 memberList 与 memberStat） */
+    memberSort: 'anomaly',
+    memberSortOpts: historyCopy.MEMBER_SORT_OPTS,
     expandedMemberId: 0,
     memberDetailLoading: false,
     memberDetailTitle: '',
@@ -74,6 +77,9 @@ Page({
     loading: true,
     list: [],
     stat: { normal: 0, leave: 0, late: 0, absent: 0 },
+    /** 2026-12-25 方案3：按课次汇总与单场出勤率（整数百分比，分母 0 兜底 0%） */
+    phaseRate: 0,
+    phaseRateText: '0%',
     // 行内展开明细
     expandedKey: '',
     detailLoading: false,
@@ -138,7 +144,7 @@ Page({
   _resetExpand() {
     this.setData({
       expandedKey: '', detailList: [], expandedMemberId: 0, memberDetailList: [],
-      searchKey: '', onlyAnomaly: false, viewMemberList: []
+      searchKey: '', onlyAnomaly: false, viewMemberList: [], memberSort: 'anomaly'
     });
   },
 
@@ -148,11 +154,12 @@ Page({
     else this._load();
   },
 
-  /** 2026-12-10：搜索 + 仅看异常只派生 viewMemberList，原始数据与顶部汇总一律不动 */
+  /** 2026-12-10：搜索 + 仅看异常只派生 viewMemberList，原始数据与顶部汇总一律不动
+   *  2026-12-25 方案3：叠加 5 维排序，同样只重排派生数组，不改 memberList / memberStat */
   _applyMemberView() {
     const found = memberSearch.displayMembers(this.data.memberList || [], this.data.searchKey);
     const view = this.data.onlyAnomaly ? found.filter((m) => Number(m.anomaly) > 0) : found;
-    this.setData({ viewMemberList: view });
+    this.setData({ viewMemberList: historyCopy.sortMembers(view, this.data.memberSort) });
   },
 
   onViewModeChange(e) {
@@ -198,12 +205,22 @@ Page({
           dateText: util.md(x.classDate),
           periodText: periodText(x.period),
           scopeText: x.scope === 'A' ? 'A 组' : (x.scope === 'B' ? 'B 组' : '全班'),
-          total: (Number(x.normal) || 0) + (Number(x.leave) || 0) + (Number(x.late) || 0) + (Number(x.absent) || 0)
+          total: (Number(x.normal) || 0) + (Number(x.leave) || 0) + (Number(x.late) || 0) + (Number(x.absent) || 0),
+          rate: historyCopy.attendanceRate(x),
+          rateText: historyCopy.rateText(x)
         }));
-        this.setData({ loading: false, list, stat: (r && r.stat) || { normal: 0, leave: 0, late: 0, absent: 0 } });
+        const stat = (r && r.stat) || { normal: 0, leave: 0, late: 0, absent: 0 };
+        this.setData({
+          loading: false, list, stat,
+          phaseRate: historyCopy.attendanceRate(stat),
+          phaseRateText: historyCopy.rateText(stat)
+        });
       })
       .catch(() => {
-        this.setData({ loading: false, list: [], stat: { normal: 0, leave: 0, late: 0, absent: 0 } });
+        this.setData({
+          loading: false, list: [], stat: { normal: 0, leave: 0, late: 0, absent: 0 },
+          phaseRate: 0, phaseRateText: '0%'
+        });
       });
   },
 
@@ -348,6 +365,32 @@ Page({
 
   onOnlyAnomalyTap() {
     this.setData({ onlyAnomaly: !this.data.onlyAnomaly }, () => this._applyMemberView());
+  },
+
+  /** 2026-12-25 方案3：5 维排序仅重排 viewMemberList，排序态不落 Storage */
+  onMemberSort(e) {
+    const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.sort) || 'anomaly');
+    if (key === this.data.memberSort) return;
+    this.setData({ memberSort: key }, () => this._applyMemberView());
+  },
+
+  /** 2026-12-25 方案3：复制此人异常明细（catchtap 阻断折叠，loading 态拦截，文案与屏幕同源） */
+  onCopyMemberAnomaly(e) {
+    const id = Number(((e && e.currentTarget && e.currentTarget.dataset) || {}).id) || 0;
+    if (id !== this.data.expandedMemberId || this.data.memberDetailLoading) {
+      util.toast('请先展开该成员的异常明细');
+      return;
+    }
+    const row = (this.data.viewMemberList || []).filter((m) => Number(m.memberId) === id)[0];
+    if (!row) return;
+    this._copyText(historyCopy.memberAnomalyText({
+      noText: row.noText,
+      name: row.name,
+      groupText: row.groupText,
+      dateFrom: this.data.dateFrom,
+      dateTo: this.data.dateTo,
+      details: this.data.memberDetailList
+    }));
   },
 
   _copyText(text) {

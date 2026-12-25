@@ -34,6 +34,20 @@
         <text class="hs-sec-t">只看</text>
         <text class="hs-quick-p {{onlyAnomaly ? 'on' : ''}}" catchtap="onOnlyAnomalyTap">仅看有异常</text>
       </view>
+      <!-- 2026-12-25 方案3：按成员 5 维排序，只重排 viewMemberList -->
+      <view wx:if="{{viewMode === 'member'}}" class="hs-filter-row hs-sort-row">
+        <text class="hs-sec-t">排序</text>
+        <text
+          wx:for="{{memberSortOpts}}"
+          wx:key="key"
+          data-sort="{{item.key}}"
+          class="hs-quick-p {{memberSort === item.key ? 'on' : ''}}"
+          catchtap="onMemberSort"
+          hover-class="press-shrink"
+          hover-start-time="0"
+          hover-stay-time="60"
+        >{{item.text}}</text>
+      </view>
       <view class="hs-filter-row">
         <text class="hs-sec-t">分组</text>
         <view class="hs-seg">
@@ -70,6 +84,12 @@
         <view class="hs-stat-i"><text class="hs-stat-n lt">{{stat.late}}</text><text class="hs-stat-l">迟到</text></view>
         <view class="hs-stat-i"><text class="hs-stat-n ab">{{stat.absent}}</text><text class="hs-stat-l">旷课</text></view>
       </view>
+      <!-- 2026-12-25 方案3：区间出勤率与主题令牌进度条（分母 0 兜底 0%） -->
+      <view class="hs-rate">
+        <text class="hs-rate-t">区间出勤率</text>
+        <view class="hs-rate-bar"><view class="hs-rate-fill" style="width: {{phaseRate}}%"></view></view>
+        <text class="hs-rate-n">{{phaseRateText}}</text>
+      </view>
       <view class="hs-stat-copy"><text class="hs-copy" catchtap="onCopyPhaseSummary">复制阶段汇总</text></view>
     </view>
 
@@ -96,6 +116,12 @@
           <text class="hs-num lv">请假 {{item.leave}}</text>
           <text class="hs-num lt">迟到 {{item.late}}</text>
           <text class="hs-num ab">旷课 {{item.absent}}</text>
+        </view>
+        <!-- 2026-12-25 方案3：单场出勤率与主题令牌进度条 -->
+        <view class="hs-rate hs-rate-row">
+          <text class="hs-rate-t">出勤率</text>
+          <view class="hs-rate-bar"><view class="hs-rate-fill" style="width: {{item.rate}}%"></view></view>
+          <text class="hs-rate-n">{{item.rateText}}</text>
         </view>
 
         <!-- 行内明细：点卡片展开，再点收起；只展示异常与请假（正常不逐行铺开） -->
@@ -175,6 +201,9 @@
               </view>
             </block>
             <view wx:if="{{!memberDetailLoading && !memberDetailList.length}}" class="hs-d-empty">该时段没有异常记录</view>
+            <view wx:if="{{!memberDetailLoading}}" class="hs-detail-copy">
+              <text class="hs-copy" data-id="{{item.memberId}}" catchtap="onCopyMemberAnomaly">复制此人记录</text>
+            </view>
           </view>
         </view>
       </view>

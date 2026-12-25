@@ -209,6 +209,89 @@ function lotteryText(title, winners, stamp) {
 }
 
 /**
+ * 2026-12-25 方案1：抽奖轮次归档纯函数（预设标签 + 分轮中奖榜 + 总榜一键导出）。
+ * rounds 为按抽取顺序正序的轮次数组 [{roundNo,label,winners:[{id,name}],stamp}]；
+ * 每条展示项生成唯一渲染键 roundNo + '_' + idx，根治放回模式下 wx:key='id' 重复（M5）。
+ * 全部纯函数不改入参；旧缓存无 rounds 时由扁平 history 平滑降级，不崩溃不丢状态。
+ */
+function autoRoundLabel(roundNo) {
+  return '第 ' + (Number(roundNo) || 1) + ' 轮';
+}
+
+function normalizeRoundLabel(label, roundNo) {
+  const s = String(label == null ? '' : label).trim().slice(0, 12);
+  return s || autoRoundLabel(roundNo);
+}
+
+function appendLotteryRound(rounds, round) {
+  const list = (rounds || []).slice();
+  const roundNo = list.length + 1;
+  const winners = ((round && round.winners) || []).map((w) => ({
+    id: w && w.id != null ? String(w.id) : '',
+    name: w && w.name ? String(w.name) : ''
+  })).filter((w) => w.name);
+  if (!winners.length) return list;
+  list.push({
+    roundNo,
+    label: normalizeRoundLabel(round && round.label, roundNo),
+    winners,
+    stamp: String((round && round.stamp) || stampNow())
+  });
+  return list;
+}
+
+function popLastLotteryRound(rounds) {
+  const list = (rounds || []).slice();
+  return { rounds: list.slice(0, -1), last: list.length ? list[list.length - 1] : null };
+}
+
+/** 倒序分组展示：每组 rows 带唯一 key，并派生扁平 history（M1 单一真源） */
+function lotteryGroups(rounds) {
+  const groups = (rounds || []).slice().reverse().map((r) => ({
+    roundNo: r.roundNo,
+    label: r.label || autoRoundLabel(r.roundNo),
+    stamp: r.stamp || '',
+    rows: (r.winners || []).map((w, idx) => ({
+      key: String(r.roundNo) + '_' + idx,
+      id: w.id,
+      name: w.name,
+      stamp: r.stamp || '',
+      roundNo: r.roundNo,
+      label: r.label || autoRoundLabel(r.roundNo)
+    }))
+  }));
+  const history = [];
+  groups.forEach((g) => g.rows.forEach((row) => history.push(row)));
+  return { groups, history };
+}
+
+/** 按轮次正序导出整场完整中奖清单 */
+function lotterySummaryText(rounds, title, stamp) {
+  const lines = ['【' + (title || '随机抽奖中奖清单') + '】', '时间：' + (stamp || stampNow())];
+  (rounds || []).forEach((r) => {
+    lines.push('');
+    // 留空自动标签或已带「第 N 轮」时仅输出轮次标题，不重复拼前缀；仅自定义标签拼「第N轮·<label>」
+    const label = r.label || autoRoundLabel(r.roundNo);
+    const head = /^第\s*\d+\s*轮$/.test(label) ? label : ('第' + r.roundNo + '轮·' + label);
+    lines.push(head + (r.stamp ? '（' + r.stamp + '）' : ''));
+    (r.winners || []).forEach((w, i) => lines.push((i + 1) + '. ' + (w && w.name ? w.name : '')));
+  });
+  return lines.join('\n');
+}
+
+/** 旧缓存降级：无 rounds 时把扁平 history 归一为单轮，绝不崩溃不丢状态 */
+function normalizeLotteryRounds(last) {
+  if (!last) return [];
+  if (Array.isArray(last.rounds) && last.rounds.length) return last.rounds.slice();
+  const flat = (last.history || []).map((w) => ({
+    id: w && w.id != null ? String(w.id) : '',
+    name: w && w.name ? String(w.name) : ''
+  })).filter((w) => w.name);
+  if (!flat.length) return [];
+  return appendLotteryRound([], { label: autoRoundLabel(1), winners: flat, stamp: last.stampText || '' });
+}
+
+/**
  * 2026-12-23 方案3：每组无偏抽 1 位组长（可注入 rnd 供门禁回放）。
  * 返回全新数组不改入参，保持各组人数与顺序；先清除每个成员的旧 leader 标，
  * 再仅给抽中成员打 leader:true，空组跳过；重复调用可重抽（无偏单下标抽取），
@@ -307,6 +390,13 @@ module.exports = {
   readLast,
   writeLast,
   lotteryText,
+  autoRoundLabel,
+  normalizeRoundLabel,
+  appendLotteryRound,
+  popLastLotteryRound,
+  lotteryGroups,
+  lotterySummaryText,
+  normalizeLotteryRounds,
   shuffleText,
   copyText,
   vibrate

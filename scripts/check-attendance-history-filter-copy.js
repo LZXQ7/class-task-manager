@@ -94,7 +94,9 @@ function fails(S) {
   ck(search.displayMembers(rows, '不存在的同学').length === 0 && rows.length === 3, '无命中不改写原数组');
 
   /* ---- _applyMemberView 行为回放（真 handler 体） ---- */
-  const runView = new Function('memberSearch', 'return function(){' + viewBody + '\n};')({ displayMembers: search.displayMembers });
+  // 2026-12-25：_applyMemberView 叠加 5 维排序单一真源，回放注入 historyCopy（断言只增不减）
+  const runView = new Function('memberSearch', 'historyCopy',
+    'return function(){' + viewBody + '\n};')({ displayMembers: search.displayMembers }, copy);
   const self = {
     data: { memberList: rows, memberStat: { absent: 3, late: 0, lateMinutes: 0, leave: 0 }, searchKey: '', onlyAnomaly: true },
     setData(p) { Object.assign(this.data, p); }
