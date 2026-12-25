@@ -1,9 +1,12 @@
-/* 双高度路径（兼容页面级 height:100% 与 bottom-sheet flex:1; min-height:0） */
+/* 双高度路径（页面级 height:100% / bottom-sheet flex:1;min-height:0）
+   v1.0.9.79：auto 面板下 height:100%/flex:1 无确定上限，<scroll-view> 被撑高裁切；
+   bottom-sheet 以 CSS 变量 --ss-viewport-maxh 下发同源上限约束自身，无变量兜底 none。 */
 .ss-viewport {
   width: 100%;
   height: 100%;
   flex: 1;
   min-height: 0;
+  max-height: var(--ss-viewport-maxh, none);
   position: relative;
 }
 

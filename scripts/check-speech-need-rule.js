@@ -108,6 +108,10 @@ function evalAll(s) {
   const board = routeBody(js, 'speechBoard');
   const setRoute = routeBody(js, 'speechSetSlotRules');
   const mig = s.mig || '';
+  /* 演讲「一键生成课前演讲」弹层段（card#1155：收敛为单主按钮 + 排班方式入口） */
+  const spIdx = s.pwxml.indexOf('show="{{spAiShow}}"');
+  const spEnd = spIdx < 0 ? -1 : s.pwxml.indexOf('</bottom-sheet>', spIdx);
+  const spSheet = spIdx < 0 ? '' : s.pwxml.slice(spIdx, spEnd > spIdx ? spEnd : undefined);
 
   return {
     /* ① 持久化与纯函数 */
@@ -140,7 +144,13 @@ function evalAll(s) {
     feUi: /data-day=/.test(s.pwxml) && /data-slot=/.test(s.pwxml) && /onSpRuleNeed/.test(s.pwxml),
     feTenCells: /spGridRows/.test(s.pwxml) && /sp-need-seg/.test(s.pwxml) && /wx:for="\{\{spGridRows\}\}"/.test(s.pwxml),
     feMerge: /bindtap="onSpGenOpen"/.test(s.pwxml) && !/bindtap="onSpAiOpen"/.test(s.pwxml)
-      && /bindtap="onSpGenerate"/.test(s.pwxml) && /bindtap="onSpAiParse"/.test(s.pwxml),
+      && /bindtap="onSpGenerate"/.test(spSheet) && /bindtap="onSpGenSlotOpen"/.test(spSheet),
+    /* card#1155：演讲一键生成弹层仅留单主按钮 onSpGenerate + 排班方式入口，零智能排班输入/按钮/预览 */
+    feSpSolo: !!spSheet && /ai-actions-solo/.test(spSheet) && /ai-btn-solo/.test(spSheet)
+      && /bindtap="onSpGenerate"/.test(spSheet)
+      && !/bindtap="onSpAiParse"|onSpAiApply|sp-ai-input|sp-ai-actions|spAiRows|spAiError/.test(spSheet),
+    feSpNoHeight: !!spSheet && !/\bheight="/.test(spSheet) && !/\btabbar="\{\{false\}\}"/.test(spSheet)
+      && /class="ai-slot"/.test(spSheet),
     feSave: /speechSetSlotRules\(\s*\{\s*rules:\s*rules/.test(s.pjs) && /day:\s*r\.day,\s*slot:\s*'AM'/.test(s.pjs),
     feCss: /\.sp-grid-row\s*\{/.test(s.pwxss) && /\.sp-grid-cell\s*\{/.test(s.pwxss) && /\.sp-seg-compact\s*\{/.test(s.pwxss)
   };
@@ -172,7 +182,9 @@ console.log('\n── ③ 小程序：合并入口 + 排班方式 10 格');
 check(S.apiWired, 'api.js 有 speechSetSlotRules 封装');
 check(S.feState && S.feGridRows, '页面 data 有 spGridRows / spGridSummaryOf，10 格按 1-5×AM/PM 构建');
 check(S.feUi && S.feTenCells, '排班方式弹层 5 行×2 列，每格 data-day/data-slot 接线');
-check(S.feMerge, '顶部只留单个「一键生成」入口（onSpGenOpen），弹层内选轮转/智能排班');
+check(S.feMerge, '顶部只留单个「一键生成」入口（onSpGenOpen），弹层内「按序号轮转」+「排班方式」入口');
+check(S.feSpSolo, '演讲一键生成弹层收敛为单主按钮 onSpGenerate，零自然语言输入/智能排班按钮/预览区');
+check(S.feSpNoHeight, '演讲一键生成弹层不写死 height、不关 tabbar，由自适应高度 + 底栏留白托住「排班方式」整行');
 check(S.feSave, '保存时提交格子规则 [{day,slot,need:1}]');
 check(S.feCss, '.sp-grid-row / .sp-grid-cell / .sp-seg-compact 样式齐备');
 
@@ -200,7 +212,24 @@ const MUT = [
   { name: '保存时漏掉规则（只存游标）', probe: 'feSave', file: 'pjs',
     from: "api.speechSetSlotRules({ rules: rules }, { toast: false })", to: 'Promise.resolve({})' },
   { name: '切回独立的「智能排班」按钮（没合并）', probe: 'feMerge', file: 'pwxml',
-    apply: (src) => src.replace('bindtap="onSpGenOpen"', 'bindtap="onSpAiOpen"') }
+    apply: (src) => src.replace('bindtap="onSpGenOpen"', 'bindtap="onSpAiOpen"') },
+  { name: '演讲弹层写回固定 height（排班方式被底栏遮挡）', probe: 'feSpNoHeight', file: 'pwxml',
+    from: 'title="一键生成课前演讲" bind:close="onSpAiClose">',
+    to: 'title="一键生成课前演讲" height="{{1280}}" bind:close="onSpAiClose">' },
+  { name: '演讲弹层关 tabbar 贴底（丢安全区）', probe: 'feSpNoHeight', file: 'pwxml',
+    from: 'title="一键生成课前演讲" bind:close="onSpAiClose">',
+    to: 'title="一键生成课前演讲" tabbar="{{false}}" bind:close="onSpAiClose">' },
+  { name: '演讲弹层切回「智能排班」按钮（非单主按钮）', probe: 'feSpSolo', file: 'pwxml',
+    from: 'class="ai-btn primary ai-btn-solo {{spAiBusy ? \'off\' : \'\'}}" bindtap="onSpGenerate"',
+    to: 'class="ai-btn primary" bindtap="onSpAiParse"' },
+  { name: '演讲弹层补回自然语言输入框', probe: 'feSpSolo', file: 'pwxml',
+    from: 'title="一键生成课前演讲" bind:close="onSpAiClose">\n    <view class="ai">',
+    to: 'title="一键生成课前演讲" bind:close="onSpAiClose">\n    <view class="ai">\n      <textarea class="sp-ai-input" />' },
+  { name: '演讲弹层补回预览操作条（放弃/应用到本周）', probe: 'feSpSolo', file: 'pwxml',
+    from: 'title="一键生成课前演讲" bind:close="onSpAiClose">',
+    to: 'title="一键生成课前演讲" bind:close="onSpAiClose">\n    <view class="f-actions sp-ai-actions"></view>' },
+  { name: '演讲弹层去掉「排班方式」入口', probe: 'feMerge', file: 'pwxml',
+    from: 'bindtap="onSpGenSlotOpen"', to: 'bindtap="onSpSettingOpen"' }
 ];
 
 MUT.forEach((mu) => {

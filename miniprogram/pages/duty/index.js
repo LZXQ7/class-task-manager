@@ -1145,15 +1145,15 @@ Page({
   /* ---- 演讲：按序号轮转生成 / 清空 / 发布 / 撤回 ---- */
   onSpGenerate() {
     if (util.isDemo()) { util.toast(util.readonlyHint()); return; }
-    if (this._spBusy) return;
+    if (this._spBusy || this.data.spAiBusy) return;
     this._spBusy = true;
+    this.setData({ spAiBusy: true });
     wx.showLoading({ title: '正在生成…', mask: true });
     api.speechGenerate({ week: this.data.week }, { toast: false }).then((r) => {
-      this._spBusy = false; wx.hideLoading();
-      this.setData({ spAiShow: false });
+      this._spBusy = false; this.setData({ spAiBusy: false, spAiShow: false }); wx.hideLoading();
       util.toast(r && r.created ? ('已排 ' + r.created + ' 人次' + (r.short ? '（有缺口）' : '')) : '本周无需排演讲');
       this.loadSpeech();
-    }).catch((e) => { this._spBusy = false; wx.hideLoading(); util.toast((e && e.errMsg) || '生成失败'); });
+    }).catch((e) => { this._spBusy = false; this.setData({ spAiBusy: false }); wx.hideLoading(); util.toast((e && e.errMsg) || '生成失败'); });
   },
   /* ---- 危险操作二次确认（1.0.8.85）----
      清空 / 撤回发布一律先弹站内 dialog，确认回调里才发请求。

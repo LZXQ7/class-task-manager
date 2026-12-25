@@ -762,43 +762,22 @@
     </view>
   </bottom-sheet>
 
-  <!-- ===== 演讲：一键生成（v4 2026-11-20）——与值日同构：序号轮转 / 智能排班 / 排班方式 ===== -->
-  <bottom-sheet show="{{spAiShow}}" title="一键生成课前演讲" height="{{1280}}" bind:close="onSpAiClose">
-    <view class="sp-form">
-      <view class="sp-label">用一句话描述排班（智能排班用；按序号轮转可留空）</view>
-      <textarea class="sp-ai-input" placeholder="例如：从周三上午开始，b组12号14号，周三下午a组17号19号" value="{{spAiText}}" bindinput="onSpAiInput" maxlength="200" auto-height />
-      <view class="sp-form-note">支持：从周X上午/下午开始、点名某场的人号（周三上午12号14号）、从第N号开始、某门课只安排1人/2人。可连起来说。</view>
-      <view wx:if="{{spAiError}}" class="sp-ai-error">{{spAiError}}</view>
-
-      <view class="ai-actions">
-        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-btn ghost" bindtap="onSpGenerate">按序号轮转</view>
-        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-btn primary {{spAiBusy ? 'off' : ''}}" bindtap="onSpAiParse">{{spAiBusy ? '理解中…' : '智能排班'}}</view>
+  <!-- ===== 演讲：一键生成（与值日同构）——仅保留「按序号轮转」单主按钮 + 排班方式入口
+       不写死 height：交给 bottom-sheet 自适应高度 + tabbar 默认开启的 safeBottom+tabbarPx 底部边界，
+       避免下方「排班方式」整行落进悬浮导航栏遮挡区（与上面 aiShow 值日弹层严格同源）。 -->
+  <bottom-sheet show="{{spAiShow}}" title="一键生成课前演讲" bind:close="onSpAiClose">
+    <view class="ai">
+      <view class="ai-actions ai-actions-solo">
+        <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-btn primary ai-btn-solo {{spAiBusy ? 'off' : ''}}" bindtap="onSpGenerate">{{spAiBusy ? '生成中…' : '按序号轮转'}}</view>
       </view>
 
+      <!-- 排班方式：进入既有 spSettingShow，配置 A/B 组已排到学号游标与周几×上下午 10 格人数，
+           决定上面「按序号轮转」从哪个进度、按什么制度排。 -->
       <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="ai-slot" bindtap="onSpGenSlotOpen">
         <text class="ai-slot-k">排班方式</text>
         <text class="ai-slot-v">{{spGridSummary}}</text>
         <text class="ai-slot-go">设置 ›</text>
       </view>
-
-      <block wx:if="{{spAiRows.length}}">
-        <view class="sp-ai-preview-title">预览（{{spAiRows.length}} 人次{{spAiShort ? ' · 有缺口' : ''}}）</view>
-        <view wx:if="{{spAiNotes}}" class="sp-ai-notes">{{spAiNotes}}</view>
-        <view class="sp-ai-preview">
-          <view wx:for="{{spAiRows}}" wx:key="index" class="sp-ai-row">
-            <text class="sp-ai-date">{{item.date}}</text>
-            <text class="sp-ai-slot">{{item.time}}</text>
-            <text class="sp-ai-name">{{item.name}}（{{item.studentNo}} 号）</text>
-            <text wx:if="{{item.source === 'PIN'}}" class="sp-ai-pin">指定</text>
-            <text wx:if="{{item.scope !== 'ALL'}}" class="sp-scope">{{item.scope === 'A' ? 'A组' : 'B组'}}</text>
-            <text wx:else class="sp-scope all">全体</text>
-          </view>
-        </view>
-      </block>
-    </view>
-    <view wx:if="{{spAiRows.length}}" class="f-actions sp-ai-actions">
-      <view class="btn btn-ghost f-cancel" bindtap="onSpAiClose">放弃</view>
-      <view class="btn f-save" bindtap="onSpAiApply">应用到本周</view>
     </view>
   </bottom-sheet>
 

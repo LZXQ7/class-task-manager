@@ -322,7 +322,7 @@ if (!dur || Number(dur[1]) > 0.3) out.push('dtViewIn 时长缺失或 >300ms'); i
 if (!/\.dt-vp[\s\S]{0,120}animation\s*:\s*none/.test(reducedM)) out.push('减弱动效下未关掉 .dt-vp 动画'); const vpNodes = (wxml.match(/class="dt-vp \{\{viewAnim\}\}"/g) || []).length;
 if (vpNodes < 2) out.push('两个视图分支未各包一层 .dt-vp（实测 ' + vpNodes + ' 个）'); if (!/wx:if="\{\{viewMode === 'duty'\}\}"/.test(wxml)) out.push('值日分支 wx:if 丢失'); if (!/wx:else>/.test(wxml)) out.push('演讲分支 wx:else 丢失');
 const form = rule(base, '.sp-form')[0] || ''; const pad = /padding\s*:\s*([\d.]+)rpx\s+([\d.]+)rpx/.exec(form); if (!pad) out.push('.sp-form 未声明 padding，弹窗内容会贴边');
-else if (Number(pad[2]) < 24) out.push('.sp-form 左右留白只有 ' + pad[2] + 'rpx（<24rpx，内容贴边）'); if (wxml.indexOf('class="f-actions sp-ai-actions"') < 0) { out.push('智能排班操作条缺 sp-ai-actions（玻璃样式落不上）'); }
+else if (Number(pad[2]) < 24) out.push('.sp-form 左右留白只有 ' + pad[2] + 'rpx（<24rpx，内容贴边）'); if (wxml.indexOf('class="f-actions sp-ai-actions"') >= 0) { out.push('演讲一键生成弹层仍残留智能排班预览操作条 sp-ai-actions（card#1155 应仅留单主按钮+排班方式）'); }
 const aiBtn = rule(base, '.sp-ai-actions .btn')[0] || ''; if (!/var\(--tabbar-bg/.test(aiBtn)) out.push('.sp-ai-actions .btn 底色未走 var(--tabbar-bg)');
 if (!/backdrop-filter\s*:/.test(aiBtn)) out.push('.sp-ai-actions .btn 缺 backdrop-filter（不是玻璃）'); if (!/var\(--tabbar-edge/.test(aiBtn)) out.push('.sp-ai-actions .btn 缺亮边 var(--tabbar-edge)');
 const aiPrimary = rule(base, '.sp-ai-actions .btn.f-save')[0] || ''; if (!/var\(--brand/.test(aiPrimary)) out.push('确认排班未用 var(--brand) 文字色区分主操作');
@@ -345,7 +345,7 @@ const i = wxssGood.lastIndexOf('.sp-ai-actions .btn {'); if (i < 0) return wxssG
 const tail = wxssGood.slice(i).replace(/-?webkit-?backdrop-filter\s*:[^;]*;\s*/g, '').replace(/backdrop-filter\s*:[^;]*;\s*/, ''); return s + tail; })(), '.sp-ai-actions .btn 缺 backdrop-filter');
 mutant('变异9：弹窗按钮叠回彩色渐变', wxmlGood, (() => { const i = wxssGood.lastIndexOf('.sp-ai-actions .btn {'); if (i < 0) return wxssGood; const at = wxssGood.indexOf('{', i) + 1;
 return wxssGood.slice(0, at) + '\n  background: linear-gradient(135deg, #7C5CFF 0%, #3370FF 100%);'
-+ wxssGood.slice(at); })(), '仍叠彩色渐变'); mutant('变异10：弹窗操作条丢掉 sp-ai-actions 类', wxmlGood.replace('class="f-actions sp-ai-actions"', 'class="f-actions"'), wxssGood, '缺 sp-ai-actions');
++ wxssGood.slice(at); })(), '仍叠彩色渐变'); mutant('变异10：演讲弹层复原智能排班预览操作条', wxmlGood.replace('title="一键生成课前演讲" bind:close="onSpAiClose">', 'title="一键生成课前演讲" bind:close="onSpAiClose">\n    <view class="f-actions sp-ai-actions"></view>'), wxssGood, '仍残留智能排班预览操作条');
 console.log('\n' + (failed ? `✗ ${failed} 项未通过` : '✓ 值日页玻璃按钮与视图动画体检全部通过'));
 process.exit(failed ? 1 : 0);
   }],

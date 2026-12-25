@@ -158,8 +158,10 @@ function evalAll(s) {
       行尾挂组别小字是另一套布局，不要连它一起判死） */
   const slotChunks = w.match(/class="sp-slot[^"]*"[\s\S]*?class="sp-none">—<\/view>/g) || [];
   const perNameTag = slotChunks.some((c) => /class="sp-scope/.test(c) || /\{\{p\.scope\}\}/.test(c));
-  /* 预览那套仍然要用 .sp-scope（样式别被顺手删掉，否则行尾小字变成默认大字） */
-  const previewTag = /class="sp-scope/.test(w) && /\.sp-scope\s*\{/.test(s.wxss);
+  /* card#1155：演讲一键生成弹层已收敛为「按序号轮转」单主按钮 + 排班方式，
+     移除智能排班预览区（含 .sp-scope 行尾组别小字）——反向锁钉死不回潮，
+     同时保留 wxss 中 .sp-scope 样式不被顺手删掉（避免未来恢复预览时变成默认大字）。 */
+  const previewTag = !/class="sp-scope/.test(w) && /\.sp-scope\s*\{/.test(s.wxss);
   /* 姓名逐字渲染 + 定宽两端对齐（1.0.8.58 用户口径「名字两端对齐，两个字的名字也是」） */
   const charLoops = (w.match(/wx:for="\{\{p\.chars\}\}"/g) || []).length;
   const plainName = /<text class="sp-name">/.test(w);
@@ -250,7 +252,7 @@ check(S.cssChar, '.sp-char 逐字样式有定义');
 
 console.log('\n── ④ 样式');
 check(S.cssLine, '.sp-lines / .sp-line / .sp-line-tag 三条样式齐备');
-check(S.previewTag, '智能排班预览那套行尾组别小字（.sp-scope）与样式都还在，没被顺手删掉');
+check(S.previewTag, '演讲一键生成弹层已去智能排班预览区，不留 .sp-scope 行尾组别小字（wxss 样式保留，card#1155）');
 
 console.log('\n── ⑤ 变异自证（改坏 → 判据必须翻红）');
 const MUT = [
@@ -290,7 +292,10 @@ const MUT = [
   { name: '用 split 拆字（生僻字/代理对被拆成两半）', probe: 'cellsSurrogate', file: 'js',
     from: 'Array.from(name)', to: "name.split('')" },
   { name: 'wide 判定恒 false（四字名也套定宽）', probe: 'cellsWide', file: 'js',
-    from: 'chars.length > 3', to: 'false' }
+    from: 'chars.length > 3', to: 'false' },
+  { name: '演讲弹层复原预览区 .sp-scope 行尾组别小字', probe: 'previewTag', file: 'wxml',
+    from: '<bottom-sheet show="{{spAiShow}}" title="一键生成课前演讲" bind:close="onSpAiClose">',
+    to: '<bottom-sheet show="{{spAiShow}}" title="一键生成课前演讲" bind:close="onSpAiClose">\n    <text class="sp-scope">A组</text>' }
 ];
 
 MUT.forEach((mu) => {

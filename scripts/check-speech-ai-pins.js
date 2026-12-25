@@ -130,7 +130,12 @@ function probes(C, S) {
   out.errMissing = S.sch.indexOf('不在本班演讲名册') >= 0;
   out.errCap = S.sch.indexOf('最多排 2 人') >= 0;
   out.errNoClass = S.sch.indexOf('本周没有这节课') >= 0;
-  out.uiPinTag = S.dutyW.indexOf("item.source === 'PIN'") >= 0;
+  /* card#1155：演讲一键生成弹层已收敛为「按序号轮转」单主按钮 + 排班方式，
+     移除自然语言预览区（含 PIN「指定」标签）——反向锁钉死不回潮。 */
+  const spIdx = S.dutyW.indexOf('show="{{spAiShow}}"');
+  const spEnd = spIdx < 0 ? -1 : S.dutyW.indexOf('</bottom-sheet>', spIdx);
+  const spSheet = spIdx < 0 ? '' : S.dutyW.slice(spIdx, spEnd > spIdx ? spEnd : undefined);
+  out.uiNoPinTag = !!spSheet && spSheet.indexOf("item.source === 'PIN'") < 0 && spSheet.indexOf('sp-ai-pin') < 0;
   return out;
 }
 
@@ -157,7 +162,7 @@ check(P.errGroup, '组别不符 → 红字「组别不匹配」');
 check(P.errMissing, '号不在名册 → 红字说明');
 check(P.errCap, '一场超 2 人 → 红字说明');
 check(P.errNoClass, '当天无课 / 被起点筛掉 → 红字说明');
-check(P.uiPinTag, '预览行对 PIN 打「指定」标签');
+check(P.uiNoPinTag, '演讲一键生成弹层已去智能排班预览区，不留 PIN「指定」标签（card#1155）');
 
 /* ============================================================
  * 变异自证
@@ -178,8 +183,9 @@ const MUT = [
     from: '），组别不匹配，不能排。', to: '）。' },
   { name: '云函数：start_seq 不接线', expect: 'startSeqWired', file: 'sch',
     from: 'const from = Math.max(0, startSeq - 1);', to: 'const from = 0;' },
-  { name: '前端：去掉「指定」标签', expect: 'uiPinTag', file: 'dutyW',
-    from: "item.source === 'PIN'", to: 'false' }
+  { name: '前端：演讲弹层复原预览区 PIN「指定」标签', expect: 'uiNoPinTag', file: 'dutyW',
+    from: '<bottom-sheet show="{{spAiShow}}" title="一键生成课前演讲" bind:close="onSpAiClose">',
+    to: '<bottom-sheet show="{{spAiShow}}" title="一键生成课前演讲" bind:close="onSpAiClose">\n    <text wx:if="{{item.source === \'PIN\'}}" class="sp-ai-pin">指定</text>' }
 ];
 const SCH = SRC.sch, DW = SRC.dutyW;
 

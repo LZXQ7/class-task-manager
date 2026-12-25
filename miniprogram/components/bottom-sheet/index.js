@@ -331,9 +331,21 @@ Component({
       // v1.0.9.20：可拖小横条命中区由 28rpx 扩到 44rpx（+16rpx），body 的上限同步多让一点，
       // 否则长内容会比面板高一小截、底部被切掉（与 124rpx 那条同源纪律）。
       const grabExtra = this.properties.resizeHandle ? 16 : 0;
+      /* v1.0.9.79：自适应弹层内 isolated 的 <scroll-view class="ss-viewport"> 在 auto 面板
+         下解析不出确定上限会被撑高裁切（请假登记滑不动，M3）；把同源上限以 CSS 变量下发
+         供其内部直接约束自身，固定 height 与页面级无此变量 ⇒ 兜底 none 零回归。
+         灵动岛/刘海机型上胶囊上限 max-height:calc(100vh - Xpx) 可能严于 tall 92vh / 普通 78vh，
+         若按档位算 viewportMax 会比面板实际可用高多出约 38px 致底部裁切 ⇒ 同源取更严上限。 */
+      const capMatch = /max-height:\s*calc\(\s*100vh\s*-\s*(\d+(?:\.\d+)?)px\s*\)/.exec(m.sheetCapStyle || '');
+      const winH = m.windowHeight || (app && app.globalData && app.globalData.windowHeight) || 0;
+      const capX = capMatch ? Number(capMatch[1]) : 0;
+      const capTighter = !isFloat && winH > 0 && capX > 0 && (winH - capX) < winH * (tall ? 0.92 : 0.78);
+      const viewportMax = 'calc(' + (capTighter
+        ? ('100vh - ' + capMatch[1] + 'px')
+        : (isFloat ? '72vh' : (tall ? '92vh' : '78vh'))) + ' - ' + (124 + grabExtra) + 'rpx)';
       const bodyMaxH = ph
         ? ''
-        : ';max-height: calc(' + (isFloat ? '72vh' : (tall ? '92vh' : '78vh')) + ' - ' + (124 + grabExtra) + 'rpx)';
+        : ';max-height: ' + viewportMax + ';--ss-viewport-maxh: ' + viewportMax;
       const floatCap = isFloat ? ';max-height: 72vh' : '';
       if (m.safeBottom === this.data.safeBottom && m.tabbarPx === this.data.tabbarPx
         && (m.sheetCapStyle || '') === this.data.capStyle && bodyMaxH === this.data.bodyMaxH

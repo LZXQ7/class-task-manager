@@ -207,8 +207,10 @@ console.log('\n── ④ 引用的 CSS 变量必须真的定义过');
 const TOKEN_SRC = stripCss(read('miniprogram/app.wxss'));
 const DEFINED = new Set();
 (TOKEN_SRC.match(/--[a-z0-9-]+\s*:/g) || []).forEach((m) => DEFINED.add(m.replace(/\s*:$/, '').trim()));
-/** 由 JS / wxml 内联下发的变量，本来就不该在 app.wxss 里定义 */
-const RUNTIME_VARS = new Set(['--dx', '--dy', '--p']);
+/** 由 JS / wxml 内联下发的变量，本来就不该在 app.wxss 里定义
+ *  （--ss-viewport-maxh 由 bottom-sheet/index.js 的 attached() 按弹层档位同源下发，
+ *   供 isolated 的 spring-scroll 内部 .ss-viewport 直接约束滚动视口上限，v1.0.9.79） */
+const RUNTIME_VARS = new Set(['--dx', '--dy', '--p', '--ss-viewport-maxh']);
 /** 兜底本身就是主题令牌（`var(--line-soft, var(--fill-soft))`）或语义上两主题通用的 */
 const SAFE_FALLBACK = { '--on-brand-fg': '品牌色面上的白字，两个主题都该是白', '--line-soft': '兜底是 var(--fill-soft)' };
 
