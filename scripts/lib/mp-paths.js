@@ -29,7 +29,8 @@ const PAGE_DIR = {
   doc: 'pkg-affairs/doc',
   webview: 'pkg-affairs/webview',
   'tool-lottery': 'pkg-tools/tool-lottery',
-  'tool-shuffle': 'pkg-tools/tool-shuffle'
+  'tool-shuffle': 'pkg-tools/tool-shuffle',
+  review: 'pkg-review'
 };
 
 /** 迁入分包的独占组件 → 新目录（相对 miniprogram/） */
@@ -53,7 +54,7 @@ const UTIL_FILE = {
   'random-tools': 'pkg-tools/utils/random-tools.js'
 };
 
-const SUBPACKAGE_ROOTS = ['pkg-manage', 'pkg-affairs', 'pkg-tools'];
+const SUBPACKAGE_ROOTS = ['pkg-manage', 'pkg-affairs', 'pkg-tools', 'pkg-review'];
 
 function pageRel(name, file) {
   const dir = PAGE_DIR[name] || ('pages/' + name);

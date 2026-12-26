@@ -506,9 +506,10 @@ Page({
     const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '';
     const url = key === 'lottery' ? '/pkg-tools/tool-lottery/index'
       : (key === 'shuffle' ? '/pkg-tools/tool-shuffle/index'
-        : (key === 'aa' ? '/pkg-tools/tool-aa/index' : ''));
+        : (key === 'aa' ? '/pkg-tools/tool-aa/index'
+          : (key === 'review' ? '/pkg-review/index' : '')));
     if (!url) return;
-    wx.navigateTo({ url: url + '?classId=' + (Number(this.data.viewClassId) || 0), fail: () => {} });
+    wx.navigateTo({ url: url === '/pkg-review/index' ? url : (url + '?classId=' + (Number(this.data.viewClassId) || 0)), fail: () => {} });
   },
 
   /**

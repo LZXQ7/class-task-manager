@@ -39,6 +39,13 @@
         "tool-shuffle/index",
         "tool-aa/index"
       ]
+    },
+    {
+      "root": "pkg-review",
+      "name": "pkgReview",
+      "pages": [
+        "index"
+      ]
     }
   ],
   "preloadRule": {

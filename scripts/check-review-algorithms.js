@@ -1,0 +1,317 @@
+#!/usr/bin/env node
+/**
+ * 门禁：自习室（pkg-review）核心算法与数据完整性定向真跑 + 内存变异自证（2026-12-27 · card#1217）
+ * ==============================================================================
+ * 真源码加载 data/index.js 与 utils/{core,gen,quiz,blitz,mock,extras,views}.js，
+ * 校验 12 板块 / 全量题库 / 考前自适应 SRS / 客观判分与主观采分点 / 模拟组卷 /
+ * 类似题生成 / 入口跳转，并跑 7 组内存变异自证（改坏必红，M2）。
+ * 用法：node scripts/check-review-algorithms.js
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..');
+const PKG = path.join(ROOT, 'miniprogram', 'pkg-review');
+
+function loadRel(rel, overrides, seen, cache) {
+  overrides = overrides || {};
+  seen = seen || {};
+  const key = rel + '|' + Object.keys(overrides).map(function (k) { return k + ':' + overrides[k]; }).join(',');
+  if (cache[key]) return cache[key].exports;
+  if (seen[rel]) throw new Error('循环依赖: ' + rel);
+  seen[rel] = true;
+  const abs = path.join(PKG, rel);
+  const src = Object.prototype.hasOwnProperty.call(overrides, rel)
+    ? overrides[rel] : fs.readFileSync(abs, 'utf8');
+  const mod = { exports: {} };
+  const localRequire = (spec) => {
+    const joined = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
+    const target = joined.endsWith('.js') ? joined : joined + '.js';
+    if (Object.prototype.hasOwnProperty.call(overrides, target) || fs.existsSync(path.join(PKG, target))) {
+      return loadRel(target, overrides, Object.assign({}, seen), cache);
+    }
+    return require(spec);
+  };
+  new Function('require', 'module', 'exports', src)(localRequire, mod, mod.exports);
+  seen[rel] = false;
+  cache[key] = mod;
+  return mod.exports;
+}
+
+function audit(overrides) {
+  overrides = overrides || {};
+  const bad = [];
+  const cache = {};
+  const chk = (cond, name) => { if (!cond) bad.push(name); };
+  let D, C, G, Q, B, M, E, V;
+  try {
+    D = loadRel('data/index.js', overrides, {}, cache);
+    C = loadRel('utils/core.js', overrides, {}, cache);
+    G = loadRel('utils/gen.js', overrides, {}, cache);
+    Q = loadRel('utils/quiz.js', overrides, {}, cache);
+    B = loadRel('utils/blitz.js', overrides, {}, cache);
+    M = loadRel('utils/mock.js', overrides, {}, cache);
+    E = loadRel('utils/extras.js', overrides, {}, cache);
+    V = loadRel('utils/views.js', overrides, {}, cache);
+  } catch (err) {
+    return { bad: ['加载模块失败: ' + err.message], detail: {} };
+  }
+
+  // ① 全量数据完整性
+  const counts = {
+    CHAPTERS: [D.CHAPTERS.length, 18], CONCEPTS: [D.CONCEPTS.length, 62], CLAIMS: [D.CLAIMS.length, 27],
+    CONFUSES: [D.CONFUSES.length, 22], TIMELINE: [D.TIMELINE.length, 16], COMPARE: [D.COMPARE.length, 11],
+    FLOW: [D.FLOW.length, 5], TEMPLATES: [D.TEMPLATES.length, 5], ARCHIVES: [D.ARCHIVES.length, 25],
+    UNVERIFIED: [D.UNVERIFIED.length, 8], QUESTIONS: [D.QUESTIONS.length, 103],
+    REF_QUESTIONS: [D.REF_QUESTIONS.length, 419], GEN_QUESTIONS: [D.GEN_QUESTIONS.length, 196],
+    NAV: [D.NAV.length, 12], GEN_POOL: [D.GEN_POOL.length, 162]
+  };
+  Object.keys(counts).forEach((k) => chk(counts[k][0] === counts[k][1], '数据规模 ' + k + '=' + counts[k][0] + '（应为 ' + counts[k][1] + '）'));
+  chk(D.META.examDate === '2027-01-05', '考试日期真源 2027-01-05');
+  chk(D.META.examTypes.length === 5, '五类考试题型口径');
+  chk(C.allActivePool().length === 265, '双题库活跃池 103+162=265');
+  chk(D.QUESTIONS.every((q) => q.id && q.ch && q.q && q.type), '练习题字段齐全');
+  chk(D.GEN_QUESTIONS.every((q) => q.id && q.ch && q.stem && q.type && ((q.type === 'single' || q.type === 'multi') ? q.options : q.answerText)), '生成题字段齐全（客观有选项、主观有要点）');
+  chk(D.GEN_ORDER.join(',') === 'single,multi,essay,material,composition', '卷面大类顺序固定');
+
+  // ② 考前自适应 SRS（注入 nowMs 保证确定性）
+  const now = new Date('2026-12-27T09:00:00+08:00').getTime();
+  chk(C.getAdaptiveIntervals(now).arr.join(',') === '0.5,1,2,4,6', '距考 9 天压缩调度 0.5→1→2→4→6');
+  chk(C.getAdaptiveIntervals(new Date('2027-01-03T09:00:00+08:00').getTime()).arr.join(',') === '0.15,0.35,0.7,1,1.5', '距考 2 天极速冲刺');
+  chk(C.getAdaptiveIntervals(new Date('2026-12-01T09:00:00+08:00').getTime()).arr.join(',') === '1,3,7,16,35', '常规间隔 1→3→7→16→35');
+  const nxt = C.computeNextReview(1, now);
+  chk(nxt.interval === 0.5 && nxt.nextAt > now, 'computeNextReview 首轮 0.5 天');
+  chk(nxt.nextAt <= C.examMs() - 12 * 3600000, '下次复习不超过考前 12 小时 cap');
+  const S = C.defaultState();
+  C.recordOutcome(S, 'q001', true, {}, now);
+  chk(S.qStats.q001.attempts === 1 && S.qStats.q001.streak === 1 && !S.wrong.q001, '答对入 qStats 并清错题');
+  C.recordOutcome(S, 'q001', false, {}, now);
+  chk(S.qStats.q001.streak === 0 && !!S.wrong.q001 && S.wrong.q001.reviews === 1, '答错重置连击并收错题本');
+  C.markShaky(S, 'q001', now);
+  chk(S.qStats.q001.shaky === true && S.qStats.q001.interval === 0.25, '靠猜标记 0.25 天回访');
+  chk(C.overallMastery(S) >= 0 && C.overallMastery(S) <= 100, '综合掌握度在 0..100');
+
+  // ③ 客观判分 + 主观采分点 + Cloze 遮词
+  const q1 = D.QUESTIONS[0];
+  chk(C.gradeObjective(q1, q1.answer.slice()) === true, '客观题全对判真');
+  chk(C.gradeObjective(q1, []) === false && C.gradeObjective({ answer: [] }, []) === false, '客观题空选/空答案判假（不得因空选误判对）');
+  chk(C.gradeObjective(q1, q1.answer.slice(0, 1)) === (q1.answer.length === 1), '少选判假（多选）');
+  const rubric = C.analyzeRubric('科技自立自强，卡脖子，2030 年前', ['科技自立自强是关键，突破卡脖子，2030 年前碳达峰']);
+  chk(rubric.hitRate > 0 && rubric.hitRate <= 100 && rubric.hitKeywords.length > 0
+    && rubric.hitRate === Math.round(rubric.hitKeywords.length / rubric.totalKws * 100), '主观采分点关键词命中率与命中数严格同源');
+  const segs = C.clozeSegments('坚持“两个结合”，2030 年前碳达峰', true);
+  chk(segs.some((s) => s.cloze && s.text === '两个结合') && !segs.some((s) => s.cloze && s.text === '2030 年前'), 'Cloze 遮词仅遮核心得分词');
+
+  // ④ 练习场组卷
+  const pool = Q.startSessionPool(S, 'chapter', 'D0', 'ALL', 'ALL', now);
+  chk(pool && pool.ids.length > 0 && pool.ids.every((id) => C.findAnyQuestion(id)), '练习场章节组卷池有效');
+  chk(!Q.startSessionPool(C.defaultState(), 'wrong', 'ALL', 'ALL', 'ALL', now), '无错题时错题模式返回空（不崩）');
+
+  // ⑤ 类似题生成 + 选项打乱同步
+  const Sg = C.defaultState(), ug = G.defaultUiGen();
+  const batch = G.generateBatch(Sg, ug);
+  chk(batch && batch.items.length === 10 && Sg.gen.counter === 1, '生成首批 10 题');
+  const ordered = G.gOrderedItems(batch).map((s) => G.gqById(s.id).type);
+  chk(ordered.join(',') === ordered.slice().sort((a, b) => D.GEN_ORDER.indexOf(a) - D.GEN_ORDER.indexOf(b)).join(','), '批次按卷面大类排序');
+  const snap = G.gMakeSnap(D.GEN_QUESTIONS.find((q) => q.type === 'single' && q.options.length === 4), { optShuffle: true });
+  const orig = D.GEN_QUESTIONS.find((q) => q.id === snap.id);
+  chk(snap.options.length === orig.options.length && snap.answer.length === orig.answer.length
+    && snap.options[snap.answer.charCodeAt(0) - 65] === orig.options[orig.answer.charCodeAt(0) - 65],
+  '选项打乱后答案字母与文本严格同步');
+  let shuffledOnce = false;
+  for (let k = 0; k < 16; k++) {
+    const sn2 = G.gMakeSnap(orig, { optShuffle: true });
+    if (sn2.options.join('|') !== orig.options.join('|')) { shuffledOnce = true; break; }
+  }
+  chk(shuffledOnce, '选项打乱真实生效（非恒定原序）');
+  const judge = G.gJudge(orig, snap, snap.answer.split(''));
+  chk(judge.ok === true && judge.state === 'ok', '客观题即时判分正确');
+  chk(G.gExportText(Sg, ug, true).indexOf('参考答案') >= 0, '导出含解析版文本完整');
+
+  // ⑥ 闪电战 + 全真模拟考组卷与判分
+  const bl = B.startBlitz(10);
+  chk(bl.list.length === 10 && bl.leftMs === 15000, '闪电战 10 题 + 15 秒限时');
+  const ub = { active: true, list: bl.list, idx: 0, combo: 0, maxCombo: 0, right: 0, times: [], picked: null, startAt: now - 3000 };
+  const Sbl = C.defaultState();
+  const bp = B.pickBlitz(Sbl, ub, bl.list[0].ch, now);
+  chk(bp.ok === true && Sbl.blitz.bestCombo === 1, '闪电战定位命中与连击记账');
+  const Sm = C.defaultState(), um = M.startMockItems(Sm);
+  chk(um.length === 23 && um.slice(0, 12).every((s) => G.gqById(s.id).type === 'single')
+    && G.gqById(um[12].id).type === 'multi' && G.gqById(um[22].id).type === 'composition', '模拟卷 12+8+1+1+1=23 题按卷面顺序');
+  const uiMock = { items: um, pick: {}, text: {}, submitted: false, report: null };
+  const rep = M.gradeMockExam(Sm, uiMock);
+  chk(rep.sTot === 12 && rep.mTot === 8 && rep.wrongIds.length === 20 && Object.keys(rep.subjRubrics).length === 3, '空卷交卷判分与失分章节统计');
+  chk(M.fmtClock(5400) === '90:00', '90 分钟倒计时格式');
+
+  // ⑦ 全局秒搜 + 急救小抄 + 12 视图渲染数据
+  chk(E.searchAll('2060').some((h) => h.kind === '概念卡'), '全局秒搜命中概念卡');
+  chk(E.searchAll('两个结合').length > 0, '全局秒搜命中关键词');
+  chk(E.buildCheatSheet(S, now).indexOf('主观题三大方向') >= 0, '考前急救小抄含三大方向');
+  const uiStub = {
+    view: 'home', visualTab: 'timeline', cardCh: 'ALL', cardLevel: 'ALL', cardKnown: 'ALL', cardKw: '',
+    detailCh: null, tplOpen: null, cloze: false, clozeOpen: {}, openCards: {},
+    quizMode: 'random', quizCh: 'ALL', quizType: 'ALL', quizLevel: 'ALL', scaffold: 1,
+    qIndex: 0, qList: [], submitted: false, grading: false, selection: [], shortPoints: [],
+    shortInput: '', rubricResult: null, sessionRight: 0, sessionTotal: 0
+  };
+  D.NAV.forEach((n) => chk(!!V.buildView(n.id, S, uiStub, ug, ub, uiMock, now), '视图构建 ' + n.id));
+
+  // ⑧ 入口跳转与分包声明（读真实文件，不走内存覆盖）
+  const ciJs = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/classinfo/index.js'), 'utf8');
+  const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'miniprogram/app.json'), 'utf8'));
+  const mpPaths = fs.readFileSync(path.join(__dirname, 'lib/mp-paths.js'), 'utf8');
+  chk(/key === 'review'/.test(ciJs) && /\/pkg-review\/index/.test(ciJs), '信息页第 4 格「自习室」跳转 /pkg-review/index');
+  chk((appJson.subpackages || []).some((s) => s.root === 'pkg-review' && s.pages.indexOf('index') >= 0), 'app.json 声明 pkg-review 分包');
+  chk(!Object.values(appJson.preloadRule || {}).some((r) => (r.packages || []).indexOf('pkg-review') >= 0), 'pkg-review 不在 preloadRule');
+  chk(/review:\s*'pkg-review'/.test(mpPaths), 'mp-paths.js 登记 review 页面');
+
+  // ⑨ 真实 Page 交互回放（装载 index.js，注入 wx/theme/定时桩，验证 12 视图实态与交互链路）
+  const NOW = new Date('2026-12-27T09:00:00+08:00').getTime();
+  function FakeDate() { return arguments.length ? new Date.apply(null, arguments) : new Date(NOW); }
+  FakeDate.now = () => NOW;
+  const themeStub = { rootClass: () => 't-light', mount: () => {}, unmount: () => {} };
+  const reqMap = {
+    '../utils/theme': themeStub, './utils/core': C, './utils/gen': G, './utils/quiz': Q,
+    './utils/blitz': B, './utils/mock': M, './utils/extras': E, './utils/views': V
+  };
+  const pageSrc = Object.prototype.hasOwnProperty.call(overrides, 'index.js')
+    ? overrides['index.js'] : fs.readFileSync(path.join(PKG, 'index.js'), 'utf8');
+  let pageDef = null;
+  const wxStub = {
+    getStorageSync: () => '', setStorageSync: () => {}, showToast: () => {},
+    showModal: () => {}, navigateBack: () => {}, setClipboardData: () => {}
+  };
+  new Function('require', 'Page', 'getApp', 'wx', 'Date', 'setInterval', 'clearInterval', 'console', pageSrc)(
+    (spec) => reqMap[spec] || require(spec), (o) => { pageDef = o; },
+    () => ({ globalData: { statusBarHeight: 20 } }), wxStub, FakeDate,
+    () => 1, () => {}, console
+  );
+  chk(!!pageDef && typeof pageDef.onLoad === 'function' && typeof pageDef.onShow === 'function'
+    && typeof pageDef.onPicker === 'function', 'Page 含 onLoad/onShow/onPicker 生命周期');
+  const page = Object.assign({}, pageDef);
+  page.data = Object.assign({}, pageDef.data);
+  page.setData = function (patch) {
+    Object.keys(patch).forEach((k) => {
+      if (k.indexOf('.') < 0) this.data[k] = patch[k];
+      else {
+        const parts = k.split('.');
+        let cur = this.data;
+        for (let i = 0; i < parts.length - 1; i++) cur = cur && cur[parts[i]];
+        if (cur) cur[parts[parts.length - 1]] = patch[k];
+      }
+    });
+  };
+  page.onLoad();
+  const tap = (act, extra) => page.onTap({ currentTarget: { dataset: Object.assign({ act: act }, extra || {}) } });
+  const pick = (opt, idx, act, extra) => page.onPicker({
+    currentTarget: { dataset: Object.assign({ act: act || 'genField', opt: opt }, extra || {}) },
+    detail: { value: String(idx) }
+  });
+  // 12 视图实态 + 传参分发（nowMs / uiBlitz / uiMock / uiGen 各归其位）
+  D.NAV.forEach((n) => { page._switch(n.id); chk(!!page.data[n.id], 'Page 交互 12 视图实态 ' + n.id); });
+  const Sfixed = page.S;
+  Sfixed.qStats.q001 = { attempts: 1, correct: 1, wrong: 0, streak: 1, interval: 0.5, shaky: false, nextAt: NOW - 1000 };
+  page._switch('home');
+  chk(page.data.home.due >= 1 && /考前压缩/.test(page.data.home.srsLabel), 'buildView 传 nowMs：home.due 与 srsLabel 考前压缩生效');
+  chk(page.data.home.threeDirections.every((d) => d.src.length > 0), '主观题三大方向依据来源 d.source 非空');
+  page._switch('progress');
+  chk(page.data.progress.due >= 1 && page.data.progress.questionTotal === C.allActivePool().length, 'progress 分母 questionTotal 与双库分子同源');
+  Sfixed.qStats.q001.nextAt = NOW + 86400000 * 20;
+  page._render();
+  chk(page.data.progress.due === 0, 'buildView 传 nowMs：未到期题 due 归零（非恒 0 假象）');
+  // blitz / mock 启动进 playing / exam
+  page._switch('blitz');
+  tap('bzStart', { count: '10' });
+  chk(page.uiBlitz.active === true && page.data.blitz.phase === 'playing'
+    && page.data.blitz.chapters.every((c) => c.cls.indexOf('rv-blitz-btn') === 0), 'blitz 启动进 playing + rv-blitz-btn 类名');
+  page._switch('mock');
+  tap('mockStart');
+  chk(page.uiMock.active === true && page.data.mock.phase === 'exam'
+    && page.data.mock.options.every((o) => o.cls.indexOf('rv-gq-opt') === 0)
+    && page.data.mock.sheet.every((s) => s.cls.indexOf('rv-sheet-num') === 0), 'mock 启动进 exam + rv-gq-opt/rv-sheet-num 类名');
+  // 16 处 picker 下标转真值（代表路径全覆盖）
+  page._switch('cards');
+  pick('cards.chOptions', 1, 'cardCh');
+  chk(page.ui.cardCh === 'D0' && page.data.cards.count === 7, 'picker cardCh 下标 1 → D0（7 张，非下标字串归零）');
+  page._switch('quiz');
+  pick('quiz.setup.modeOptions', 1, 'quizField', { field: 'quizMode' });
+  chk(page.ui.quizMode === 'chapter', 'picker quizMode 下标 1 → chapter');
+  page._switch('gen');
+  pick('gen.countOptions', 3, 'genField', { field: 'count' });
+  chk(page.uiGen.count === 20, 'picker count 下标 3 → 20 题');
+  pick('gen.optShuffleOptions', 0, 'genField', { field: 'optShuffle' });
+  chk(page.uiGen.optShuffle === true, 'picker optShuffle 下标 0 → true（非反转）');
+  pick('gen.groupShuffleOptions', 0, 'genField', { field: 'groupShuffle' });
+  chk(page.uiGen.groupShuffle === true, 'picker groupShuffle 下标 0 → true（非反转）');
+  tap('gen', { op: 'generate' });
+  pick('gen.batches', 0, 'genField', { field: 'batchNo' });
+  chk(page.uiGen.batchNo === page.data.gen.batches[0].no, 'picker batchNo 下标 → batches[idx].no 真值');
+  chk(page.data.gen.cards.every((c) => !c.isObj || c.options.every((o) => o.cls.indexOf('rv-gq-opt') === 0)), 'gen 选项 rv-gq-opt 类名');
+  // 重点论断默认非空 / 错题跳概念卡 / 摘抄本唯一 key
+  page._switch('visual');
+  tap('vtab', { id: 'claims' });
+  chk(page.ui.claimsCh === 'ALL' && page.data.visual.body.items.length === D.CLAIMS.length, '重点论断默认 claimsCh=ALL 非空');
+  tap('chCards', { id: 'D0' });
+  chk(page.ui.view === 'cards' && page.ui.cardCh === 'D0', '错题「回看本章概念卡」跳 chCards 视图');
+  page._switch('tpl');
+  chk(page.data.tpl.claims.length === 16 && page.data.tpl.claims.every((c, i) => c.idx === i),
+    '摘抄本 16 条唯一序号 idx（消灭重复 ch 作 key）');
+  // 采分点文本字段单一真源 + 答题卡空选判错
+  chk(typeof rubric.hitKeywordsText === 'string' && rubric.hitKeywordsText === rubric.hitKeywords.join('、')
+    && rubric.missKeywordsText === rubric.missKeywords.join('、'), 'analyzeRubric 预拼 hit/missKeywordsText 单真源');
+  const emptyMock = { items: M.startMockItems(C.defaultState()), cur: 0, pick: {}, text: {}, flags: {}, submitted: true, leftSec: 0, paused: false, report: null };
+  const emptySheet = M.mockQuestionData(C.defaultState(), emptyMock, 0).sheet[0];
+  chk(emptySheet.cls.indexOf('bad') >= 0 && emptySheet.cls.indexOf(' ok') < 0, '答题卡空选交卷判 bad（pk!==\'\' 守卫）');
+
+  return { bad, detail: { pool: C.allActivePool().length, nxtInterval: nxt.interval, mockTotal: um.length, batchNo: batch.no } };
+}
+
+console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 17 组内存变异自证）=====');
+const R = audit();
+let pass = 0, fail = 0;
+function report(bad, label) {
+  if (bad.length === 0) { pass++; console.log('  [OK] ' + label); }
+  else { fail++; console.log('  [NG] ' + label + ' => ' + bad.slice(0, 3).join('; ')); }
+}
+report(R.bad, '实态：全量算法与数据完整性真跑');
+console.log('  核心数字：双库池=' + R.detail.pool + '，首轮间隔=' + R.detail.nxtInterval + '天，模拟卷=' + R.detail.mockTotal + '题，类似题批次=#' + R.detail.batchNo);
+
+function mut(rel, from, to) {
+  const abs = path.join(PKG, rel);
+  const src = fs.readFileSync(abs, 'utf8');
+  if (src.indexOf(from) < 0) throw new Error('变异锚点缺失: ' + rel + ' :: ' + from);
+  const o = {}; o[rel] = src.replace(from, to);
+  return o;
+}
+const MUTANTS = [
+  ['变异1：SRS 常规间隔改坏', () => mut('utils/core.js', 'const INTERVALS = [1, 3, 7, 16, 35];', 'const INTERVALS = [2, 4, 8, 9, 10];')],
+  ['变异2：客观判分允许空选', () => mut('utils/core.js', 'return a === b && b !== \'\';', 'return a === b;')],
+  ['变异3：模拟卷单选 12→6 题', () => mut('utils/mock.js', "['single', 12]", "['single', 6]")],
+  ['变异4：选项打乱退化为原序', () => mut('utils/gen.js', 'if (!uiGen.optShuffle) return { id: q.id, options: q.options.slice(), answer: q.answer };', 'return { id: q.id, options: q.options.slice(), answer: q.answer };')],
+
+  ['变异5：考试日期改 2028', () => mut('data/meta.js', 'examDate: "2027-01-05"', 'examDate: "2028-01-05"')],
+  ['变异6：NAV 砍掉 1 个板块', () => mut('data/index.js', "  { id: 'home', ico: '◎', name: '考前导航' },\n", '')],
+  ['变异7：主观采分点全命中', () => mut('utils/core.js', 'const hitRate = allKws.length ? Math.round(hitKeywords.length / allKws.length * 100) : 0;', 'const hitRate = 100;')],
+
+  ['变异8：buildView 退回 6 参一律透传', () => mut('utils/views.js', "case 'blitz': return buildBlitz(S, ui, uiBlitz);", "case 'blitz': return buildBlitz(S, ui, uiGen);")],
+  ['变异9：onPicker 退回直接赋下标', () => mut('index.js', "const val = (ds.act === 'genField' && ds.field === 'batchNo') ? hit.no : hit.value;", "const val = ds.act === 'genField' && ds.field === 'batchNo' ? hit.no : String((e && e.detail && e.detail.value) || '');")],
+  ['变异10：defaultUi 去掉 claimsCh', () => mut('index.js', "cardKnown: 'ALL', cardKw: '', claimsCh: 'ALL'", "cardKnown: 'ALL', cardKw: ''")],
+  ['变异11：摘抄本退回重复 ch 作 key', () => mut('utils/views.js', "return { idx: i, ch: c.ch, chShort: C.chShort(c.ch), segs: segsOf(c.text, ui.cloze, 'claim_' + i, ui), src: C.srcList(c.src) };", "return { idx: c.ch, ch: c.ch, chShort: C.chShort(c.ch), segs: segsOf(c.text, ui.cloze, 'claim_' + c.ch, ui), src: C.srcList(c.src) };")],
+  ['变异12：progress 分母退回单库', () => mut('utils/views.js', 'doneQs: doneQs, questionTotal: C.allActivePool().length,', 'doneQs: doneQs, questionTotal: D.QUESTIONS.length,')],
+  ['变异13：三大方向依据退回 d.src', () => mut('utils/views.js', 'src: C.srcList(d.source)', 'src: C.srcList(d.src)')],
+  ['变异14：analyzeRubric 去掉预拼文本字段', () => mut('utils/core.js', "hitKeywordsText: hitKeywords.join('、'), missKeywordsText: missKeywords.join('、'),", '')],
+  ['变异15：views.js blitz 类名退回裸名', () => mut('utils/views.js', "let cls = 'rv-blitz-btn';", "let cls = 'blitz-btn';")],
+  ['变异16：mock.js 选项/答题卡类名退回裸名', () => mut('utils/mock.js', "let cls = 'rv-gq-opt';", "let cls = 'gq-opt';")],
+  ['变异17：gen.js 选项类名退回裸名', () => mut('utils/gen.js', "let cls = 'rv-gq-opt';", "let cls = 'gq-opt';")]
+];
+console.log('── 反向变异自证（改坏必红）');
+MUTANTS.forEach(([name, make]) => {
+  let bad;
+  try { bad = audit(make()).bad; } catch (e) { bad = [e.message]; }
+  if (bad.length > 0) { pass++; console.log('  [OK] ' + name + '（抓到：' + bad[0] + '）'); }
+  else { fail++; console.log('  [NG] ' + name + ' => 未捕获变异（假绿）'); }
+});
+
+console.log('===================================================');
+console.log('门禁结果 通过=' + pass + ' 失败=' + fail);
+if (fail > 0) process.exitCode = 1;

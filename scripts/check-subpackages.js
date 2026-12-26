@@ -96,7 +96,7 @@ function audit(S) {
     if (!mainPages.includes(tp)) errs.push('tabBarInMain: tabBar页不在主包 ' + tp);
   }
   if (!mainPages.includes('pages/bind/index')) errs.push('bindInMain: pages/bind/index 必须留在主包');
-  for (const reqRoot of ['pkg-manage', 'pkg-affairs', 'pkg-tools']) {
+  for (const reqRoot of ['pkg-manage', 'pkg-affairs', 'pkg-tools', 'pkg-review']) {
     if (!subRoots.includes(reqRoot)) errs.push('subpkgMissing: 缺少分包 ' + reqRoot);
   }
   if (dupPages.length) errs.push('dupPages: 重复注册页面 ' + dupPages.join(','));
@@ -189,8 +189,13 @@ function audit(S) {
     }
   }
 
-  // ⑤ preloadRule 合法性
+  // ⑤ preloadRule 合法性（pkg-review 严禁进 preloadRule：按需加载、零拖慢首页/信息页与 pkg-tools 预加载）
   const preload = appJson.preloadRule || {};
+  for (const [trigger, rule] of Object.entries(preload)) {
+    if (((rule && rule.packages) || []).some((p) => p === 'pkg-review' || p === 'pkgReview')) {
+      errs.push('preloadReview: ' + trigger + ' 预加载了 pkg-review（须按需加载）');
+    }
+  }
   const validPkgIds = new Set([...subRoots, ...subpkgs.map((s) => s.name).filter(Boolean)]);
   for (const mustTrigger of ['pages/home/index', 'pages/classinfo/index', 'pages/mine/index']) {
     if (!preload[mustTrigger]) errs.push('preloadMissing: 缺少预加载入口 ' + mustTrigger);
@@ -231,7 +236,7 @@ function chk(cond, name, extra) {
 
 chk(!R.errs.some((e) => e.startsWith('tabBarInMain:')), '5 个 tabBar 页全部留在主包');
 chk(!R.errs.some((e) => e.startsWith('bindInMain:')), 'pages/bind/index 留在主包（防未绑定二次拉包）');
-chk(!R.errs.some((e) => e.startsWith('subpkgMissing:')), 'app.json 已声明 3 个业务分包（pkg-manage/pkg-affairs/pkg-tools）');
+chk(!R.errs.some((e) => e.startsWith('subpkgMissing:')), 'app.json 已声明 4 个业务分包（pkg-manage/pkg-affairs/pkg-tools/pkg-review）');
 chk(!R.errs.some((e) => e.startsWith('dupPages:')), '主包与 3 分包无重复注册页面');
 chk(!R.errs.some((e) => e.startsWith('pageFileMissing:')), '全部 ' + R.pageCount + ' 个注册页的 js/wxml/wxss/json 文件齐全');
 chk(!R.errs.some((e) => e.startsWith('mainPkgBudget:')), '主包未压缩源码 ' + (R.pkgBytes.main / 1024).toFixed(1) + ' KB ≤ 1,460 KB');
@@ -248,6 +253,7 @@ chk(!R.errs.some((e) => e.startsWith('crossPkgRef:')), '全仓 0 主包反引或
 chk(!R.errs.some((e) => e.startsWith('crossPkgComp:')), '全仓 0 主包反引或跨分包 usingComponents', R.errs.filter((e) => e.startsWith('crossPkgComp:')).join('; '));
 chk(!R.errs.some((e) => e.startsWith('preloadMissing:')), 'preloadRule 覆盖 home / classinfo / mine 三大入口');
 chk(!R.errs.some((e) => e.startsWith('preloadBadTrigger:') || e.startsWith('preloadEmptyPkgs:') || e.startsWith('preloadBadPkg:')), 'preloadRule 所有触发页与目标分包合法');
+chk(!R.errs.some((e) => e.startsWith('preloadReview:')), 'pkg-review 不在 preloadRule（按需加载、零拖慢首页/信息页）');
 chk(!R.errs.some((e) => e.startsWith('mpPaths')), 'scripts/lib/mp-paths.js 真源映射与磁盘 100% 一致');
 chk(R.errs.length === 0, '全仓分包 6 项硬契约汇总 0 错误', R.errs.slice(0, 8).join('; '));
 console.log('  分包体积明细: main=' + (R.pkgBytes.main / 1024).toFixed(1) + 'KB, ' +
@@ -292,6 +298,11 @@ const MUTANTS = [
     name: '变异5：主包体积拉高超 1,460 KB 红线',
     mutate: (st) => { st.sizes['pages/home/index.js'] = (st.sizes['pages/home/index.js'] || 0) + 300 * 1024; },
     expect: /mainPkgBudget:/
+  },
+  {
+    name: '变异6：pkg-review 误加入 preloadRule 必翻红',
+    mutate: (st) => { st.appJson.preloadRule['pages/classinfo/index'].packages.push('pkg-review'); },
+    expect: /preloadReview:/
   }
 ];
 

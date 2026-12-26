@@ -1,0 +1,538 @@
+<page-meta page-style="{{(searchShow || cheatShow) ? 'overflow:hidden' : ''}}"></page-meta>
+<!-- 自习室：习概期末复习助手完整复刻（12 板块单页切换，按需独立分包） -->
+<view class="page page-fade {{tClass}} rv-page">
+  <nav-bar title="自习室" show-back="{{true}}" bind:back="onBack" />
+
+  <view class="rv-head">
+    <view class="rv-metrics">
+      <view class="rv-metric"><text class="rv-metric-l">距考试</text><text class="rv-metric-v rv-red">{{metrics.countdown}}</text></view>
+      <view class="rv-metric"><text class="rv-metric-l">掌握度</text><text class="rv-metric-v">{{metrics.mastery}}</text></view>
+      <view class="rv-metric"><text class="rv-metric-l">已练</text><text class="rv-metric-v">{{metrics.done}}</text></view>
+      <view class="rv-metric"><text class="rv-metric-l">错题</text><text class="rv-metric-v rv-red">{{metrics.wrong}}</text></view>
+    </view>
+    <view class="rv-acts">
+      <view class="rv-act" data-act="search" catchtap="onTap">🔍 检索</view>
+      <view class="rv-act" data-act="cheat" catchtap="onTap">🖨 急救小抄</view>
+      <view class="rv-act" data-act="reset" catchtap="onTap">↺ 重置</view>
+    </view>
+  </view>
+
+  <scroll-view class="rv-nav" scroll-x enhanced show-scrollbar="{{false}}">
+    <view class="rv-nav-in">
+      <view wx:for="{{nav}}" wx:key="id" class="rv-nav-item {{item.on ? 'on' : ''}}" data-act="nav" data-id="{{item.id}}" catchtap="onTap">
+        <text>{{item.ico}} {{item.name}}</text><text wx:if="{{item.cnt}}" class="rv-nav-cnt">{{item.cnt}}</text>
+      </view>
+    </view>
+  </scroll-view>
+
+  <view class="rv-body">
+    <!-- ============ 1 考前导航 ============ -->
+    <block wx:if="{{view === 'home'}}">
+      <view class="rv-h1">考前不慌：先把地图装进脑子，再一章一章通关</view>
+      <view class="rv-sub">面向基础薄弱与考前冲刺：打通 25 份课堂档案题库与 18 份课后练习母题新题库（共 {{home.totalPool}} 题），按距考天数自动压缩复习间隔。</view>
+      <view class="rv-card rv-sprint">
+        <view class="rv-sprint-head"><text class="rv-tag red">今日 15 分钟微冲刺</text><text class="rv-small">已自动启用：{{home.srsLabel}}</text></view>
+        <view class="rv-sprint-grid">
+          <view class="rv-sprint-item">
+            <view class="rv-small">STEP 1 · 优先防遗忘　<text class="rv-tag {{home.step1TagCls}}">{{home.step1Tag}}</text></view>
+            <view class="rv-bold">{{home.step1Text}}</view>
+            <view class="rv-small">{{home.step1Sub}}</view>
+            <view class="rv-btn primary" data-act="homeStep" data-mode="{{home.wr ? 'wrong' : (home.due ? 'due' : 'quick')}}" catchtap="onTap">{{home.step1Btn}}</view>
+          </view>
+          <view class="rv-sprint-item">
+            <view class="rv-small">STEP 2 · 考场条件反射　<text class="rv-tag gold">30秒审题</text></view>
+            <view class="rv-bold">定位闪电战（10 题快刷）</view>
+            <view class="rv-small">15 秒内判定材料/题干属于哪一章，专治「拿到题不知道往哪章靠」。</view>
+            <view class="rv-btn" data-act="go" data-to="blitz" catchtap="onTap">⚡ 开始定位闪电战</view>
+          </view>
+          <view class="rv-sprint-item">
+            <view class="rv-small">STEP 3 · 定点补弱 / 模考　<text class="rv-tag blue">最弱 {{home.weakest.score}}%</text></view>
+            <view class="rv-bold">攻克最弱章：{{home.weakest.num}}</view>
+            <view class="rv-small">{{home.weakest.title}}（也可直接开一场 90 分钟全真模考）</view>
+            <view class="rv-btn-row">
+              <view class="rv-btn" data-act="homeWeak" data-id="{{home.weakest.id}}" catchtap="onTap">去补本章</view>
+              <view class="rv-btn blue" data-act="go" data-to="mock" catchtap="onTap">🎯 全真模考</view>
+            </view>
+          </view>
+        </view>
+      </view>
+      <view class="rv-kpi-grid">
+        <view class="rv-card rv-kpi"><view class="rv-kpi-num rv-red">{{home.mastery}}%</view><view class="rv-small">综合掌握度（概念 45% + 双题库 55%）</view><view class="rv-bar"><view class="rv-bar-in" style="width:{{home.mastery}}%"></view></view></view>
+        <view class="rv-card rv-kpi"><view class="rv-kpi-num">{{home.conceptTotal}}</view><view class="rv-small">分层概念卡 · 已懂 {{home.known}} 张</view></view>
+        <view class="rv-card rv-kpi"><view class="rv-kpi-num">{{home.totalPool}}</view><view class="rv-small">双库总题量 · 已练 {{home.doneCnt}} 题</view></view>
+        <view class="rv-card rv-kpi"><view class="rv-kpi-num rv-red">{{home.due}}</view><view class="rv-small">到期待复习 · 错题 {{home.wr}} · 靠猜 {{home.sh}}</view></view>
+      </view>
+      <view class="rv-alert gold"><text class="rv-bold">最新考试口径（12-21 课堂）：</text>{{home.examNote}} {{home.canceled}}</view>
+      <view class="rv-block-title">考试题型与得分抓手</view>
+      <view class="rv-card" wx:for="{{home.examTypes}}" wx:key="name">
+        <view class="rv-row"><text class="rv-bold">{{item.name}}</text><text class="rv-tag {{item.red ? 'red' : 'blue'}}">{{item.tag}}</text></view>
+        <view class="rv-small">{{item.tip}}</view>
+        <view class="rv-src" wx:for="{{item.src}}" wx:for-item="s" wx:key="id">依据：<text class="rv-blue">{{s.id}}</text> {{s.full}}</view>
+      </view>
+      <view class="rv-card">
+        <view class="rv-h2">主观题三大方向（老师 12-24 明确点名）</view>
+        <view class="rv-div" wx:for="{{home.threeDirections}}" wx:key="title">
+          <text class="rv-tag red">{{item.ch}}</text> <text class="rv-bold">{{item.title}}</text>
+          <view class="rv-small">{{item.key}}</view>
+          <view class="rv-src" wx:for="{{item.src}}" wx:for-item="s" wx:key="id">依据：<text class="rv-blue">{{s.id}}</text> {{s.full}}</view>
+        </view>
+        <view class="rv-btn primary" data-act="go" data-to="tpl" catchtap="onTap">打开完整答题模板（支持遮词背诵）→</view>
+      </view>
+      <view class="rv-card">
+        <view class="rv-h2">老师反复强调的 8 条硬规则</view>
+        <view wx:for="{{home.teacherRules}}" wx:key="n" class="rv-li"><text class="rv-li-n">{{item.n}}.</text><text>{{item.text}}</text></view>
+        <view class="rv-src">依据：09-14B、09-17、09-21B、10-19B、12-21、12-24 等课堂反复出现</view>
+      </view>
+      <view class="rv-card">
+        <view class="rv-h2">循序渐进的 4 步复习路径（按掌握度切换，不按天数硬推）</view>
+        <view class="rv-small">STEP 1 建图：先看 17 章目录地图，再用「定位闪电战」练出 15 秒条件反射。</view>
+        <view class="rv-small">STEP 2 提取：开启「遮词模式」，把被动阅读变成主动挖空提取。</view>
+        <view class="rv-small">STEP 3 检索：双库刷题 + 采分检测，客观题支持「靠猜」标记。</view>
+        <view class="rv-small">STEP 4 模考：按真实卷面顺序限时模考 + 考前两页纸急救小抄。</view>
+        <view class="rv-btn-row">
+          <view class="rv-btn primary" data-act="homeStep" data-mode="quick" catchtap="onTap">⚡ 现在开始 10 题摸底</view>
+          <view class="rv-btn" data-act="go" data-to="visual" catchtap="onTap">看时间线与易混对比</view>
+          <view class="rv-btn" data-act="cheat" catchtap="onTap">🖨 考前急救小抄</view>
+        </view>
+      </view>
+    </block>
+
+    <!-- ============ 2 章节地图 ============ -->
+    <block wx:if="{{view === 'map'}}">
+      <view class="rv-h1">17 章目录地图：先定位，再展开</view>
+      <view class="rv-sub">老师反复强调「目录就等于思维导图」。点任意一章，看一句话定位、老师圈画重点、题型与出处。</view>
+      <view class="rv-alert blue"><text class="rv-bold">定位口诀：</text>走什么路→第一章｜现阶段目标与两步走→第二章｜谁领导→第三章｜为了谁→第四章｜改革与经济→第五、六章｜教科技人才→第七章｜政治民主法治→第八、九章｜文化民生生态→第十、十一、十二章｜安全军事→第十三、十四章｜统一外交→第十五、十六章｜党的建设→第十七章。</view>
+      <view wx:if="{{map.detail}}" class="rv-card rv-detail">
+        <view class="rv-row"><text class="rv-h2">{{map.detail.num}} {{map.detail.title}}</text><text class="rv-tag red">{{map.detail.pos}}</text></view>
+        <view class="rv-small">一句话大白话：{{map.detail.plain}}</view>
+        <view class="rv-bold">老师圈画与必须掌握：</view>
+        <view wx:for="{{map.detail.points}}" wx:key="index" class="rv-li"><text class="rv-li-n">·</text><text>{{item}}</text></view>
+        <view class="rv-chips"><text class="rv-tag blue">可能题型：{{map.detail.exam}}</text><text class="rv-tag">口述页码：{{map.detail.page}}</text><text wx:if="{{map.detail.cm}}" class="rv-tag green">概念卡掌握 {{map.detail.cm}}</text><text wx:if="{{map.detail.qm}}" class="rv-tag gold">题目已练 {{map.detail.qm}}</text></view>
+        <view class="rv-src" wx:for="{{map.detail.src}}" wx:for-item="s" wx:key="id">依据：<text class="rv-blue">{{s.id}}</text> {{s.full}}</view>
+        <view class="rv-btn-row">
+          <view class="rv-btn primary" data-act="chPractice" data-id="{{map.detail.id}}" catchtap="onTap">练本章（{{map.detail.practiceTotal}} 题）</view>
+          <view class="rv-btn" data-act="chCards" data-id="{{map.detail.id}}" catchtap="onTap">看本章概念卡</view>
+          <view class="rv-btn" data-act="chSeen" data-id="{{map.detail.id}}" catchtap="onTap">{{map.detail.seenText}}</view>
+        </view>
+      </view>
+      <view wx:for="{{map.bands}}" wx:key="name" class="rv-band">
+        <view class="rv-band-head"><text class="rv-bold">{{item.name}}</text><text class="rv-small">— {{item.desc}}</text><text class="rv-tag {{item.color}}">{{item.count}} 个单元</text></view>
+        <view class="rv-chip-grid">
+          <view wx:for="{{item.chips}}" wx:for-item="ch" wx:key="id" class="rv-chip {{ch.open ? 'open' : ''}}" data-act="chPick" data-id="{{ch.id}}" catchtap="onTap">
+            <view class="rv-dot {{ch.dot}}"></view><view class="rv-bold">{{ch.num}}</view><view class="rv-small">{{ch.short}}</view>
+          </view>
+        </view>
+      </view>
+      <view class="rv-small">图例：灰=未开始 · 金=概念卡学习中 · 绿=概念卡掌握 ≥80%</view>
+    </block>
+
+    <!-- ============ 3 概念卡片 ============ -->
+    <block wx:if="{{view === 'cards'}}">
+      <view class="rv-h1">分层概念卡：先听懂人话，再背标准句</view>
+      <view class="rv-sub">每张卡三层：① 大白话 ② 考试标准表述（直接可写进卷面）③ 怎么考 + 依据来源。点击卡片展开。</view>
+      <view class="rv-cloze-bar">
+        <text class="rv-bold">🙈 主动提取·遮词自测：</text>
+        <view class="rv-btn {{cards.cloze ? 'primary' : ''}}" data-act="cloze" catchtap="onTap">{{cards.cloze ? '✓ 遮词模式已开启' : '开启遮词背诵'}}</view>
+        <view wx:if="{{cards.cloze}}" class="rv-btn" data-act="clozeAll" catchtap="onTap">全部揭晓 / 重新遮住</view>
+      </view>
+      <view class="rv-filters">
+        <picker mode="selector" range="{{cards.chOptions}}" range-key="label" value="{{cards.chIdx}}" data-act="cardCh" data-opt="cards.chOptions" bindchange="onPicker"><view class="rv-pick">章节：{{cards.chText}} ▾</view></picker>
+        <picker mode="selector" range="{{cards.lvOptions}}" range-key="label" value="{{cards.lvIdx}}" data-act="cardLevel" data-opt="cards.lvOptions" bindchange="onPicker"><view class="rv-pick">层级：{{cards.lvText}} ▾</view></picker>
+        <picker mode="selector" range="{{cards.knOptions}}" range-key="label" value="{{cards.knIdx}}" data-act="cardKnown" data-opt="cards.knOptions" bindchange="onPicker"><view class="rv-pick">状态：{{cards.knText}} ▾</view></picker>
+      </view>
+      <input class="rv-input" value="{{cards.cardKw}}" data-act="cardKw" bindinput="onInput" placeholder="搜关键词，如 两个结合 / 2060" />
+      <view class="rv-small">共 {{cards.count}} 张</view>
+      <view wx:if="{{!cards.count}}" class="rv-card rv-empty">没有符合筛选条件的卡片。</view>
+      <view wx:for="{{cards.list}}" wx:key="id" class="rv-concept {{item.open ? 'open' : ''}}">
+        <view class="rv-concept-head" data-act="cardToggle" data-id="{{item.id}}" catchtap="onTap">
+          <text class="rv-tag {{item.levelCls}}">L{{item.level}}</text><text class="rv-bold">{{item.title}}</text>
+          <text class="rv-tag">{{item.tag}}</text><text wx:if="{{item.known}}" class="rv-tag green">已懂</text><text class="rv-arrow">{{item.open ? '▾' : '›'}}</text>
+        </view>
+        <view wx:if="{{item.open}}" class="rv-concept-body">
+          <view class="rv-layer l1"><view class="rv-small">① 大白话 · 先理解</view><view>{{item.plain}}</view></view>
+          <view class="rv-layer l2"><view class="rv-small">② 标准表述 · 可直接写进卷面</view><view><block wx:for="{{item.standard}}" wx:for-item="seg" wx:key="index"><text class="{{seg.cloze ? 'rv-cloze' : ''}} {{seg.revealed ? 'rev' : ''}}" wx:if="{{seg.cloze}}" data-act="clozeReveal" data-key="card_{{item.id}}_{{index}}" catchtap="onTap">{{seg.revealed ? seg.text : '████'}}</text><text wx:else>{{seg.text}}</text></block></view></view>
+          <view class="rv-layer l3"><view class="rv-small">③ 考试怎么问 · 易错在哪</view><view>{{item.exam}}</view></view>
+          <view class="rv-src" wx:for="{{item.src}}" wx:for-item="s" wx:key="id">依据：<text class="rv-blue">{{s.id}}</text> {{s.full}}</view>
+          <view class="rv-btn-row">
+            <view class="rv-btn {{item.known ? 'blue' : 'primary'}}" data-act="cardKnown" data-id="{{item.id}}" catchtap="onTap">{{item.known ? '✓ 已懂（点此取消）' : '我懂了'}}</view>
+            <view class="rv-btn" data-act="cardPracticeCh" data-id="{{item.ch}}" catchtap="onTap">练本章题目 →</view>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- ============ 4 时间线与对比 ============ -->
+    <block wx:if="{{view === 'visual'}}">
+      <view class="rv-h1">动态图解：时间线、易混对比与答题流程</view>
+      <view class="rv-stepper">
+        <view wx:for="{{visual.tabs}}" wx:key="id" class="rv-step {{item.on ? 'on' : ''}}" data-act="vtab" data-id="{{item.id}}" catchtap="onTap">{{item.label}}</view>
+      </view>
+      <block wx:if="{{visual.body.kind === 'timeline'}}">
+        <view class="rv-alert gold"><text class="rv-bold">时间轴是最高频考点：</text>老师说「期末 60% 以上会考历史节点梳理」，要理解性记忆。</view>
+        <view wx:for="{{visual.body.items}}" wx:key="y" class="rv-tl-item"><text class="rv-tl-y">{{item.y}}</text><text class="rv-bold">{{item.tag}}</text><text class="rv-tag blue">{{item.ch}}</text><view class="rv-small">{{item.desc}}</view></view>
+      </block>
+      <block wx:if="{{visual.body.kind === 'compare'}}">
+        <view class="rv-sub">易混点用「定位词 + 口诀」一次记牢，避免选择题互换设陷阱。共 {{visual.body.count}} 组。</view>
+        <view wx:for="{{visual.body.items}}" wx:key="title" class="rv-card">
+          <view class="rv-row"><text class="rv-bold">{{item.title}}</text><text class="rv-tag blue">{{item.ch}}</text></view>
+          <view wx:for="{{item.rows}}" wx:for-item="r" wx:key="k" class="rv-table-row"><text class="rv-table-k">{{r.k}}</text><text class="rv-table-v">{{r.v}}</text><text class="rv-table-d">{{r.d}}</text></view>
+          <view class="rv-small">💡 {{item.note}}</view>
+        </view>
+      </block>
+      <block wx:if="{{visual.body.kind === 'flow'}}">
+        <view wx:for="{{visual.body.items}}" wx:key="title" class="rv-card">
+          <view class="rv-h2"><text class="rv-tag red">流程</text> {{item.title}}</view>
+          <view wx:for="{{item.steps}}" wx:for-item="st" wx:key="n" class="rv-flow-step"><text class="rv-small">第 {{st.n}} 步</text><view>{{st.text}}</view></view>
+        </view>
+      </block>
+      <block wx:if="{{visual.body.kind === 'claims'}}">
+        <picker mode="selector" range="{{visual.body.chOptions}}" range-key="label" value="{{visual.body.claimsChIdx}}" data-act="claimsCh" data-opt="visual.body.chOptions" bindchange="onPicker"><view class="rv-pick">章节：{{visual.body.claimsChText}} ▾（共 {{visual.body.count}} 条 · 可直接摘抄进小作文）</view></picker>
+        <view wx:for="{{visual.body.items}}" wx:key="text" class="rv-card">
+          <view class="rv-row"><text class="rv-tag red">{{item.chShort}}</text><text class="rv-bold">{{item.text}}</text></view>
+          <view class="rv-small">为什么重要：{{item.why}}</view>
+        </view>
+      </block>
+    </block>
+
+    <!-- ============ 5 答题模板 ============ -->
+    <block wx:if="{{view === 'tpl'}}">
+      <view class="rv-h1">答题模板：分点、有理论、不空白</view>
+      <view class="rv-alert"><text class="rv-bold">教师答题纪律（12-24）：</text>{{tpl.discipline}}</view>
+      <view class="rv-cloze-bar"><text class="rv-bold">🙈 模板遮词背诵：</text><view class="rv-btn {{tpl.cloze ? 'primary' : ''}}" data-act="cloze" catchtap="onTap">{{tpl.cloze ? '✓ 遮词背诵已开启' : '开启遮词背诵'}}</view><view wx:if="{{tpl.cloze}}" class="rv-btn" data-act="clozeAll" catchtap="onTap">全部揭晓 / 重新遮住</view></view>
+      <view class="rv-block-title">主观题三大方向 + 客观题避坑（点开可背）</view>
+      <view wx:for="{{tpl.templates}}" wx:key="id">
+        <view class="rv-tpl-toggle" data-act="tplToggle" data-id="{{item.id}}" catchtap="onTap"><text class="rv-tag {{item.blue ? 'blue' : 'red'}}">{{item.type}}</text><text class="rv-bold">{{item.name}}</text><text class="rv-small">{{item.open ? '收起 ▲' : '展开 ▼'}}</text></view>
+        <view wx:if="{{item.open}}" class="rv-card">
+          <view class="rv-li" wx:for="{{item.points}}" wx:for-item="segs" wx:for-index="pi" wx:key="pi"><text class="rv-li-n">·</text><text><block wx:for="{{segs}}" wx:for-item="seg" wx:key="index"><text class="{{seg.cloze ? 'rv-cloze' : ''}} {{seg.revealed ? 'rev' : ''}}" wx:if="{{seg.cloze}}" data-act="clozeReveal" data-key="tpl_{{item.id}}_{{pi}}_{{index}}" catchtap="onTap">{{seg.revealed ? seg.text : '████'}}</text><text wx:else>{{seg.text}}</text></block></text></view>
+        </view>
+      </view>
+      <view class="rv-block-title">标准表述摘抄本（从小作文第一段直接用）</view>
+      <view wx:for="{{tpl.claims}}" wx:key="idx" class="rv-card"><text class="rv-tag">{{item.chShort}}</text><view><block wx:for="{{item.segs}}" wx:for-item="seg" wx:key="index"><text class="{{seg.cloze ? 'rv-cloze' : ''}} {{seg.revealed ? 'rev' : ''}}" wx:if="{{seg.cloze}}" data-act="clozeReveal" data-key="claim_{{item.idx}}_{{index}}" catchtap="onTap">{{seg.revealed ? seg.text : '████'}}</text><text wx:else>{{seg.text}}</text></block></view></view>
+    </block>
+
+    <!-- ============ 6 练习场 ============ -->
+    <block wx:if="{{view === 'quiz'}}">
+      <view class="rv-card">
+        <view class="rv-h2">选择与出题方式</view>
+        <view class="rv-small"><text class="rv-bold">题型口径（12-25 确认）：</text>单选、多选是选择题（有选项）；论述、资料分析都是主观题（不设选项），按分点提纲自评；无简答题与判断题。</view>
+        <picker mode="selector" range="{{quiz.setup.modeOptions}}" range-key="label" value="{{quiz.setup.modeIdx}}" data-act="quizField" data-field="quizMode" data-opt="quiz.setup.modeOptions" bindchange="onPicker"><view class="rv-pick">出题方式：{{quiz.setup.modeText}} ▾（到期 {{quiz.setup.due}} · 错题 {{quiz.setup.wrong}}）</view></picker>
+        <picker mode="selector" range="{{quiz.setup.chOptions}}" range-key="label" value="{{quiz.setup.chIdx}}" data-act="quizField" data-field="quizCh" data-opt="quiz.setup.chOptions" bindchange="onPicker"><view class="rv-pick">章节：{{quiz.setup.chText}} ▾</view></picker>
+        <picker mode="selector" range="{{quiz.setup.typeOptions}}" range-key="label" value="{{quiz.setup.typeIdx}}" data-act="quizField" data-field="quizType" data-opt="quiz.setup.typeOptions" bindchange="onPicker"><view class="rv-pick">题型：{{quiz.setup.typeText}} ▾</view></picker>
+        <picker mode="selector" range="{{quiz.setup.levelOptions}}" range-key="label" value="{{quiz.setup.levelIdx}}" data-act="quizField" data-field="quizLevel" data-opt="quiz.setup.levelOptions" bindchange="onPicker"><view class="rv-pick">难度：{{quiz.setup.levelText}} ▾</view></picker>
+        <view class="rv-small">支架层级：</view>
+        <view class="rv-stepper">
+          <view wx:for="{{quiz.setup.scaffolds}}" wx:key="n" class="rv-step {{item.on ? 'on' : ''}}" data-act="quizScaffold" data-n="{{item.n}}" catchtap="onTap">{{item.label}}</view>
+        </view>
+        <view class="rv-btn primary" data-act="quizStart" catchtap="onTap">开始本组练习 →</view>
+      </view>
+      <block wx:if="{{quiz.phase === 'question'}}">
+        <view class="rv-card">
+          <view class="rv-small">第 {{quiz.qIndex + 1}} / {{quiz.qTotal}} 题 · 本组正确 {{quiz.sessionRight}}/{{quiz.sessionTotal}}　｜　{{quiz.question.chShort}} · {{quiz.question.typeText}} · L{{quiz.question.q.level}}</view>
+          <view class="rv-bar"><view class="rv-bar-in" style="width:{{quiz.pct}}%"></view></view>
+          <view class="rv-chips"><text class="rv-tag red">{{quiz.question.chName}}</text><text class="rv-tag blue">{{quiz.question.typeText}}</text><text wx:if="{{quiz.question.inWrong}}" class="rv-tag gold">在错题本</text><text wx:if="{{quiz.question.nextAtText}}" class="rv-tag">下次复习 {{quiz.question.nextAtText}}</text></view>
+          <view class="rv-q-text">{{quiz.question.q.q}}</view>
+          <view wx:if="{{quiz.question.hint}}" class="rv-alert {{quiz.question.q.level === 1 ? 'gold' : 'blue'}}"><text class="rv-bold">{{quiz.question.hintLabel}}：</text>{{quiz.question.hint}}</view>
+          <view wx:for="{{quiz.question.opts}}" wx:key="i" class="rv-opt {{item.cls}}" data-act="opt" data-i="{{item.i}}" catchtap="onTap"><text class="rv-letter">{{item.letter}}.</text><text>{{item.text}}</text><text class="rv-mk">{{item.mk}}</text></view>
+          <block wx:if="{{!quiz.question.isObj}}">
+            <textarea class="rv-ta" value="{{quiz.question.shortInput}}" data-act="quizShort" bindinput="onInput" placeholder="先写出你的分点提纲（标 1、2、3 序号，写关键词即可，提交后系统自动检测得分术语命中率）" disabled="{{quiz.question.feedback ? true : false}}" />
+            <view wx:if="{{quiz.question.rubric}}" class="rv-rubric">
+              <view class="rv-bold">🎯 采分点关键词自动检测 · 命中率 {{quiz.question.rubric.hitRate}}%（{{quiz.question.rubric.hitKeywords.length}} / {{quiz.question.rubric.totalKws}}）</view>
+              <view class="rv-small">已命中：{{quiz.question.rubric.hitKeywordsText}}</view>
+              <view class="rv-small">漏写核心术语：{{quiz.question.rubric.missKeywordsText}}</view>
+            </view>
+            <view wx:if="{{quiz.question.standardPoints.length}}" class="rv-alert blue">
+              <view class="rv-bold">标准要点（系统已按关键词预勾选，逐条核对微调）：</view>
+              <view wx:for="{{quiz.question.standardPoints}}" wx:key="i" class="rv-point" data-act="quizCheckPoint" data-i="{{item.i}}" catchtap="onTap">{{item.checked ? '☑' : '☐'}} {{item.text}}</view>
+            </view>
+          </block>
+          <view class="rv-btn-row">
+            <view wx:if="{{!quiz.question.feedback && !quiz.question.rubric}}" class="rv-btn primary" data-act="quizSubmit" catchtap="onTap">提交答案</view>
+            <view wx:if="{{quiz.question.rubric && !quiz.question.feedback}}" class="rv-btn primary" data-act="quizGradeShort" catchtap="onTap">确认自评</view>
+            <view wx:if="{{quiz.question.feedback}}" class="rv-btn primary" data-act="quizNext" catchtap="onTap">{{quiz.qIndex + 1 >= quiz.qTotal ? '完成本组' : '下一题 →'}}</view>
+            <view class="rv-btn" data-act="quizSkip" catchtap="onTap">跳过本题</view>
+          </view>
+          <view wx:if="{{quiz.question.feedback}}" class="rv-feedback {{quiz.question.feedback.ok ? 'ok' : 'no'}}">
+            <view class="rv-bold">{{quiz.question.feedback.head}}</view>
+            <view><text class="rv-bold">正确答案：</text>{{quiz.question.feedback.answer}}</view>
+            <view class="rv-small"><text class="rv-bold">解析：</text>{{quiz.question.feedback.explain}}</view>
+            <view class="rv-btn-row">
+              <view wx:if="{{quiz.question.feedback.canMarkShaky}}" class="rv-btn" data-act="quizMarkShaky" catchtap="onTap">🤔 其实有点蒙（缩短间隔巩固）</view>
+              <view class="rv-btn" data-act="quizToCard" catchtap="onTap">回看本章概念卡</view>
+            </view>
+          </view>
+        </view>
+      </block>
+      <view wx:if="{{quiz.phase === 'summary'}}" class="rv-card rv-center">
+        <view class="rv-kpi-num rv-red">{{quiz.rate}}%</view>
+        <view class="rv-h2">本组完成：{{quiz.right}} / {{quiz.total}} 题答对</view>
+        <view class="rv-small">{{quiz.good ? '掌握度良好，可以进入交错混排或模拟小测。' : '别急，错题已自动收进错题本，按三问归因重做一遍提升最快。'}}</view>
+        <view class="rv-btn-row">
+          <view class="rv-btn primary" data-act="quizAgain" catchtap="onTap">再来一组</view>
+          <view class="rv-btn" data-act="quizGoWrong" catchtap="onTap">去错题本回顾（{{quiz.wrong}}）</view>
+          <view class="rv-btn" data-act="quizGoProgress" catchtap="onTap">看掌握度看板</view>
+        </view>
+      </view>
+      <view wx:if="{{quiz.phase === 'setup'}}" class="rv-alert blue">选好条件后点「开始本组练习」。做题不靠猜：先定位章节，再提取标准表述，提交后立即看解析与依据。</view>
+    </block>
+
+    <!-- ============ 7 定位闪电战 ============ -->
+    <block wx:if="{{view === 'blitz'}}">
+      <view class="rv-h1">⚡ 定位闪电战：15 秒练出考场审题条件反射</view>
+      <block wx:if="{{blitz.phase === 'intro'}}">
+        <view class="rv-sub">跨领域灵感：围棋定式快棋 / 医学影像速判 / 法考要件速判。剥离选项干扰，专练「看到题先定位第几章」的第一反应。</view>
+        <view class="rv-kpi-grid">
+          <view class="rv-card rv-kpi"><view class="rv-kpi-num rv-red">{{blitz.bestCombo}}</view><view class="rv-small">历史最高连击 (Combo)</view></view>
+          <view class="rv-card rv-kpi"><view class="rv-kpi-num">{{blitz.total}}</view><view class="rv-small">累计定位题数</view></view>
+          <view class="rv-card rv-kpi"><view class="rv-kpi-num">{{blitz.pct}}%</view><view class="rv-small">历史定位准确率</view></view>
+        </view>
+        <view class="rv-card"><view class="rv-h2">选择一局题量立即开战</view><view class="rv-small">每题限时 15 秒，只看题干/材料，在下方 18 个章节按钮中秒选所属章节。</view>
+          <view class="rv-btn primary" data-act="bzStart" data-count="10" catchtap="onTap">⚡ 10 题闪电局</view>
+          <view class="rv-btn" data-act="bzStart" data-count="20" catchtap="onTap">🔥 20 题进阶局</view>
+        </view>
+      </block>
+      <view wx:if="{{blitz.phase === 'result'}}" class="rv-card rv-center">
+        <view class="rv-kpi-num rv-red">{{blitz.result.pct}}%</view>
+        <view class="rv-h2">命中 {{blitz.result.right}} / {{blitz.result.total}} 题 · 最高连击 {{blitz.result.maxCombo}} · 平均耗时 {{blitz.result.avg}} 秒/题</view>
+        <view class="rv-btn primary" data-act="bzAgain" catchtap="onTap">再来 10 题</view>
+        <view class="rv-btn" data-act="go" data-to="map" catchtap="onTap">回看 17 章定位口诀</view>
+      </view>
+      <view wx:if="{{blitz.phase === 'playing'}}" class="rv-card">
+        <view class="rv-row"><text>当前连击：<text class="rv-red rv-bold">{{blitz.combo}} 🔥</text></text><text>剩余时间：<text class="rv-red rv-bold">{{blitz.leftSecText}}</text></text></view>
+        <view class="rv-bar"><view class="rv-bar-in" style="width:{{blitz.barPct}}%"></view></view>
+        <view class="rv-q-text">{{blitz.q}}</view>
+        <view class="rv-small">请快速判断本题属于哪一章（只选章节，不用选答案）：</view>
+        <view class="rv-blitz-grid">
+          <view wx:for="{{blitz.chapters}}" wx:key="id" class="{{item.cls}}" data-act="bzCh" data-id="{{item.id}}" catchtap="onTap"><text class="rv-bold">{{item.num}}</text> <text class="rv-small">{{item.short}}</text></view>
+        </view>
+        <view wx:if="{{blitz.done}}" class="rv-feedback {{blitz.ok ? 'ok' : 'no'}}">
+          <view class="rv-bold">{{blitz.feedbackHead}} 正确归属：<text class="rv-blue">{{blitz.correctCh}}</text>（{{blitz.block}}）</view>
+          <view class="rv-small">{{blitz.plain}}　｜　<text class="rv-bold">考点解析：</text>{{blitz.explain}}</view>
+          <view class="rv-btn-row">
+            <view class="rv-btn primary" data-act="bzNext" catchtap="onTap">{{blitz.isLast ? '查看结算' : '下一题 →'}}</view>
+            <view class="rv-btn" data-act="bzStop" catchtap="onTap">结束本局</view>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- ============ 8 全真模拟考 ============ -->
+    <block wx:if="{{view === 'mock'}}">
+      <view class="rv-h1">🎯 全真考场模拟：按 12-25 最新卷面结构限时演练</view>
+      <block wx:if="{{mock.phase === 'intro'}}">
+        <view class="rv-sub">严格遵循真实卷面顺序：单选题（12 题）→ 多选题（8 题）→ 论述题（1 题）→ 资料分析（1 题，无选项）→ 作文题（1 题）；优先抽取未做过的新题，90 分钟倒计时 + 答题卡 + 存疑标旗。</view>
+        <view class="rv-card"><view class="rv-h2">考前全真演练规则</view>
+          <view class="rv-li"><text class="rv-li-n">1.</text><text>作答过程完全隐藏答案与解析，支持「⚑ 存疑标旗」稍后回头检查。</text></view>
+          <view class="rv-li"><text class="rv-li-n">2.</text><text>交卷后自动判定单选/多选得分，对主观题做采分点关键词命中率检测。</text></view>
+          <view class="rv-li"><text class="rv-li-n">3.</text><text>一键将本卷全部错题同步进「错题回顾」，直接进入考前间隔复习队列。</text></view>
+          <view class="rv-btn primary" data-act="mockStart" catchtap="onTap">🎯 立即组卷开始全真模考（90 分钟）</view>
+        </view>
+      </block>
+      <block wx:if="{{mock.phase === 'exam'}}">
+        <view class="rv-row"><text class="rv-h2">第 {{mock.cur + 1}} / {{mock.total}} 题</text><text>剩余 <text class="rv-red rv-bold">{{mock.clock}}</text></text></view>
+        <view wx:if="{{!mock.submitted}}" class="rv-btn-row"><view class="rv-btn" data-act="mockPause" catchtap="onTap">{{mock.paused ? '▶ 继续计时' : '⏸ 暂停'}}</view><view class="rv-btn primary" data-act="mockSubmit" catchtap="onTap">交卷评分</view></view>
+        <view wx:if="{{mock.reportBanner}}" class="rv-card">
+          <view class="rv-h2">📊 全真模拟考诊断报告</view>
+          <view class="rv-kpi-grid">
+            <view class="rv-kpi"><view class="rv-kpi-num rv-red">{{mock.reportBanner.pct}}%</view><view class="rv-small">客观题总正确率（{{mock.reportBanner.objRight}}/{{mock.reportBanner.objTot}}）</view></view>
+            <view class="rv-kpi"><view class="rv-kpi-num">{{mock.reportBanner.sRight}}/{{mock.reportBanner.sTot}}</view><view class="rv-small">单选题得分</view></view>
+            <view class="rv-kpi"><view class="rv-kpi-num">{{mock.reportBanner.mRight}}/{{mock.reportBanner.mTot}}</view><view class="rv-small">多选题得分</view></view>
+            <view class="rv-kpi"><view class="rv-kpi-num rv-blue">{{mock.reportBanner.wrongCount}}</view><view class="rv-small">本卷客观错题数</view></view>
+          </view>
+          <view wx:if="{{mock.reportBanner.missList}}" class="rv-alert"><text class="rv-bold">失分章节热力：</text>{{mock.reportBanner.missList}}</view>
+          <view wx:else class="rv-alert green"><text class="rv-bold">太稳了！</text>本卷客观题全部命中！</view>
+          <view class="rv-btn-row">
+            <view wx:if="{{mock.reportBanner.wrongCount}}" class="rv-btn primary" data-act="mockSyncWrong" catchtap="onTap">⚑ 一键将 {{mock.reportBanner.wrongCount}} 道错题收入「错题回顾」</view>
+            <view class="rv-btn" data-act="mockNew" catchtap="onTap">再抽一套新卷</view>
+            <view class="rv-btn" data-act="mockExit" catchtap="onTap">退出模考</view>
+          </view>
+        </view>
+        <view class="rv-card">
+          <view class="rv-row"><text class="rv-tag {{mock.q.type === 'multi' ? 'red' : 'blue'}}">{{mock.typeText}}</text><text class="rv-tag">{{mock.chShort}}</text><text class="rv-small">第 {{mock.cur + 1}} 题</text><text class="rv-btn-sm" data-act="mockFlag" catchtap="onTap">{{mock.flagged ? '⚑ 已标存疑' : '⚑ 标为存疑'}}</text></view>
+          <view wx:if="{{mock.material}}" class="rv-material">{{mock.material}}</view>
+          <view class="rv-q-text">{{mock.stem}}</view>
+          <view wx:for="{{mock.options}}" wx:key="ch" class="{{item.cls}}" data-act="mockOpt" data-ch="{{item.ch}}" catchtap="onTap"><text class="rv-letter">{{item.ch}}.</text><text>{{item.text}}</text></view>
+          <block wx:if="{{!mock.isObj}}">
+            <view class="rv-small">{{mock.req}}</view>
+            <textarea class="rv-ta" value="{{mock.text}}" data-act="mockText" bindinput="onInput" placeholder="在此按 1、2、3 分点作答..." disabled="{{mock.submitted ? true : false}}" />
+            <view wx:if="{{mock.rubric}}" class="rv-rubric"><view class="rv-bold">🎯 采分点关键词初评：命中率 {{mock.rubric.hitRate}}%（{{mock.rubric.hitKeywords.length}}/{{mock.rubric.totalKws}}）</view><view class="rv-small">命中：{{mock.rubric.hitKeywordsText}}；漏写：{{mock.rubric.missKeywordsText}}</view></view>
+          </block>
+          <view wx:if="{{mock.submitted}}" class="rv-gq-ans"><view><text class="rv-bold">参考答案：</text>{{mock.answerText}}</view><view wx:for="{{mock.points}}" wx:for-item="p" wx:key="index" class="rv-small">{{p}}</view><view class="rv-small">解析：{{mock.explain}}</view></view>
+          <view class="rv-btn-row"><view class="rv-btn" data-act="mockPrev" catchtap="onTap">← 上一题</view><view class="rv-btn primary" data-act="mockNext" catchtap="onTap">下一题 →</view></view>
+        </view>
+        <view class="rv-card"><view class="rv-row"><text class="rv-bold">答题卡</text><text class="rv-small">已答 {{mock.doneCnt}}/{{mock.total}}</text></view>
+          <view class="rv-sheet-grid">
+            <view wx:for="{{mock.sheet}}" wx:key="i" class="{{item.cls}}" data-act="mockJump" data-i="{{item.i}}" catchtap="onTap">{{item.no}}</view>
+          </view>
+          <view class="rv-small">1-12 单选 · 13-20 多选 · 21 论述 · 22 资料 · 23 作文 · 带 ⚑ 为存疑待查题</view>
+        </view>
+      </block>
+    </block>
+
+    <!-- ============ 9 类似题生成 ============ -->
+    <block wx:if="{{view === 'gen'}}">
+      <view class="rv-card rv-gen-hero"><view class="rv-h1">课后练习·类似题目生成器</view>
+        <view class="rv-small">以老师发放的 18 份课后练习 PPT、{{gen.refCount}} 道原题为母题，精编 {{gen.poolCount}} 道新题；最新口径（12-25 确认）：无简答题，单选/多选有选项，论述/资料分析/作文不设选项；大类顺序固定 单选→多选→论述→资料分析→作文。</view>
+      </view>
+      <view class="rv-stepper">
+        <view wx:for="{{gen.modeTabs}}" wx:key="id" class="rv-gen-tab {{item.on ? 'on' : ''}}" data-act="gen" data-op="mode" data-v="{{item.id}}" catchtap="onTap">{{item.label}}</view>
+      </view>
+      <view class="rv-stepper">
+        <view wx:for="{{gen.entryTabs}}" wx:key="id" class="rv-gen-tab alt {{item.on ? 'on' : ''}}" data-act="gen" data-op="entry" data-v="{{item.id}}" catchtap="onTap">{{item.label}}</view>
+      </view>
+      <view class="rv-card">
+        <picker mode="selector" range="{{gen.typeOptions}}" range-key="label" value="{{gen.typeIdx}}" data-act="genField" data-field="type" data-opt="gen.typeOptions" bindchange="onPicker"><view class="rv-pick">题型：{{gen.typeText}} ▾</view></picker>
+        <picker mode="selector" range="{{gen.topicOptions}}" range-key="label" value="{{gen.topicIdx}}" data-act="genField" data-field="topic" data-opt="gen.topicOptions" bindchange="onPicker"><view class="rv-pick">专题：{{gen.topicText}} ▾</view></picker>
+        <picker mode="selector" range="{{gen.tagOptions}}" range-key="label" value="{{gen.tagIdx}}" data-act="genField" data-field="tag" data-opt="gen.tagOptions" bindchange="onPicker"><view class="rv-pick">知识点：{{gen.tagText}} ▾</view></picker>
+        <picker mode="selector" range="{{gen.levelOptions}}" range-key="label" value="{{gen.levelIdx}}" data-act="genField" data-field="level" data-opt="gen.levelOptions" bindchange="onPicker"><view class="rv-pick">难度：{{gen.levelText}} ▾</view></picker>
+        <picker mode="selector" range="{{gen.countOptions}}" range-key="label" value="{{gen.countIdx}}" data-act="genField" data-field="count" data-opt="gen.countOptions" bindchange="onPicker"><view class="rv-pick">本批题量：{{gen.countText}} ▾</view></picker>
+        <picker wx:if="{{gen.entry === 'batch' && gen.batches.length}}" mode="selector" range="{{gen.batches}}" range-key="label" value="{{gen.batchIdx}}" data-act="genField" data-field="batchNo" data-opt="gen.batches" bindchange="onPicker"><view class="rv-pick">已有批次：{{gen.batch.no ? ('第 ' + gen.batch.no + ' 批') : '请选择'}} ▾</view></picker>
+        <input wx:if="{{gen.entry === 'knowledge' || gen.kw}}" class="rv-input" value="{{gen.kw}}" data-act="genKw" bindinput="onInput" placeholder="关键词检索，如 两个结合 / 2060" />
+        <picker mode="selector" range="{{gen.optShuffleOptions}}" range-key="label" value="{{gen.optShuffleIdx}}" data-act="genField" data-field="optShuffle" data-opt="gen.optShuffleOptions" bindchange="onPicker"><view class="rv-pick">选择题选项乱序：{{gen.optShuffle ? '每次打乱' : '保持原顺序'}} ▾</view></picker>
+        <picker mode="selector" range="{{gen.groupShuffleOptions}}" range-key="label" value="{{gen.groupShuffleIdx}}" data-act="genField" data-field="groupShuffle" data-opt="gen.groupShuffleOptions" bindchange="onPicker"><view class="rv-pick">大类内题序：{{gen.groupShuffle ? '每次打乱' : '按题库顺序'}} ▾</view></picker>
+        <view class="rv-btn-row"><view class="rv-btn primary" data-act="gen" data-op="generate" catchtap="onTap">✧ 生成新一批</view><view class="rv-btn" data-act="gen" data-op="clear" catchtap="onTap">清空筛选</view></view>
+      </view>
+      <view wx:if="{{gen.batch}}" class="rv-card">
+        <view class="rv-bold">当前批次：第 {{gen.batch.no}} 批 · {{gen.batch.total}} 题</view>
+        <view class="rv-small">题型分布：{{gen.batch.dist}}｜{{gen.batch.chips}}</view>
+        <view class="rv-small">背诵已标记：{{gen.batch.doneMem}} / {{gen.batch.poolCount}}；{{gen.batch.optShuffle ? '选项随机打乱' : '选项原序'}}；{{gen.batch.groupShuffle ? '类内题序每次打乱' : '类内按题库顺序'}}</view>
+        <view class="rv-btn-row">
+          <block wx:if="{{gen.mode === 'practice'}}">
+            <view class="rv-btn primary" data-act="gen" data-op="submit" catchtap="onTap">📊 统计本批得分</view>
+            <view class="rv-btn" data-act="gen" data-op="revealAll" catchtap="onTap">展开全部解析</view>
+            <view class="rv-btn" data-act="gen" data-op="retry" catchtap="onTap">重新作答本批</view>
+          </block>
+          <view wx:else class="rv-btn" data-act="gen" data-op="toggleAll" catchtap="onTap">全部展开 / 收起答案</view>
+          <view class="rv-btn" data-act="gen" data-op="reshuffle" catchtap="onTap">🔀 重排选择题选项</view>
+          <view class="rv-btn" data-act="gen" data-op="exportQ" catchtap="onTap">复制纯题目版</view>
+          <view class="rv-btn" data-act="gen" data-op="exportA" catchtap="onTap">复制含解析版</view>
+        </view>
+        <view wx:if="{{gen.mode === 'practice'}}" class="rv-alert {{gen.live.total && gen.live.right / gen.live.total >= 0.6 ? 'green' : 'gold'}}">实时客观题进度：已作答 {{gen.live.done}} / {{gen.live.total}} 题，当前答对 {{gen.live.right}} 题<text wx:if="{{gen.grade}}">（上次统计得分：{{gen.grade.right}} / {{gen.grade.total}}，{{gen.grade.pct}}%）</text></view>
+      </view>
+      <view wx:else class="rv-alert blue">点击「生成新一批」，即可按当前条件从 {{gen.poolCount}} 道精编新题中抽取练习。</view>
+      <view wx:for="{{gen.cards}}" wx:key="id" class="rv-card">
+        <view class="rv-row"><text class="rv-red rv-bold">第 {{item.no}} 题</text><text class="rv-tag {{item.isMulti ? 'red' : 'blue'}}">{{item.typeText}}</text><text class="rv-tag {{item.isObj ? '' : 'gold'}}">{{item.objTag}}</text><text class="rv-tag">{{item.tag}}</text><text class="rv-small">难度 {{item.level}} · {{item.id}}</text></view>
+        <view wx:if="{{item.material}}" class="rv-material">{{item.material}}</view>
+        <view class="rv-bold">{{item.stem}}</view>
+        <view wx:if="{{item.isObj}}">
+          <view wx:for="{{item.options}}" wx:for-item="opt" wx:key="ch" class="{{opt.cls}}" data-act="gen" data-op="pick" data-id="{{item.id}}" data-ch="{{opt.ch}}" catchtap="onTap"><text class="rv-letter">{{opt.ch}}.</text><text>{{opt.text}}</text></view>
+          <view wx:if="{{item.judge && item.judge.msg}}" class="rv-instant {{item.judge.state}}">{{item.judge.msg}}</view>
+        </view>
+        <block wx:elif="{{item.isPractice}}">
+          <view class="rv-small">{{item.req}}</view>
+          <textarea class="rv-ta" value="{{item.text}}" data-act="genText" data-id="{{item.id}}" bindinput="onInput" placeholder="在此写出你的分点提纲（主观题自评，不上传）" />
+        </block>
+        <view class="rv-btn-row">
+          <block wx:if="{{item.isPractice}}">
+            <block wx:if="{{item.isObj}}">
+              <view wx:if="{{item.graded}}" class="rv-btn-sm" data-act="gen" data-op="redo" data-id="{{item.id}}" catchtap="onTap">↺ 重做本题</view>
+              <view wx:if="{{item.graded}}" class="rv-btn-sm" data-act="gen" data-op="fold" data-id="{{item.id}}" catchtap="onTap">{{item.showAns ? '收起解析' : '展开解析'}}</view>
+              <view wx:if="{{!item.graded && item.isMulti}}" class="rv-btn-sm" data-act="gen" data-op="submitone" data-id="{{item.id}}" catchtap="onTap">✓ 提交本题</view>
+            </block>
+            <view wx:else class="rv-btn-sm" data-act="gen" data-op="reveal" data-id="{{item.id}}" catchtap="onTap">{{item.showAns ? '收起参考答案' : '查看参考答案与解析'}}</view>
+          </block>
+          <block wx:else>
+            <view class="rv-btn-sm" data-act="gen" data-op="fold" data-id="{{item.id}}" catchtap="onTap">{{item.showAns ? '收起答案' : '展开答案'}}</view>
+            <view class="rv-btn-sm {{item.mem ? 'done' : ''}}" data-act="gen" data-op="mem" data-id="{{item.id}}" catchtap="onTap">{{item.mem ? '✓ 已背会' : '标记已背会'}}</view>
+          </block>
+        </view>
+        <view wx:if="{{item.answerBlock}}" class="rv-gq-ans">
+          <view wx:if="{{item.isObj}}"><text class="rv-bold">参考答案：</text><text class="rv-red">{{item.answerBlock.ansLine}}</text></view>
+          <view wx:for="{{item.answerBlock.points}}" wx:for-item="p" wx:key="index" class="rv-small">{{p}}</view>
+          <view class="rv-small"><text class="rv-bold">解析：</text>{{item.answerBlock.explain}}</view>
+          <view class="rv-small">{{item.answerBlock.src}} · 难度：{{item.answerBlock.levelText}}</view>
+          <view wx:if="{{item.answerBlock.ref}}" class="rv-small">对照原题母题 {{item.answerBlock.ref.id}}（{{item.answerBlock.ref.typeText}}）：{{item.answerBlock.ref.stem}}｜出处：{{item.answerBlock.ref.source}}</view>
+        </view>
+      </view>
+    </block>
+
+    <!-- ============ 10 错题回顾 ============ -->
+    <block wx:if="{{view === 'wrong'}}">
+      <view class="rv-h1">错题回顾：双库统一闭环，只对答案不算复盘</view>
+      <view class="rv-sub">四步闭环：① 归因 → ② 闭卷重做 → ③ 转成自测卡 → ④ 按考前自适应曲线（{{wrong.srsLabel}}）回访。</view>
+      <view class="rv-alert blue">当前错题 <text class="rv-bold">{{wrong.total}}</text> 道，其中到期应复习 <text class="rv-bold">{{wrong.due}}</text> 道。<view wx:if="{{wrong.total}}" class="rv-btn primary" data-act="wrongPractice" catchtap="onTap">立即重做全部错题</view></view>
+      <view wx:for="{{wrong.items}}" wx:key="id" class="rv-card">
+        <view class="rv-chips"><text class="rv-tag red">{{item.chShort}}</text><text class="rv-tag">{{item.typeText}}</text><text wx:if="{{item.fromGen}}" class="rv-tag purple">类似题库</text><text class="rv-tag gold">错 {{item.wrongTimes}} 次</text><text class="rv-tag">下次复习：{{item.nextAtText}}</text></view>
+        <view class="rv-bold">{{item.q}}</view>
+        <view class="rv-small"><text class="rv-bold">{{item.answerLabel}}：</text>{{item.ans}}</view>
+        <view class="rv-small"><text class="rv-bold">解析：</text>{{item.explain}}</view>
+        <input wx:for="{{item.reasons}}" wx:for-item="r" wx:key="ri" class="rv-input" value="{{r.value}}" placeholder="{{r.placeholder}}" data-act="wrongReason" data-id="{{item.id}}" data-ri="{{r.ri}}" bindinput="onInput" />
+        <view class="rv-btn-row"><view class="rv-btn blue" data-act="chCards" data-id="{{item.ch}}" catchtap="onTap">回看本章概念卡</view><view class="rv-btn" data-act="wrongRemove" data-id="{{item.id}}" catchtap="onTap">已彻底掌握，移出错题本</view></view>
+      </view>
+      <view wx:if="{{!wrong.total}}" class="rv-card rv-center"><view class="rv-kpi-num">✦</view><view class="rv-bold">暂时没有错题</view><view class="rv-btn primary" data-act="go" data-to="quiz" catchtap="onTap">去练习场</view></view>
+    </block>
+
+    <!-- ============ 11 掌握度看板 ============ -->
+    <block wx:if="{{view === 'progress'}}">
+      <view class="rv-h1">掌握度看板：让下一步学习有据可依</view>
+      <view class="rv-kpi-grid">
+        <view class="rv-card rv-kpi"><view class="rv-kpi-num rv-red">{{progress.mastery}}%</view><view class="rv-small">综合掌握度</view><view class="rv-bar"><view class="rv-bar-in" style="width:{{progress.mastery}}%"></view></view></view>
+        <view class="rv-card rv-kpi"><view class="rv-kpi-num">{{progress.learned}}/{{progress.conceptTotal}}</view><view class="rv-small">概念卡已懂</view></view>
+        <view class="rv-card rv-kpi"><view class="rv-kpi-num">{{progress.doneQs}}/{{progress.questionTotal}}</view><view class="rv-small">题目已练</view></view>
+        <view class="rv-card rv-kpi"><view class="rv-kpi-num">{{progress.due}}</view><view class="rv-small">到期复习 / 错题 {{progress.wrong}}</view></view>
+      </view>
+      <view class="rv-card"><view class="rv-h2">按章掌握度热力（建议优先补最弱 3 章）</view>
+        <view class="rv-heat-grid">
+          <view wx:for="{{progress.weak}}" wx:key="id" class="rv-heat-card" data-act="heat" data-id="{{item.id}}" catchtap="onTap">
+            <view class="rv-row"><text class="rv-small">{{item.num}} {{item.short}}</text><text class="rv-bold {{item.color === 'green' ? 'rv-green' : (item.color === 'gold' ? 'rv-gold' : 'rv-red')}}">{{item.score}}%</text></view>
+            <view class="rv-bar"><view class="rv-bar-in" style="width:{{item.score}}%"></view></view>
+            <view class="rv-small">概念 {{item.cm}} · 题目 {{item.qm}}</view>
+          </view>
+        </view>
+        <view class="rv-btn-row"><view class="rv-btn primary" data-act="weakPractice" catchtap="onTap">专练最弱 3 章</view><view class="rv-btn" data-act="duePractice" catchtap="onTap">刷到期复习（{{progress.due}}）</view></view>
+      </view>
+      <view class="rv-card"><view class="rv-h2">今日推荐动作（按掌握度生成）</view>
+        <view class="rv-li" wx:if="{{progress.due}}"><text class="rv-li-n">1</text><text>先清 <text class="rv-bold">{{progress.due}}</text> 道到期复习题（间隔重复优先于学新内容）。</text></view>
+        <view class="rv-li" wx:if="{{progress.wrong}}"><text class="rv-li-n">2</text><text>给 <text class="rv-bold">{{progress.wrong}}</text> 道错题补「三问归因」，再闭卷重做。</text></view>
+        <view class="rv-li"><text class="rv-li-n">3</text><text>最弱章节：<text class="rv-bold">{{progress.weakestTitle}}</text>，先看概念卡再练本章。</text></view>
+        <view class="rv-li"><text class="rv-li-n">4</text><text>每天至少 1 组交错混排检索，主观题三大方向各写一次提纲。</text></view>
+        <view class="rv-alert gold">连续两次独立答对才升级支架 / 掌握度，不靠「看过几遍」判定。</view>
+      </view>
+      <view class="rv-card"><view class="rv-h2">这套交互背后的学习科学（跨领域最优组合）</view>
+        <view class="rv-li"><text class="rv-li-n">①</text><text><text class="rv-bold">掌握学习（Khan Academy 式）</text>：按章诊断定起点，掌握度达标再推进。</text></view>
+        <view class="rv-li"><text class="rv-li-n">②</text><text><text class="rv-bold">认知负荷与支架消退（Sweller）</text>：L1 样例→L2 补全→L3 闭卷。</text></view>
+        <view class="rv-li"><text class="rv-li-n">③</text><text><text class="rv-bold">检索练习 + 间隔重复（Dunlosky / Anki FSRS）</text>：先考后学、1→3→7→16→35 天回访。</text></view>
+        <view class="rv-li"><text class="rv-li-n">④</text><text><text class="rv-bold">交错练习（Rohrer）</text>：分章学会后再混排，逼自己先判断题型与章节。</text></view>
+        <view class="rv-li"><text class="rv-li-n">⑤</text><text><text class="rv-bold">错题三问归因 + 费曼式白话解释</text>：把「流畅性错觉」变成可检验的提取能力。</text></view>
+      </view>
+    </block>
+
+    <!-- ============ 12 依据与待核对 ============ -->
+    <block wx:if="{{view === 'source'}}">
+      <view class="rv-h1">依据来源、待核对项与方法说明</view>
+      <view class="rv-alert green"><text class="rv-bold">证据边界：</text>本助手所有考点、论断、页码与考试口径均来自本地 <text class="rv-bold">25 份课程档案</text>并逐条标注日期缩写；未出现或口径冲突的内容一律在下方「待核对／口径更新」明示，不臆测补全。</view>
+      <view class="rv-block-title">待核对与口径更新（{{source.unverified.length}} 项）</view>
+      <view wx:for="{{source.unverified}}" wx:key="item" class="rv-card"><view class="rv-row"><text class="rv-tag {{item.green ? 'green' : 'gold'}}">{{item.status}}</text><text class="rv-bold">{{item.item}}</text></view><view class="rv-small">{{item.reason}}</view></view>
+      <view class="rv-block-title">教材与跨领域方案对照</view>
+      <view class="rv-card"><view class="rv-small"><text class="rv-bold">教材：</text>《习近平新时代中国特色社会主义思想概论》，马工程重点教材，高教社/人民出版社 2023 年 8 月发行，导论＋17 章＋结语；ISBN：<text class="rv-bold">{{source.isbn}}</text>（ISBN 与版次精确对应待核对）。</view>
+        <view wx:for="{{source.crossDomain}}" wx:key="k" class="rv-div"><view class="rv-bold">{{item.k}}</view><view class="rv-small">机制与证据：{{item.v}}</view><view class="rv-small">落地：{{item.use}}</view></view>
+      </view>
+      <view class="rv-block-title">25 份档案清单（缩写对照）</view>
+      <view class="rv-card"><view wx:for="{{source.archives}}" wx:key="k" class="rv-table-row"><text class="rv-table-k">{{item.k}}</text><text class="rv-table-v">{{item.v}}</text></view></view>
+      <view class="rv-card"><view class="rv-h3">生成时间与适用说明</view><view class="rv-small">依据档案覆盖 2026-09-14 至 2026-12-24；考试日期与题型以 12-21、12-24 最新课堂口述为准。全部数据保存在本机，不上传、不联网。</view></view>
+    </block>
+  </view>
+
+  <!-- ============ 全局搜索弹层（Cmd+K 平替） ============ -->
+  <view wx:if="{{searchShow}}" class="rv-mask" bindtap="onTap" data-act="closeSearch">
+    <view class="rv-modal" catchtap="onTap" data-act="noop">
+      <view class="rv-modal-head"><text>🔍 全局搜索（章节 · 概念 · 时间线 · 对比 · 论断 · 双题库）</text><text class="rv-btn-sm" data-act="closeSearch" catchtap="onTap">关闭</text></view>
+      <input class="rv-input" value="{{searchKw}}" data-act="searchInput" bindinput="onInput" focus="{{true}}" placeholder="输入关键词秒搜：如 两个结合 / 2060 / 政治建设 / 卡脖子 / 1956" />
+      <scroll-view class="rv-modal-list" scroll-y style="height:720rpx;">
+        <view wx:if="{{!searchResults.length}}" class="rv-empty">未找到相关内容，换个词试试（如 2060 / 两个结合 / 政治建设）</view>
+        <view wx:for="{{searchResults}}" wx:key="index" class="rv-cmd-item" data-act="searchHit" data-i="{{index}}" catchtap="onTap">
+          <text class="rv-tag {{item.color}}">{{item.kind}}</text>
+          <view class="rv-cmd-txt"><view class="rv-bold">{{item.title}}</view><view class="rv-small">{{item.desc}}</view></view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+
+  <!-- ============ 考前急救小抄弹层（window.print 平替） ============ -->
+  <view wx:if="{{cheatShow}}" class="rv-mask" bindtap="onTap" data-act="closeCheat">
+    <view class="rv-modal rv-cheat" catchtap="onTap" data-act="noop">
+      <view class="rv-modal-head"><text>🖨 考前急救小抄 · 全屏速览</text><text class="rv-btn-sm" data-act="closeCheat" catchtap="onTap">关闭</text></view>
+      <scroll-view class="rv-modal-list" scroll-y style="height:860rpx;"><view class="rv-cheat-text">{{cheatText}}</view></scroll-view>
+      <view class="rv-btn primary" data-act="copyCheat" catchtap="onTap">一键复制小抄全文</view>
+    </view>
+  </view>
+</view>

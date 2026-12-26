@@ -163,16 +163,23 @@ function mDuty(C, B) {
 
 /* 指标 6：主包体积（不增大即达标） */
 function mBundle() {
-  const walk = (d) => {
+  // 口径校准（2026-12-27 · card#1217）：本指标名为「主包源码体积」，信号源须与防护目标同一集合（M2），
+  // 排除 app.json 声明的分包根目录（旧实现把整个 miniprogram/ 含分包都算进「主包」，新增独立按需分包
+  // pkg-review 会被误报为体积回归；真正的主包 ≤1460 KB 由 check-subpackages.js 与 mSubpackages 双守卫）。
+  const appCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'miniprogram/app.json'), 'utf8'));
+  const subRoots = new Set((appCfg.subpackages || appCfg.subPackages || []).map((s) => s.root).filter(Boolean));
+  const walk = (d, isRoot) => {
     let n = 0;
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
-      if (e.isDirectory()) n += walk(p);
-      else if (/\.(js|wxml|wxss|json)$/.test(e.name)) n += fs.statSync(p).size;
+      if (e.isDirectory()) {
+        if (isRoot && subRoots.has(e.name)) continue;
+        n += walk(p, false);
+      } else if (/\.(js|wxml|wxss|json)$/.test(e.name)) n += fs.statSync(p).size;
     }
     return n;
   };
-  const after = walk(path.join(ROOT, 'miniprogram'));
+  const after = walk(path.join(ROOT, 'miniprogram'), true);
   let before = 0;
   try {
     const out = execFileSync('git', ['ls-tree', '-r', '-l', BASE, 'miniprogram/'], { cwd: ROOT, encoding: 'utf8' });
