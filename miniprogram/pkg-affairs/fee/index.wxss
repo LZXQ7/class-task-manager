@@ -63,6 +63,37 @@
 .fee-mini-track { width: 100%; height: 64rpx; display: flex; align-items: flex-end; background: var(--bg-fill); border-radius: 6rpx; overflow: hidden; }
 .fee-mini-fill { width: 100%; background: var(--brand); border-radius: 6rpx 6rpx 0 0; transition: height .24s ease; }
 .fee-mini-label { margin-top: 6rpx; font-size: 19rpx; line-height: 22rpx; color: var(--text-3); }
+/* 2026-12-26 rework：迷你柱聚焦态视觉高亮（与 feeMiniFocusKey 同源，主题令牌适配深浅色） */
+.fee-mini-item.focus .fee-mini-track { background: var(--brand-light); }
+.fee-mini-item.focus .fee-mini-label { color: var(--brand); font-weight: 600; }
+.fee-mini-badge.on { color: var(--brand); background: var(--brand-light); }
+
+/* 2026-12-26 方案2：按金额排序开关 + 复制当前明细 + 大额排行（全部走语义令牌适配深浅色） */
+.fee-rank-bar { display: flex; flex-direction: row; align-items: center; justify-content: space-between; margin-top: 16rpx; }
+.fee-rank-toggle {
+  padding: 10rpx 22rpx; border: 1rpx solid var(--line-1); border-radius: var(--r-pill);
+  background: var(--glass-bg-strong); color: var(--text-2); font-size: 22rpx;
+}
+.fee-rank-toggle.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
+.fee-rank-copy { font-size: 22rpx; color: var(--brand); padding: 8rpx 0; }
+.fee-rank-head { margin-top: 16rpx; font-size: 22rpx; color: var(--text-2); }
+.fee-rank {
+  display: flex; flex-direction: row; align-items: flex-start;
+  margin-top: 12rpx; padding: 16rpx 20rpx;
+  border: 1rpx solid var(--line-1); border-radius: var(--r-md); background: var(--glass-bg-strong);
+}
+.fee-rank-no {
+  min-width: 40rpx; height: 40rpx; line-height: 40rpx; text-align: center; margin-right: 16rpx;
+  border-radius: 50%; background: var(--brand-light); color: var(--brand); font-size: 22rpx; font-weight: 700;
+}
+.fee-rank-main { flex: 1; min-width: 0; }
+.fee-rank-top { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+.fee-rank-amt { font-size: 28rpx; font-weight: 700; color: var(--text-1); }
+.fee-rank-pct { font-size: 20rpx; color: var(--text-3); }
+.fee-rank-barline { height: 8rpx; margin-top: 10rpx; border-radius: 4rpx; background: var(--bg-fill); overflow: hidden; }
+.fee-rank-fill { height: 100%; background: var(--brand); border-radius: 4rpx; }
+.fee-rank-note { display: block; margin-top: 8rpx; font-size: 22rpx; color: var(--text-2); }
+.fee-rank-meta { display: block; margin-top: 4rpx; font-size: 19rpx; color: var(--text-3); }
 
 /* 列表 ↔ 表单视图切换动画（v1.0.8.74，用户反馈「硬切、没动画」）：
    照搬 duty 页 vp-anim 范式 —— .feeViewAnim 与 feeView 同一次 setData 下发，

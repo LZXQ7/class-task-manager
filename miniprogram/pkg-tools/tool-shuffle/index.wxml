@@ -40,6 +40,30 @@
         <view data-pressable class="sh-swap-btn {{swapMode ? 'on' : ''}}" catchtap="onSwapModeTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{swapMode ? '退出调组互换' : '调组互换'}}</view>
       </view>
       <view wx:if="{{hasResult && outputMode === 'group' && swapMode}}" class="sh-hint">{{swapFirst ? '已选「' + swapFirst.name + '」，点另一组的同学完成互换；再点本人取消' : '点一位同学，再点另一组的同学即可两两互换'}}</view>
+      <!-- 2026-12-26 方案3：顺序排队现场叫号台（当前 + 下一位预告 + 完成推进 / 暂缓顺延 / 撤销顺延） -->
+      <view wx:if="{{hasResult && outputMode === 'order' && callout}}" class="sh-callout">
+        <view class="sh-callout-head"><text class="sh-callout-t">现场叫号台</text><text class="sh-callout-rem">还剩 {{callout.remaining}} 位</text></view>
+        <block wx:if="{{callout.allDone}}">
+          <view class="sh-callout-done">全部完成，本轮点名结束</view>
+        </block>
+        <block wx:else>
+          <view class="sh-callout-cur">
+            <text class="sh-callout-tag">当前</text>
+            <text class="sh-callout-no">{{callout.current.no}}</text>
+            <text class="sh-callout-name">{{callout.current.name}}</text>
+          </view>
+          <view wx:if="{{callout.next}}" class="sh-callout-next">
+            <text class="sh-callout-tag next">下一位</text>
+            <text class="sh-callout-next-no">{{callout.next.no}}</text>
+            <text class="sh-callout-next-name">{{callout.next.name}}</text>
+          </view>
+        </block>
+        <view class="sh-callout-acts">
+          <view wx:if="{{!callout.allDone}}" data-pressable class="sh-callout-btn primary" catchtap="onCalloutDone" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">完成并叫下一位</view>
+          <view wx:if="{{!callout.allDone && callout.remaining >= 2}}" data-pressable class="sh-callout-btn" catchtap="onCalloutDefer" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">暂缓顺延</view>
+          <view wx:if="{{deferUndoLabel}}" data-pressable class="sh-callout-btn" catchtap="onCalloutUndo" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">撤销顺延</view>
+        </view>
+      </view>
       <view wx:if="{{hasResult}}" class="sh-progress-row">
         <view class="sh-progress-l">
           <text class="sh-progress-t">已完成 {{doneCount}}/{{totalCount}}</text>

@@ -24,6 +24,8 @@ const ms = require('../../utils/member-search');
 const courseInfoText = require('../../utils/course-info-text');
 // 2026-12-15 方案3：今/昨/前快捷日期纯函数（只读现算不落 storage，原 quickPills 零回归）
 const dateQuick = require('../utils/date-quick');
+// 2026-12-26 方案1：未保存改动核对纯函数（与 _dirtyOf 同源，单一真源）
+const attendanceDiff = require('../utils/attendance-diff');
 
 const LEAVE_TYPE = { PUBLIC: '公假', SICK: '病假', PERSONAL: '事假', OTHER: '其他' };
 const FILTERS = [
@@ -94,6 +96,11 @@ Page({
     onlyAbnormal: false,
     // 2026-12-09 方案二：单态筛选键（''=全部 / normal / leave / late / absent）
     statusFilter: '',
+    // 2026-12-26 方案1：未保存改动核对（仅展示层，只滤 viewMembers，不碰 statusCounts 与 onSaveAll）
+    onlyDirty: false,
+    dirtyChanges: {},
+    dirtyTip: '',
+    dirtyTips: [],
     // 未保存变更数（主保存按钮实时显示）；_savedAtt 是挂在 this 上的基线快照，不进 data。
     dirtyCount: 0,
     // 离开确认（站内 dialog）：与点名 bottom-sheet 用两个开关，绝不共用 sheetShow（M3）
@@ -116,6 +123,9 @@ Page({
       { key: 'ABSENT', text: '旷课' },
       { key: 'LATE', text: '迟到' }
     ],
+    // 2026-12-26 方案1：快标「迟到」的预设分钟（0=不填分钟、兼容原行为），默认 0
+    quickLateMinutes: 0,
+    quickLatePresets: [0, 1, 2, 3, 5, 10, 15],
     // 迟到分钟选填：默认不预选档位；仅编辑既有 >0 记录时正常回显（见 onMemberTap）
     actLateMinutes: 0,
     actLateCustom: '',
@@ -162,7 +172,9 @@ Page({
       searchKey: '',
       onlyAbnormal: false,
       statusFilter: '',
+      onlyDirty: false,
       quickMode: 'off',
+      quickLateMinutes: 0,
       dirtyCount: 0,
       guardShow: false,
       navTitle: name ? (name + ' · 考勤') : '课堂考勤'
@@ -473,17 +485,27 @@ Page({
       });
     };
     const scoped = all.filter((m) => group === 'ALL' || m.groupTag === group);
-    const cards = scoped.map(mk);
+    /* 2026-12-26 方案1：未保存改动核对——与 _dirtyOf 同源比对 _savedAtt 与 attMap，
+       派生逐人变动提示，仅作展示层卡片标注与「本次改动 N」筛选，不碰真源与保存集合。 */
+    const change = attendanceDiff.diffAttendance(this._savedAtt, att);
+    const cards = scoped.map((m) => Object.assign({}, mk(m), {
+      dirtyTip: (change.changes[m.id] && change.changes[m.id].tip) || ''
+    }));
     // 状态计数从「本组全部卡片」派生，搜索/仅看异常只改 viewMembers，不污染人数真源。
     const counts = { normal: 0, leave: 0, late: 0, absent: 0 };
     cards.forEach((c) => { counts[c.cardStatus] = (counts[c.cardStatus] || 0) + 1; });
     const key = String(this.data.searchKey || '').trim().toLowerCase();
     const sf = this.data.statusFilter || '';
+    /* 2026-12-26 rework：先算 dc 与局部 onlyDirty，过滤与 setData 同用，杜绝归零空屏（M5） */
+    const dc = this._dirtyOf();
+    const onlyDirty = !!(this.data.onlyDirty && dc > 0);
     const view = cards.filter((c) => {
       // 2026-12-09：单态筛选与「仅看异常」互斥（设置单态时必已清 onlyAbnormal），
       // 两者都只作用于 viewMembers，statusCounts 仍由未过滤的 cards 派生。
       if (sf && c.cardStatus !== sf) return false;
       if (this.data.onlyAbnormal && c.cardStatus === 'normal') return false;
+      // 2026-12-26：「本次改动 N」与 onlyAbnormal / statusFilter 严格互斥，仅列改动人
+      if (onlyDirty && !change.changes[c.id]) return false;
       if (!key) return true;
       return ms.matchName(c.name, key) ||
         String(c.noText || '').indexOf(key) >= 0 ||
@@ -493,7 +515,12 @@ Page({
       viewMembers: view,
       scopeCount: scoped.length,
       statusCounts: counts,
-      dirtyCount: this._dirtyOf()
+      dirtyChanges: change.changes,
+      dirtyTip: change.dirtyTip,
+      dirtyTips: change.dirtyTips,
+      /* 改动归零（保存/还原后）自动复位 onlyDirty，防止停留在空结果视图（M5） */
+      onlyDirty,
+      dirtyCount: dc
     }, () => this._syncAlert());
   },
 
@@ -543,7 +570,7 @@ Page({
   _doDateChange(d) {
     const weekChanged = this._weekOf(d) !== this._weekOf(this.data.date);
     this._explicitIds = {};
-    this.setData({ date: d, searchKey: '', onlyAbnormal: false, statusFilter: '', quickMode: 'off', sheetShow: false }, () => {
+    this.setData({ date: d, searchKey: '', onlyAbnormal: false, statusFilter: '', onlyDirty: false, quickMode: 'off', quickLateMinutes: 0, sheetShow: false }, () => {
       this._loadLeave();
       // 跨周则重拉该周真源课次；同周内换日只需按 classDate 重筛（全在 sessionsRaw 内）
       // 两条路径都带 snapGroup：换日后单组课自动吸附到课次适用组
@@ -564,7 +591,7 @@ Page({
   _doGroupFilter(key) {
     // 手动切组不吸附（snapGroup 为假）：保证能切到 ALL/A/B 查看其它组课次
     this._explicitIds = {};
-    this.setData({ groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', quickMode: 'off', sheetShow: false }, () => this._applySessions());
+    this.setData({ groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', onlyDirty: false, quickMode: 'off', quickLateMinutes: 0, sheetShow: false }, () => this._applySessions());
   },
 
   onSessionTap(e) {
@@ -587,7 +614,9 @@ Page({
       searchKey: '',
       onlyAbnormal: false,
       statusFilter: '',
+      onlyDirty: false,
       quickMode: 'off',
+      quickLateMinutes: 0,
       sheetShow: false
     }, () => {
       // group 已按课次 scope 显式吸附，这里不再二次吸附
@@ -601,10 +630,11 @@ Page({
   },
 
   /** 仅看异常：请假 / 迟到 / 旷课，正常成员不逐行铺开。
-   *  2026-12-09：与顶部单态筛选互斥——开启仅看异常时清掉单态筛选，反之亦然。 */
+   *  2026-12-09：与顶部单态筛选互斥——开启仅看异常时清掉单态筛选，反之亦然。
+   *  2026-12-26：与「本次改动 N」严格互斥。 */
   onOnlyAbnormalTap() {
     const on = !this.data.onlyAbnormal;
-    this.setData({ onlyAbnormal: on, statusFilter: on ? '' : this.data.statusFilter }, () => this._decorate());
+    this.setData({ onlyAbnormal: on, statusFilter: on ? '' : this.data.statusFilter, onlyDirty: on ? false : this.data.onlyDirty }, () => this._decorate());
   },
 
   /** 2026-12-09 方案二：顶部四态计数格点击单态筛选，再次点击取消回到全部。
@@ -613,7 +643,13 @@ Page({
     const k = String((e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.k) || '');
     const next = this.data.statusFilter === k ? '' : k;
     // 选单态则关「仅看异常」；取消单态时保持 onlyAbnormal 现状（通常已为 false）
-    this.setData({ statusFilter: next, onlyAbnormal: next ? false : this.data.onlyAbnormal }, () => this._decorate());
+    this.setData({ statusFilter: next, onlyAbnormal: next ? false : this.data.onlyAbnormal, onlyDirty: next ? false : this.data.onlyDirty }, () => this._decorate());
+  },
+
+  /** 2026-12-26 方案1：「本次改动 N」胶囊——只列未保存改动人，与 onlyAbnormal/statusFilter 互斥 */
+  onOnlyDirtyTap() {
+    const on = !this.data.onlyDirty;
+    this.setData({ onlyDirty: on, onlyAbnormal: on ? false : this.data.onlyAbnormal, statusFilter: on ? '' : this.data.statusFilter }, () => this._decorate());
   },
 
   /** 2026-12-09 方案二：搜索框非空时一键清空并立即重算 viewMembers */
@@ -669,10 +705,27 @@ Page({
     this.setData({ quickMode: k });
   },
 
+  /** 2026-12-26 方案1：迟到预设分钟胶囊点选（0=不填分钟，兼容原行为；内联归一防溢出） */
+  onQuickLateTap(e) {
+    const raw = Number(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.n) || 0;
+    const min = raw > 0 ? Math.min(15, Math.max(1, Math.round(raw))) : 0;
+    this.setData({ quickLateMinutes: min });
+  },
+
   _quickMark(id, status) {
     const map = Object.assign({}, this.data.attMap || {});
     const cur = (map[id] || {}).status || 'NORMAL';
-    map[id] = { status: cur === status ? 'NORMAL' : status, lateMinutes: 0 };
+    const prevMin = Number((map[id] || {}).lateMinutes) || 0;
+    /* 2026-12-26：check-attendance-quick-mark 用 new Function('wx','id','status',quickBody)
+       直接回放且无外层 normLate，故迟到分钟必须在此内联 Math.min/max/round 归一（0=不填）。 */
+    if (status === 'LATE') {
+      const raw = Number(this.data.quickLateMinutes) || 0;
+      const min = raw > 0 ? Math.min(120, Math.max(1, Math.round(raw))) : 0;
+      const nextStatus = (cur === 'LATE' && prevMin === min) ? 'NORMAL' : 'LATE';
+      map[id] = { status: nextStatus, lateMinutes: nextStatus === 'LATE' ? min : 0 };
+    } else {
+      map[id] = { status: cur === status ? 'NORMAL' : status, lateMinutes: 0 };
+    }
     this.setData({ attMap: map }, () => this._decorate());
     if (typeof wx.vibrateShort === 'function') wx.vibrateShort({ type: 'light' });
   },

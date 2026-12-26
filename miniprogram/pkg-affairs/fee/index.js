@@ -1,9 +1,9 @@
 /**
- * 班费 / 团费（独立页，从首页底部弹层迁出；2026-10-27）
+ * 班费（独立页，从首页底部弹层迁出；2026-10-27；2026-12-26 去掉团费仅留班费）
  * ------------------------------------------------------------
  * 入口：班级信息页「班费」子卡 → navigateTo 进本页。
- * 设计：顶端 segmented 切换 班费 / 团费（团费仅有权限者可见）；
- *       下方为当前选中经费的 余额 + 消费明细 + 增加消费（管理人）/ 仅查看。
+ * 设计：仅保留班费（feeType 恒 'class'，入参 ?type=league 亦回落班费）；
+ *       下方为班费的 余额 + 消费明细 + 增加消费（管理人）/ 仅查看。
  * ⚠️ 本页是二级页（navigateTo），走系统转场，不用 st-item 入场（见门禁 check-tab-enter ④）。
  *     结构：nav-bar（带回退） + 原生滚动（无 bottom-sheet，无需 page-meta 锁滚动）+ theme 挂卸。
  */
@@ -36,21 +36,17 @@ Page({
     feeCanManageLeague: false,
     showLeagueCard: false,
     /**
-     * 班费/团费切换条：仅 showLeagueCard 时才有「团费」一项。
-     * ⚠️ 形状必须是 **{ key, text }** —— 全站 <segmented> 的契约（组件内部渲染
-     *    `{{item.text}}`、用 `value === item.key` 判高亮、wx:key="key"）。
-     *    2026-10-28 真机：这里写成了 { value, label } ⇒ item.text 为 undefined ⇒
-     *    控件渲染成**一个没有字的空胶囊**（用户报「左上角有没用的形状」），
-     *    且 value === item.key 恒不成立 ⇒ 点了不高亮。别再改回去。
+     * 2026-12-26：团费入口下线，feeTabs 恒为单项班费、不再渲染切换条。
+     * ⚠️ 形状仍守全站 <segmented> 的 { key, text } 契约（见 check-classinfo-fee）。
      */
     feeTabs: [{ key: 'class', text: '班费' }],
 
-    feeType: 'class',          // 当前选中的经费：'class' | 'league'
-    feeCanManage: false,       // 当前选中经费是否可管理
-    navTitle: '班费',          // 导航标题随选中经费变化
-    feeActive: EMPTY_FUND,     // 当前展示的经费（余额/明细）
-    feeClass: EMPTY_FUND,      // 班费（恒拉取，切换不重拉）
-    feeLeague: EMPTY_FUND,     // 团费（恒拉取，切换不重拉）
+    feeType: 'class',          // 恒锁定 'class'（入参 ?type=league 亦回落班费）
+    feeCanManage: false,       // 班费是否可管理
+    navTitle: '班费',          // 导航标题恒为「班费」
+    feeActive: EMPTY_FUND,     // 当前展示的班费（余额/明细）
+    feeClass: EMPTY_FUND,      // 班费（恒拉取）
+    feeLeague: EMPTY_FUND,     // 兼容保留：后端 getSummary 同包返回，前端不展示
 
     /* 班费/团费跨班查看：**仅辅导员**的可查看班级列表（=staffClassIds）；其余身份恒空 */
     feeClassList: [],
@@ -85,6 +81,11 @@ Page({
     /* 2026-12-18 方案②：近 3 月消费迷你柱 + 最大单笔角标（只读派生，随 _refreshGroups 重算；切班/切类型自动复位） */
     feeMiniBars: [],
     feeBigBadge: null,
+    /* 2026-12-26 方案2：按金额降序排行（默认 false，派生自当前筛选明细，切班/切按人自动复位） */
+    feeAmountRank: false,
+    feeRankedRows: [],
+    /* 2026-12-26 rework：迷你柱聚焦态（进 data 做高亮） */
+    feeMiniFocusKey: '',
     /** 月度折叠态真源（页内内存，不落 storage）：key → 是否展开；切班/切类型复位 */
     feeMonthOpen: {},
     /* 2026-12-14 三项体验优化：整数分预扣余额预览 + 常用备注胶囊 */
@@ -102,15 +103,15 @@ Page({
 
   onLoad(options) {
     theme.mount(this);   // 深色模式（C-4）：挂 t-light / t-dark 到本页根节点
-    const t = (options && options.type) || 'class';
     /* 「班级信息」页切班后带过来的 classId（2026-10-28）：作为「查看班级」的初始选中。
      * 不传（普通成员、或看的就是本班）时保持 0 ⇒ _loadFee 发 {} ⇒ 后端 resolveClassId 回落本班。
      * ⚠️ 这里只设初始值，切换器仍在辅导员手里（fee 页自己的 feeClassList）；
-     *    _loadFeeClassList 的「oldSel 在列表内就保留」逻辑会尊重这个初值，不会弹回主班。 */
+     *    _loadFeeClassList 的「oldSel 在列表内就保留」逻辑会尊重这个初值，不会弹回主班。
+     * 2026-12-26：入参 ?type=league 一律回落 'class'，仅保留班费。 */
     const cid = Number(options && options.classId) || 0;
-    this.setData({ feeType: t === 'league' ? 'league' : 'class', feeViewClassId: cid });
+    this.setData({ feeType: 'class', feeViewClassId: cid });
     // 进入即记一次曝光（与首页 fee_open 同源）
-    if (getApp().track) getApp().track.action('fee_open', this.data.feeType);
+    if (getApp().track) getApp().track.action('fee_open', 'class');
   },
 
   onShow() {
@@ -123,7 +124,8 @@ Page({
   },
 
   /** 身份与权限（仅取班费相关字段）：判定统一走 util.feeRights（与首页/我的页同源）。
-   *  同时决定 团费 切换项是否出现、跨班查看列表是否拉取。 */
+   *  2026-12-26：团费入口下线，showLeagueCard 恒 false、feeType 恒 'class'；
+   *  跨班查看列表拉取与班费权限位原样保留。 */
   _applyIdentity() {
     const app = getApp();
     const p = (app && app.globalData && app.globalData.profile) || null;
@@ -134,41 +136,32 @@ Page({
       position: p ? p.position : '',
       feeRights: p ? p.feeRights : null
     });
-    const showLeagueCard = feeR.showLeagueCard;
-    // ⚠️ 字段名必须用组件的契约 { key, text }（components/segmented 的 properties 与 wxml
-    //    都只认这两个名字）。写成 { value, label } 的后果：文字取不到 → 渲染成一个**没有字的
-    //    空胶囊**（用户报「左上角有没用的形状」，2026-10-27），且 value === item.key 恒不成立
-    //    ⇒ 点了也不高亮。别改回去。
+    // ⚠️ 字段名守组件契约 { key, text }（见 check-classinfo-fee，勿改 { value, label }）
     const tabs = [{ key: 'class', text: '班费' }];
-    if (showLeagueCard) tabs.push({ key: 'league', text: '团费' });
-    // 若（理论上不会）权限丢掉导致当前选中的是团费，回落班费
-    const feeType = (this.data.feeType === 'league' && !showLeagueCard) ? 'class' : this.data.feeType;
     this.setData({
       isCounselor,
       feeCanManageClass: feeR.canManageClass,
       feeCanManageLeague: feeR.canManageLeague,
-      showLeagueCard,
+      showLeagueCard: false,
       feeTabs: tabs,
-      feeType,
+      feeType: 'class',
       unbound: !p,
       loading: !!p   // 未绑定时直接进 unbound 态，不卡加载骨架
     });
-    // 班费/团费跨班查看（v0.7.43）：**仅辅导员**可切班看其负责班级的钱。
+    // 跨班查看（v0.7.43）：**仅辅导员**可切班看其负责班级的钱。
     if (isCounselor && !this.data.feeClassList.length) this._loadFeeClassList();
     this._syncActive();
   },
 
-  /** 当前选中经费 → 同步 feeActive / feeCanManage / 导航标题 */
+  /** 班费 → 同步 feeActive / feeCanManage / 导航标题（恒「班费」） */
   _syncActive() {
-    const type = this.data.feeType;
-    const canManage = !!(type === 'class' ? this.data.feeCanManageClass : this.data.feeCanManageLeague);
-    const fund = type === 'class' ? this.data.feeClass : this.data.feeLeague;
+    const fund = this.data.feeClass;
     this.setData({
       feeActive: fund,
-      feeCanManage: canManage,
-      navTitle: type === 'class' ? '班费' : '团费'
+      feeCanManage: !!this.data.feeCanManageClass,
+      navTitle: '班费'
     });
-    // 2026-12-14：切班/切经费同步重算备注胶囊与预扣预览（单一真源 fee-money）
+    // 2026-12-14：切班同步重算备注胶囊与预扣预览（单一真源 fee-money）
     this.setData({ feeNoteCaps: feeMoney.topNotes(fund && fund.records, 6) });
     this._refreshPreview();
     this._refreshGroups();
@@ -311,6 +304,9 @@ Page({
       /* 2026-12-18 方案②：柱与角标只从当前经费记录派生，不回写 feeMonthOpen / feeSearch（M5） */
       feeMiniBars: feeMoney.recentSpendBars(fund.records, 3),
       feeBigBadge: feeMoney.bigSpendBadge(fund.records),
+      /* 2026-12-26：金额排行与「复制当前明细」同取当前筛选后的 matched（凭证+搜索同源），
+         不污染 feeClass/feeMonthOpen 真源（M5）。 */
+      feeRankedRows: feeMoney.sortByAmountDesc(matched),
       feeHandler: handler,
       /* 只读摘要：全期对账 + 当前凭证筛选态，随每次重算同步刷新 */
       feeSummaryText: feeMoney.reconcileSummary(fund).text + ' ｜ ' + feeMoney.voucherSummary(fund.records, voucher).text
@@ -341,8 +337,7 @@ Page({
     const i = Number(ds.i) || 0;
     const g = this.data.feeGroups[i];
     if (!g) return;
-    const typeText = this.data.feeType === 'league' ? '团费' : '班费';
-    const lines = [typeText + ' · ' + g.label, '共 ' + g.count + ' 笔 · 月支出 ¥' + g.amountText];
+    const lines = ['班费 · ' + g.label, '共 ' + g.count + ' 笔 · 月支出 ¥' + g.amountText];
     (g.records || []).forEach((r) => {
       const who = r.operatorName ? '（' + r.operatorName + '）' : '';
       lines.push(String(r.createdAt || '').slice(0, 10) + '  -¥' + (r.amountText || '') + (r.note ? '  ' + r.note : '') + who);
@@ -356,6 +351,7 @@ Page({
   },
   onFeeSearchInput(e) {
     this.setData({ feeSearch: String((e && e.detail && e.detail.value) || ''), feeHandlerOpen: {} }, () => this._refreshGroups());
+    this._clearMiniFocus();
   },
 
   /**
@@ -380,14 +376,12 @@ Page({
       .then((r) => {
         const feeClass = this._fmtFund(r && r.class);
         const feeLeague = this._fmtFund(r && r.league);
-        const type = this.data.feeType;
-        const feeActive = type === 'class' ? feeClass : feeLeague;
-        const canManage = !!(type === 'class' ? this.data.feeCanManageClass : this.data.feeCanManageLeague);
+        // 2026-12-26：仅保留班费，feeActive 恒取 feeClass、canManage 恒取班费管理权
+        const feeActive = feeClass;
+        const canManage = !!this.data.feeCanManageClass;
         this.setData({
           loading: false, failed: false,
-          // ⚠️ 这里必须是局部量 canManage。写成 feeCanManage 会 ReferenceError（data 上没有
-          //    这个键时 setData 不报错，但取值时抛），而下面的 catch 会把成功响应也画成失败页。
-          //    2026-10-28 实踩：班费页恒显「数据没加载出来」，云函数本身 errCode 0 完全正常。
+          // ⚠️ 这里必须是局部量 canManage（见 check-classinfo-fee 事故②）
           feeClass, feeLeague, feeActive, canManage
         }, () => this._refreshGroups());
       })
@@ -426,21 +420,18 @@ Page({
       (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id)) || 0;
     if (!id || id === Number(this.data.feeViewClassId)) return;
     // 2026-12-09：切班复位月度折叠态（默认只展最近 1 月）
-    this.setData({ feeViewClassId: id, feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month' });
+    this.setData({ feeViewClassId: id, feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month', feeAmountRank: false });
     this.setData({ feeHandlerOpen: {} });
+    this._clearMiniFocus();
     this._loadFee(true);
   },
-  /** 顶端 segmented 切换 班费/团费：仅换展示对象，不重拉（数据已在 _loadFee 一次性拿回） */
-  onTypeSwitch(e) {
-    // ⚠️ segmented 只 emit key：取选中值必须读 e.detail.key（读成 value 会拿到字符串 "undefined"，
-    //    表现就是「点了没反应」，见 check-segmented 的历史事故）
-    const type = e.detail.key;
-    if (type !== 'class' && type !== 'league') return;
-    if (type === this.data.feeType) return;
-    this.setData({ feeType: type, feeView: 'list', feeViewAnim: 'vp-anim', feeAmount: '', feeNote: '', feeImages: [], feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month' });
+  /** 2026-12-26：团费入口下线，切换条已撤；保留方法壳兜底回落班费（兼容旧调用与门禁） */
+  onTypeSwitch() {
+    this.setData({ feeType: 'class', feeView: 'list', feeViewAnim: 'vp-anim', feeAmount: '', feeNote: '', feeImages: [], feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month', feeAmountRank: false });
     this.setData({ feeHandlerOpen: {} });
+    this._clearMiniFocus();
     this._syncActive();
-    if (getApp().track) getApp().track.action('fee_open', type);
+    if (getApp().track) getApp().track.action('fee_open', 'class');
   },
   /** 列表视图 → 表单视图（点「增加消费」）；仅管理人可进 */
   onFeeAddOpen() {
@@ -524,6 +515,7 @@ Page({
   /** 搜索框一键清空：清词后由 _refreshGroups 恢复用户此前的月度折叠态 */
   onFeeSearchClear() {
     this.setData({ feeSearch: '', feeHandlerOpen: {} }, () => this._refreshGroups());
+    this._clearMiniFocus();
   },
 
   /** 2026-12-16 方案3：凭证快筛胶囊，与关键词叠加、只派发展示，绝不回写折叠态 */
@@ -531,6 +523,7 @@ Page({
     const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || 'all');
     if (key !== 'all' && key !== 'with' && key !== 'without') return;
     this.setData({ feeVoucher: key, feeHandlerOpen: {} }, () => this._refreshGroups());
+    this._clearMiniFocus();
   },
   /** 2026-12-19 方案②：按月 / 按人胶囊切换（纯展示态，不回写记录、搜索或折叠态） */
   onFeeViewSwitch(e) {
@@ -539,8 +532,63 @@ Page({
     const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '');
     if (key !== 'month' && key !== 'handler') return;
     if (key === this.data.feeViewMode) return;
-    // 切回按月自动收起按人展开态（M5 防跨视图残留）
-    this.setData({ feeViewMode: key, feeHandlerOpen: {} });
+    // 切回按月自动收起按人展开态；切到按人自动关金额排行（M5 防跨视图残留）
+    this.setData({ feeViewMode: key, feeHandlerOpen: {}, feeAmountRank: key === 'month' ? this.data.feeAmountRank : false });
+    this._clearMiniFocus();
+  },
+  /** 2026-12-26 rework：迷你柱聚焦态单一真源复位 */
+  _clearMiniFocus() {
+    this._miniFocusKey = '';
+    this.setData({ feeMiniFocusKey: '' });
+  },
+  /** 2026-12-26 方案2：点余额卡近 3 月迷你柱 → 切回按月、展开对应月并定位；再点同一柱取消聚焦 */
+  onFeeMiniBarTap(e) {
+    const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '');
+    if (!key) return;
+    // 仅「按月非排行态」再点同柱才取消聚焦；切视图/切班已复位，故重点不静默失效（M3/M5）
+    if (this._miniFocusKey === key && this.data.feeViewMode === 'month' && !this.data.feeAmountRank) {
+      this._clearMiniFocus();
+      return;
+    }
+    this._miniFocusKey = key;
+    const openMap = Object.assign({}, this.data.feeMonthOpen || {});
+    openMap[key] = true;
+    // 不破坏筛选态折叠守卫：只改 feeMonthOpen 展示态与视图模式，不碰 feeSearch/feeVoucher
+    this.setData({ feeViewMode: 'month', feeAmountRank: false, feeMiniFocusKey: key, feeMonthOpen: openMap }, () => {
+      this._refreshGroups();
+      if (typeof wx.pageScrollTo === 'function') wx.pageScrollTo({ selector: '#fee-m-' + key, duration: 200 });
+    });
+  },
+  /** 2026-12-26 方案2：点最大单笔角标 → 切回按月、开金额排行并定位首位；不抹用户折叠态 feeMonthOpen（M5） */
+  onFeeBigBadgeTap() {
+    this._clearMiniFocus();
+    this.setData({ feeViewMode: 'month', feeAmountRank: true }, () => {
+      this._refreshGroups();
+      if (typeof wx.pageScrollTo === 'function') wx.pageScrollTo({ selector: '.fee-rank', duration: 200 });
+    });
+  },
+  /** 2026-12-26 方案2：按月区旁「按金额排序」轻开关（默认关闭、切班/切按人复位） */
+  onFeeAmountRankTap() {
+    this._clearMiniFocus();
+    this.setData({ feeAmountRank: !this.data.feeAmountRank });
+  },
+  /** 2026-12-26 方案2：复制当前明细（与屏幕同源、脱敏、整数分合计自洽；catchtap 阻断冒泡） */
+  onFeeRankCopy() {
+    // 排行态屏幕为金额降序 feeRankedRows；按月态为 feeGroups 时间倒序展平，复制顺序必须与屏幕一致（M5）
+    const rows = this.data.feeAmountRank
+      ? (this.data.feeRankedRows || [])
+      : (this.data.feeGroups || []).reduce((acc, g) => acc.concat((g && g.records) || []), []);
+    const desc = this.data.feeAmountRank ? '按金额排序' : (this.data.feeVoucher === 'all' ? '' : '筛选后');
+    const text = feeMoney.filteredDetailCopyText(rows, '班费', desc);
+    if (!text) { util.toast('暂无可复制的消费明细'); return; }
+    wx.setClipboardData({
+      data: text,
+      success: () => util.toast('当前明细已复制'),
+      fail: (e) => {
+        console.error('[fee] 复制当前明细失败', e && (e.errMsg || e.stack) ? (e.errMsg || e.stack) : e);
+        util.toast('复制失败，请重试');
+      }
+    });
   },
   /** 2026-12-23 方案1：按人汇总行点击展开/收起该经手人的只读明细（页内内存，不落 storage） */
   onFeeHandlerTap(e) {
@@ -561,7 +609,7 @@ Page({
     if (!name) return;
     const row = ((this.data.feeHandler && this.data.feeHandler.rows) || []).find(r => r.name === name);
     if (!row) return;
-    const fundLabel = this.data.feeType === 'league' ? '团费' : '班费';
+    const fundLabel = '班费';
     const text = feeMoney.handlerCopyText(row, fundLabel);
     if (!text) return;
     wx.setClipboardData({

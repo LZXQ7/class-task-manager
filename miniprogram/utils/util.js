@@ -386,7 +386,8 @@ function feeRights(m) {
     return {
       canManageClass, canManageLeague,
       canSetTotalClass, canSetTotalLeague,
-      showLeagueCard: true,
+      // 2026-12-26：团费入口下线，仅保留班费；后端权限位原样兼容不删
+      showLeagueCard: false,
       hasAny: canManageClass || canManageLeague
     };
   }
@@ -402,10 +403,8 @@ function feeRights(m) {
   return {
     canManageClass, canManageLeague,
     canSetTotalClass, canSetTotalLeague,
-    // 团费卡对所有人可见：普通成员点开是 view-only（仅查看），管理人点开可管理。
-    // 旧口径「仅能管团费者可见」已废弃 —— 当初是为避免非管理人看到点不动的卡，
-    // 现在班费/团费都放开为 view-only，点开能看，该理由不成立。
-    showLeagueCard: true,
+    // 2026-12-26：团费入口下线，仅保留班费（后端权限位与历史通知归类兼容不删）
+    showLeagueCard: false,
     // 只要有任一班费相关能力，我的页就该出现对应入口
     hasAny: canManageClass || canManageLeague
   };

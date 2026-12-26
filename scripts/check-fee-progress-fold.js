@@ -149,7 +149,9 @@ function fails(S) {
       recentSpendBars: () => [],
       bigSpendBadge: () => null,
       // 2026-12-19 方案②：按人汇总替身（断言不变，真函数由 check-fee-handler-summary 真跑）
-      byHandlerSummary: () => ({ totalCents: 0, totalText: '0', totalCount: 0, rows: [] })
+      byHandlerSummary: () => ({ totalCents: 0, totalText: '0', totalCount: 0, rows: [] }),
+      // 2026-12-26 方案2：大额排行替身（真函数由 check-fee-amount-rank 真跑）
+      sortByAmountDesc: (r) => Array.isArray(r) ? r : []
     };
     const runRefresh = new Function('feeMoney', 'return function(){' + refresh2 + '\n};')(feeMoneyStub);
     const runFold = new Function('return function(e){' + foldBody2 + '\n};')();
@@ -255,8 +257,8 @@ variant('折叠态写入底层 feeClass', (V) => {
 });
 variant('复制本月改读未搜索过滤的 feeActive', (V) => {
   V.js = V.js.replace(
-    'const g = this.data.feeGroups[i];\n    if (!g) return;\n    const typeText',
-    'const g = (this.data.feeActive.records || [])[i];\n    if (!g) return;\n    const typeText'
+    'const g = this.data.feeGroups[i];\n    if (!g) return;\n    const lines = [',
+    'const g = (this.data.feeActive.records || [])[i];\n    if (!g) return;\n    const lines = ['
   );
 });
 variant('复制本月按钮冒泡误触折叠', (V) => {

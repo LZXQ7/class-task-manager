@@ -101,6 +101,14 @@ function audit(X) {
   need(has(X.util, 'const isSuper = !!m.isSuper;'), 'utilFallback');
   need(has(X.feePage, 'feeRights: p ? p.feeRights : null'), 'feePagePass');
   need(has(X.minePage, 'feeRights: p ? p.feeRights : null'), 'minePagePass');
+  /* 2026-12-26 去团费保留班费：前端入口彻底收口、后端权限位/历史数据只读兼容不删。
+     断言只增不减，把「仅班费、无团费切换/入口」钉成反向锁（M1 第 4 条）。 */
+  need(has(X.util, 'showLeagueCard: false') && !/showLeagueCard: true/.test(X.util), 'utilNoLeagueCard');
+  need(has(X.feePage, "feeType: 'class',") && has(X.feePage, "navTitle: '班费'")
+    && !/tabs\.push\(\{ key: 'league'/.test(X.feePage), 'feePageNoLeague');
+  need(has(X.minePage, 'const showFeeTotalRow = r.canSetTotalClass;')
+    && !/canSetTotalLeague/.test(X.minePage)
+    && !/key: 'league'/.test(X.minePage), 'minePageNoLeague');
 
   /* ⑤ 后台 */
   need(has(X.mod, 'feePerms: normalizeFeePerms(r.fee_perms)'), 'modMask');
@@ -155,7 +163,7 @@ function audit(X) {
       canSetTotalClass: false, canSetTotalLeague: false
     } });
     need(issued.canManageClass === true && issued.canManageLeague === false, 'fnUtilIssued');
-    need(issued.showLeagueCard === true && issued.hasAny === true, 'fnUtilIssuedMeta');
+    need(issued.showLeagueCard === false && issued.hasAny === true, 'fnUtilIssuedMeta');
     const fallback = u.feeRights({ isSuper: false, position: '' });
     need(fallback.canManageClass === false && fallback.canManageLeague === false, 'fnUtilFallback');
     const pos = u.feeRights({ isSuper: false, position: '生活委员' });
@@ -208,7 +216,14 @@ const CASES = [
     ['feePagePass']],
   ['M7 迁移 SQL 加 IF NOT EXISTS → 必须翻红',
     mutated({ sql: S.sql.replace('ADD COLUMN fee_perms', 'ADD COLUMN IF NOT EXISTS fee_perms') }),
-    ['sqlColumn']]
+    ['sqlColumn']],
+  ['M8 前端恢复团费切换/入口 → 必须翻红',
+    mutated({ util: S.util.replace(/showLeagueCard: false/g, 'showLeagueCard: true'),
+      feePage: S.feePage.replace("const tabs = [{ key: 'class', text: '班费' }];",
+        "const tabs = [{ key: 'class', text: '班费' }];\n    if (true) tabs.push({ key: 'league', text: '团费' });"),
+      minePage: S.minePage.replace('const showFeeTotalRow = r.canSetTotalClass;',
+        'const showFeeTotalRow = r.canSetTotalClass || r.canSetTotalLeague;') }),
+    ['utilNoLeagueCard', 'feePageNoLeague', 'minePageNoLeague', 'fnUtilIssuedMeta']]
 ];
 for (const [label, X, expectAny] of CASES) {
   const got = audit(X);

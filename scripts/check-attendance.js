@@ -165,7 +165,7 @@ function fails(S) {
   ck(/_applySessions\(snapGroup\)/.test(S.pageJs) && (S.pageJs.split('this._applySessions(true)').length - 1) >= 2,
     '首屏 / 切日期 / 切课次自动吸附课次适用组');
   /* 2026-12-17 方案3：切组同时复位连续快标态，判据随实现同步、语义不缩水 */
-  ck(/groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', quickMode: 'off', sheetShow: false \}, \(\) => this\._applySessions\(\)\);/.test(S.pageJs),
+  ck(/groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', onlyDirty: false, quickMode: 'off', quickLateMinutes: 0, sheetShow: false \}, \(\) => this\._applySessions\(\)\);/.test(S.pageJs),
     '手动切 groupFilter 不吸附，仍能查看其它组课次（并重置展示筛选态）');
   // ③ 两端读端同源：走 common/attendance-core 单一真源（课次 scope 过滤 + 请假权威去重）
   ck(/const gt = String\(x\.groupTag \|\| ''\);/.test(S.attCore) &&
@@ -223,9 +223,10 @@ function fails(S) {
     /if \(idx >= 0\) this\._targetSessionId = 0;/.test(S.pageJs),
     '按 sessionId 精确定位直达课次，找到后清目标不干扰后续切课');
   ck(/this\._savedAtt = this\._snapAtt\(\)/.test(S.pageJs) &&
-    /dirtyCount: this\._dirtyOf\(\)/.test(S.pageJs) &&
+    /const onlyDirty = !!\(this\.data\.onlyDirty && dc > 0\);/.test(S.pageJs) &&
+    /dirtyCount: dc/.test(S.pageJs) &&
     /  _dirtyOf\(\) \{/.test(S.pageJs),
-    '_savedAtt 基线快照 + dirtyCount 变更追踪');
+    '_savedAtt 基线快照 + dirtyCount 变更追踪（局部 onlyDirty/dc 同源）');
   ck(/if \(this\._guardThen\(\(\) => this\._doSessionTap\(i\)\)\) return;/.test(S.pageJs) &&
     /if \(this\._guardThen\(\(\) => this\._doDateChange\(d\)\)\) return;/.test(S.pageJs) &&
     /if \(this\._guardThen\(\(\) => this\._doGroupFilter\(key\)\)\) return;/.test(S.pageJs) &&
@@ -446,8 +447,8 @@ variant('首屏 / 切日期不再吸附课次适用组', (V) => {
   V.pageJs = V.pageJs.split('this._applySessions(true)').join('this._applySessions()');
 });
 variant('手动切组也吸附（无法查看其它组）', (V) => {
-  V.pageJs = V.pageJs.replace("groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', quickMode: 'off', sheetShow: false }, () => this._applySessions());",
-    "groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', quickMode: 'off', sheetShow: false }, () => this._applySessions(true));");
+  V.pageJs = V.pageJs.replace("groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', onlyDirty: false, quickMode: 'off', quickLateMinutes: 0, sheetShow: false }, () => this._applySessions());",
+    "groupFilter: key, searchKey: '', onlyAbnormal: false, statusFilter: '', onlyDirty: false, quickMode: 'off', quickLateMinutes: 0, sheetShow: false }, () => this._applySessions(true));");
 });
 variant('adjust 汇总请假又串组', (V) => {
   V.attCore = V.attCore.replace("if ((y.scope === 'A' || y.scope === 'B') && gt !== y.scope) return;", '');

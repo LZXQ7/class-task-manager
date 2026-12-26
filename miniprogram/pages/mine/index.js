@@ -1,7 +1,4 @@
-/**
- * P7 · 我的（Tab 4）+ 内联 P8 关于 / 我的申请
- * （成员与分组已迁出到独立页 pages/roster/index，由首页「成员与分组」入口进入）
- */
+/* P7 · 我的（Tab 4）+ 内联 P8 关于 / 我的申请 */
 const api = require('../../utils/api');
 const util = require('../../utils/util');
 const subscribe = require('../../utils/subscribe');
@@ -11,11 +8,7 @@ const impersonate = require('../../utils/impersonate');
 const theme = require('../../utils/theme');
 const textClean = require('../../utils/ai-text-clean');
 
-/**
- * 智能排班固定 DeepSeek（2026-11-21 收敛）：不再提供多服务商预设 / 接口地址输入，
- * 密钥与模型之外的一切都走 ai-proxy 默认 https://api.deepseek.com。
- * 保存/测试/获取模型时显式传空 baseUrl，强制回落官方默认，顺带冲掉历史自定义地址。
- */
+/* 智能排班固定 DeepSeek（2026-11-21 收敛）：不再提供多服务商预设 / 接口地址输入， */
 const AI_DEFAULTS = { provider: 'deepseek', baseUrl: '' };
 
 /** 数据新鲜度窗口：切换回「我的」时，只要在这个窗口内拉过数据，就直接复用、不再发起请求 */
@@ -53,12 +46,7 @@ Page({
     avatarChar: '我',
     isAdmin: false,
     isSuper: false,
-    /**
-     * 排班域能力位（需求 D）：超管 | 本班生活委员。
-     * 单一来源是 `auth.login` 下发的 canSchedule（经 app.canSchedule() 读），
-     * 前端**不自己比对 position 字面量** —— 判定式散落两处必然漂移。
-     * 只决定入口显隐，**不是安全边界**（真拦截在云函数 guard.requireScheduleAuth）。
-     */
+    /* 排班域能力位（需求 D）：超管 | 本班生活委员。 */
     canSchedule: false,
     /* 演讲排班入口（1.0.8.67）：与 canSchedule 同源的独立能力位 —— 学习委员只排演讲，
        值日仍归生活委员。真拦截在云函数 guard.requireSpeechAuth。 */
@@ -68,30 +56,25 @@ Page({
        不再用消费登记权代理，杜绝「点开是空抽屉」；弹层内部每行仍按自己权限二次判定。 */
     showMore: false,
     moreShow: false,
-    /* -------- 站内账号切换 / 二次确认（2026-11-15） --------
-       🔴 原来是 wx.showActionSheet + wx.showModal —— 那是**微信原生弹窗**，
-          颜色由客户端决定，小程序没有任何接口改它的背景 ⇒ 深色模式下必然是一块纯白
-          （用户实拍两次）。现在拆成三个自绘弹层，全部走 --sheet-* / --dlg-* 令牌。 */
+    /* -------- 站内账号切换 / 二次确认（2026-11-15） -------- */
     accSheetShow: false,
     accList: [],
     demoConfirmShow: false,
     bindConfirmShow: false,
     bindConfirmTitle: '',
     bindConfirmOkText: '确定',
-    /** 班费 / 团费总额设置权：班费 = 超管 / 生活委员；团费 = 超管 / 班长兼团支书 */
+    /** 班费总额设置权：超管 / 生活委员（2026-12-26 团费总额入口下线） */
     feeCanSetTotalClass: false,
-    feeCanSetTotalLeague: false,
-    /** 「更多」里那行是否显示（任一总额设置权）+ 行尾金额摘要 */
+    /** 「更多」里那行是否显示（班费总额设置权）+ 行尾金额摘要 */
     showFeeTotalRow: false,
     feeTotalRowText: '',
-    /** 总额编辑弹层：分段切换（班费 ⇄ 团费，同值日页按日/按人的 segmented） */
+    /** 班费总额编辑弹层：仅班费一项，无分段切换 */
     feeTotalShow: false,
-    feeTotalTabs: [],
+    feeTotalTabs: [{ key: 'class', text: '班费' }],
     feeTotalType: 'class',
     feeTotalCurrentText: '0',
-    /** 两档各自的输入草稿：切换档位不丢已输入的内容 */
+    /** 班费总额输入草稿 */
     feeInputClass: '',
-    feeInputLeague: '',
     feeTotalBusy: false,
     /* 智能排班设置（自带密钥，跟随本人；仅 DeepSeek，2026-11-21 收敛）。
        ⚠️ aiKey 只用于**输入**，永不回填服务端明文（接口只回掩码）。
@@ -113,26 +96,11 @@ Page({
     selfTier: '',
     /** 超管「切换测试账号」模拟态：true 时显示「恢复本人」入口 */
     switched: false,
-    /**
-     * 超管「切换体验版」演示态标记（2026-10-29）：true 时不显示顶部「模拟中」横幅，
-     * 「我的 → 更多」里本按钮文案在「切换体验版 ⇄ 切换正式版」间切换承担退出入口。
-     * 来源 app.globalData.demo（onSwitchDemo 进入时置 true，recover/boot 清 false）。
-     */
+    /* 超管「切换体验版」演示态标记（2026-10-29）：true 时不显示顶部「模拟中」横幅， */
     demo: false,
-    /**
-     * 真实绑定身份是超管（2026-11-13）：来源 app.globalData.realIsSuper（login 权威下发）。
-     * 「更多」里「切换测试账号」「切换体验版 / 切换正式版」两行的可见性 = isSuper && realIsSuper ——
-     * 口令页 / 一键体验进演示班的普通体验者，生效身份也是演示班超管（isSuper 为真），
-     * 但本人不是超管（realIsSuper 为假），这两行对他们没有意义（点了只会报「仅超级管理员可切换」）。
-     */
+    /* 真实绑定身份是超管（2026-11-13）：来源 app.globalData.realIsSuper（login 权威下发）。 */
     realIsSuper: false,
-    /**
-     * 是否体验版（trial）（2026-10-29）：静态求值一次（wx.getAccountInfoSync 同步可用）。
-     * 「返回登录页」的显示条件 = `demo && (!realIsSuper || isTrial)`（2026-11-13 扩展）：
-     *   · 本人非超管（口令页 / 一键体验进来的体验者）→ 任何时候都显示，保证有退出口；
-     *   · 本人是超管 → 仅体验版显示（正式版走「更多 → 切换正式版」，原行为不变）。
-     * 异常一律按「非体验版」兜底。
-     */
+    /* 是否体验版（trial）（2026-10-29）：静态求值一次（wx.getAccountInfoSync 同步可用）。 */
     isTrial: (function () {
       try { return wx.getAccountInfoSync().miniProgram.envVersion === 'trial'; } catch (e) { return false; }
     })(),
@@ -169,10 +137,7 @@ Page({
     sheetShow: false,
     sheetDutyId: 0,
 
-    /**
-     * 深色模式总开关（config.DARK_MODE_ENABLED）—— 「外观」卡的整体显隐。
-     * 直接取常量：首帧即正确，不用等 onLoad 补 setData（否则会先渲染一帧再抽掉，看着像跳）。
-     */
+    /* 深色模式总开关（config.DARK_MODE_ENABLED）—— 「外观」卡的整体显隐。 */
     themeEnabled: config.DARK_MODE_ENABLED,
 
     /* 外观（深色模式 C-4）：紧凑三段控制（自动 / 浅色 / 深色），复用全站 segmented 组件。
@@ -185,12 +150,7 @@ Page({
     /** 当前模式（'system' | 'light' | 'dark'）—— 只读展示 + 点击切换用，别处不要散落字面量 */
     themeMode: 'system',
 
-    /* -------- 赞赏组件（「喜欢开发者」，基础库 3.17.5+） --------
-       官方兼容口径：新增组件在旧版本「不会被处理，但也不报错」⇒ 不挡就会在页尾留白。
-       🔴 版本号必须逐段数值比较，不能按字符串比（官方明确 '2.29.1' > '2.3.0' 为 false）。
-       取版本优先 wx.getAppBaseInfo（2.20.1+），低版本回落 getSystemInfoSync；
-       取不到 / 抛错一律按「不支持」兜底 —— 宁可不显示，也不留一块空白占位。
-       ⚠️ 全小程序只允许一个页面放 reward 组件，本页是唯一入口（见 index.wxml 页尾）。 */
+    /* -------- 赞赏组件（「喜欢开发者」，基础库 3.17.5+） -------- */
     rewardSupported: (function () {
       try {
         const info = (wx.getAppBaseInfo && wx.getAppBaseInfo()) || wx.getSystemInfoSync();
@@ -231,15 +191,7 @@ Page({
     }
   },
 
-  /**
-   * 外观三态切换（C-4）
-   * ------------------------------------------------------------
-   * ⚠️ 必须复用 nav-bar 的 applyTheme，不能直接调 theme.setMode：
-   *    直接切 = 硬切，用户会看到一瞬间的色闪；走 nav-bar 才有圆形揭示，
-   *    且与左上角按钮那条路径**完全同一段逻辑**（圆心、半径、两段式顺序都不会走样）。
-   * 圆心用点击位置（clientX/Y，页面坐标）—— tap 事件的 detail.x/y 是相对触发元素的
-   * 局部坐标，而单选行几乎横跨整屏，用局部坐标当圆心会明显偏。
-   */
+  /* 外观三态切换（C-4） */
   onThemePick(e) {
     // segmented 组件 emit `change` → e.detail.key；白名单防脏值
     const key = String((e && e.detail && e.detail.key) || '');
@@ -319,10 +271,7 @@ Page({
       app.globalData.openApps = false;
       this.openApps();
     }
-    /*
-     * v0.7.32 问题②：切 tab 也做一次节流身份重校 —— 别人把你设为班委后，
-     * 不必杀进程重开；身份变了就重套身份 + 重拉统计。
-     */
+    /* v0.7.32 问题②：切 tab 也做一次节流身份重校 —— 别人把你设为班委后， */
     if (typeof app.recheckAuth === 'function') {
       app.recheckAuth().then((changed) => {
         if (!changed) return;
@@ -367,22 +316,7 @@ Page({
   },
 
   load(force) {
-    /*
-     * v0.7.16（需求③「本学期 / 待值日更新慢」）：改为 **SWR** ——
-     * 旧值先显示（不清屏、不闪骨架），每次进入页面都**后台重拉**统计。
-     * 旧实现有 20s 静默窗：被超管加值日 / 值日状态变化后切回「我的」，
-     * 窗口内不重拉，表现为「数字要等几秒或来回切页才更新」。
-     * duty.myStats 是一次小查询，每次 onShow 拉一遍没有性能顾虑；
-     * `force` 语义保留（写操作后显式刷新），只是不再决定「拉不拉」。
-     *
-     * v1.0.6（真机反馈「待值日最后才显示出来」）：v0.7.16 只做了一半 ——
-     * 「后台重拉」有了，但 stats 初始 null、**没有旧值回填**，统计卡
-     * `wx:if="{{stats && ...}}"` 首帧整块空白，要等云函数往返（含 duty 冷启动）
-     * 才出现；而其它卡（身份 / 日历 / 提醒开关）全是本地数据首帧就有，
-     * 感知上就是「统计（待值日）最后才出来」。现在补上真缓存：
-     * 每次 onShow 先回填**当前身份**上次成功的统计（key 按成员隔离，
-     * 切换测试账号 / 换绑后各读各的），接口返回后原位刷新并写回缓存。
-     */
+    /* v0.7.16（需求③「本学期 / 待值日更新慢」）：改为 **SWR** —— */
     // 辅导员不参与值日：统计块对他整块不渲染（v0.7.17 需求⑤），这一次请求也一并省掉
     if (this.data.isCounselor) {
       this.setData({ loading: false, stats: null });
@@ -420,16 +354,7 @@ Page({
   },
 
   /* ---------------- 切换测试账号（仅超管） ---------------- */
-  /**
-   * 拉 99 段测试账号 → ActionSheet 选择 → 切换身份。
-   * 切换后所有云函数的生效身份变成目标账号（guard 按 impersonation 映射），
-   * 真实 openid 仍是本人，随时可一键恢复。
-   *
-   * ⚠️ 数据源是 member.testAccountList，**不是** memberList({public:'manage'})（2026-10-08）：
-   *   「所有人员列表不显示测试账号」是一律不显示（含超管），manage 照此执行后
-   *   这个调试入口就再也拿不到人 —— 功能会被自己的规则干掉。
-   *   两者是目的相反的两类列表，必须两个 action，不能靠参数开关混（见云函数注释）。
-   */
+  /* 拉 99 段测试账号 → ActionSheet 选择 → 切换身份。 */
   /** 预取可切换的测试账号：超管进页面就拉一次、缓存在实例上，
    *  点「切换测试账号」时**立即**弹 ActionSheet，不再现场等网络。 */
   _loadTestAccounts() {
@@ -438,16 +363,7 @@ Page({
       .then((list) => { this._testAccounts = list || []; })
       .catch(() => {});
   },
-  /**
-   * 打开「切换测试账号」列表（2026-11-15 改自 wx.showActionSheet）。
-   *
-   * 🔴 为什么不用原生 ActionSheet：它的底色由**微信客户端**决定，小程序没有任何 API
-   *    能改（连 backgroundColor 都没有），深色模式下必然弹出一整块纯白面板 ——
-   *    用户实拍两次。现在换成 bottom-sheet（贴底抽屉），材质走 --sheet-* 令牌，
-   *    深浅色随主题自动翻转，观感与「更多」完全一致。
-   *
-   * itemList 的文案口径保持原样：`姓名（组别）`+ 超管后缀，辅导员特判为「辅导员」。
-   */
+  /* 打开「切换测试账号」列表（2026-11-15 改自 wx.showActionSheet）。 */
   _showSwitchSheet(accounts) {
     if (!accounts || !accounts.length) { util.toast('没有可切换的测试账号'); return; }
     // 当前生效身份打「当前」标：原来原生 ActionSheet 无法表达选中态，这里顺带补上
@@ -500,23 +416,12 @@ Page({
   onRecoverSelf() {
     impersonate.recover();
   },
-  /**
-   * 体验版演示态 →「返回登录页」（口令页）（2026-10-29）：
-   * 清演示身份（impersonation；并自愈旧版 reviewDemo 的真绑定污染）→ 未绑定 → reLaunch 回口令页。
-   * 与「切换正式版」同一底层（impersonate.recover），但入口更直白、结果就是「回到登录页」。
-   */
+  /* 体验版演示态 →「返回登录页」（口令页）（2026-10-29）： */
   onBackToLogin() {
     if (getApp().track) getApp().track.action('demo_back_login');
     impersonate.recover();
   },
-  /**
-   * 切换体验版 / 切换正式版（2026-10-29，仅超管）：一键 impersonate 到演示班 104 超管（全虚拟数据），
-   * 无需第二账号、不解绑真实身份。与「切换测试账号」的区别：**不显示顶部「模拟中」横幅**
-   * （避免打扰演示体验），而是让本按钮在「切换体验版 ⇄ 切换正式版」之间切换文案来承担退出入口。
-   *   · 当前非演示态 → 点「切换体验版」进入（api.switchDemo + 置 g.demo=true）。
-   *   · 当前已是演示态 → 点「切换正式版」退出（impersonate.recover 清 impersonation，reLaunch 回首页）。
-   * 两种模拟态共用同一个 impersonation 行（互斥），故退出演示态不会影响「切换测试账号」的语义。
-   */
+  /* 切换体验版 / 切换正式版（2026-10-29，仅超管）：一键 impersonate 到演示班 104 超管（全虚拟数据）， */
   onSwitchDemo() {
     const app = getApp();
     // 已在体验版 ⇒ 点「切换正式版」退出演示态
@@ -543,11 +448,7 @@ Page({
       })
       .catch(() => {});
   },
-  /**
-   * 绑定入口开关（仅超管）。关闭后所有人无法走「口令 → 选人 → 学号验证」流程，
-   * 已绑定成员不受影响。防爆破自动锁死（24h 累计失败 ≥500）后在这里手动开回；
-   * 开启前建议先确认失败日志（云函数日志 fn=auth ALERT）。
-   */
+  /* 绑定入口开关（仅超管）。关闭后所有人无法走「口令 → 选人 → 学号验证」流程， */
   onToggleBind() {
     const next = !this.data.bindOpen;
     /* 同上方：wx.showModal 是原生弹窗，深色下纯白 ⇒ 换站内 <dialog> */
@@ -592,10 +493,7 @@ Page({
     }).catch(() => util.toast('已切换，下拉刷新后生效'));
   },
 
-  /* ---------------- 更多 / 班费总额（2026-10-14） ----------------
-   * 「更多」把低频的管理 / 设置入口收起来，让「我的」页保持干净；
-   * 班费 / 团费总额原先在首页弹层，迁到这里的理由见 index.wxml 的注释。
-   * ⚠️ 权限判定一律走 util.feeRights —— 与首页、后端 fee 云函数同一份实现。 */
+  /* ---------------- 更多 / 班费总额（2026-10-14） ---------------- */
   _feeFlags() {
     const app = getApp();
     const p = (app && app.globalData && app.globalData.profile) || this.data.profile;
@@ -604,15 +502,11 @@ Page({
       position: p ? p.position : '',
       feeRights: p ? p.feeRights : null
     });
-    /* 2026-12-07：showMore 必须 = 弹层内**实际可见行**的并集，不能用消费登记权 hasAny 代理 ——
-       只被单独授予登记权的人会点开一个几乎空的抽屉；漏掉 canSpeech 则学习委员看不到演讲排班。
-       弹层各行条件见 mine/index.wxml：isSuper(切换/绑定) / canSchedule(值日+智能) /
-       canSpeech(演讲) / showFeeTotalRow(总额)，这里逐项对齐（M1）。 */
+    /* 2026-12-07：showMore 必须 = 弹层内**实际可见行**的并集，不能用消费登记权 hasAny 代理 —— */
     const isSuper = !!(app && app.isSuper && app.isSuper());
-    const showFeeTotalRow = r.canSetTotalClass || r.canSetTotalLeague;
+    const showFeeTotalRow = r.canSetTotalClass;
     return {
       feeCanSetTotalClass: r.canSetTotalClass,
-      feeCanSetTotalLeague: r.canSetTotalLeague,
       showMore: isSuper
         || !!(app && app.can && app.can('duty.schedule'))
         || !!(app && app.can && app.can('speech.schedule'))
@@ -622,15 +516,11 @@ Page({
   },
   onMoreOpen() {
     this.setData({ moreShow: true });
-    // 有总额设置权才拉汇总：用来显示当前总额、开编辑框时预填
-    if (this.data.feeCanSetTotalClass || this.data.feeCanSetTotalLeague) this._loadFeeSummary();
+    // 有班费总额设置权才拉汇总：用来显示当前总额、开编辑框时预填
+    if (this.data.feeCanSetTotalClass) this._loadFeeSummary();
   },
   onMoreClose() { this.setData({ moreShow: false }); },
-  /**
-   * 关掉「更多」**之后**再做事：给收起动画约 200ms 喘息。
-   * 否则两个弹层同时过场（一个在退、一个在进），遮罩会瞬间叠深一层，看着像闪了一下。
-   * ⚠️ 用 setTimeout 而不是直接连着 setData —— 同类多处都这么处理，见 utils/page-anim 的过场节奏。
-   */
+  /* 关掉「更多」**之后**再做事：给收起动画约 200ms 喘息。 */
   _afterMoreClose(fn) {
     if (!this.data.moreShow) { fn(); return; }
     this.setData({ moreShow: false }, () => setTimeout(fn, 200));
@@ -647,10 +537,9 @@ Page({
         const l = (r && r.league) || {};
         // 留一份原始值：打开编辑弹层时预填、保存后同步用（文本只是展示）
         this._feeRaw = { class: Number(c.total) || 0, league: Number(l.total) || 0 };
-        // 「更多」行尾摘要：只显示你有设置权的那几档
+        // 「更多」行尾摘要：2026-12-26 仅显示班费
         const parts = [];
         if (this.data.feeCanSetTotalClass) parts.push('班费 ¥' + this._fmtMoney(this._feeRaw.class));
-        if (this.data.feeCanSetTotalLeague) parts.push('团费 ¥' + this._fmtMoney(this._feeRaw.league));
         this.setData({ feeTotalRowText: parts.join(' · ') });
         return this._feeRaw;
       })
@@ -662,20 +551,13 @@ Page({
     const sign = v < 0 ? '-' : '';
     return sign + Math.abs(v).toFixed(2).replace(/\.?0+$/, '');
   },
-  /**
-   * 打开总额弹层：按设置权生成分段档位（只有一档时不渲染分段控件）。
-   * 两档草稿都按当前值预填 —— 用户是在「改」一个数，不是从空框开始猜。
-   */
+  /* 打开班费总额弹层（2026-12-26：团费入口下线，仅班费一项、无分段切换）。 */
   onFeeTotalOpen() {
-    const tabs = [];
-    if (this.data.feeCanSetTotalClass) tabs.push({ key: 'class', text: '班费' });
-    if (this.data.feeCanSetTotalLeague) tabs.push({ key: 'league', text: '团费' });
-    if (!tabs.length) return;
+    if (!this.data.feeCanSetTotalClass) return;
     this._afterMoreClose(() => {
       this.setData({
         feeTotalShow: true,
-        feeTotalTabs: tabs,
-        feeTotalType: tabs[0].key,
+        feeTotalType: 'class',
         feeTotalBusy: false
       });
       this._prefillFeeInputs();
@@ -686,39 +568,31 @@ Page({
     const apply = (raw) => {
       this.setData({
         feeInputClass: this._fmtMoney(raw.class),
-        feeInputLeague: this._fmtMoney(raw.league),
-        feeTotalCurrentText: this._fmtMoney(raw[this.data.feeTotalType])
+        feeTotalCurrentText: this._fmtMoney(raw.class)
       });
     };
     if (this._feeRaw) { apply(this._feeRaw); return; }
     this._loadFeeSummary().then((raw) => { if (raw) apply(raw); });
   },
-  /** 分段切换（e.detail.key = 'class' | 'league'）；草稿各自持有，切回去输入还在 */
-  onFeeTotalTab(e) {
-    const key = String((e.detail && e.detail.key) || 'class');
-    const cur = (this._feeRaw && this._feeRaw[key]) || 0;
-    this.setData({
-      feeTotalType: key,
-      feeTotalCurrentText: this._fmtMoney(cur)
-    });
+  /** 兜底回落班费（切换条已撤，保留方法壳兼容旧调用） */
+  onFeeTotalTab() {
+    const cur = (this._feeRaw && this._feeRaw.class) || 0;
+    this.setData({ feeTotalType: 'class', feeTotalCurrentText: this._fmtMoney(cur) });
   },
   onFeeTotalInput(e) {
-    const v = String(e.detail.value || '');
-    if (this.data.feeTotalType === 'league') this.setData({ feeInputLeague: v });
-    else this.setData({ feeInputClass: v });
+    this.setData({ feeInputClass: String(e.detail.value || '') });
   },
   onFeeTotalClose() { this.setData({ feeTotalShow: false }); },
   onFeeTotalSave() {
     if (this.data.feeTotalBusy) return;
-    const type = this.data.feeTotalType;
-    const total = Number(type === 'league' ? this.data.feeInputLeague : this.data.feeInputClass);
+    const total = Number(this.data.feeInputClass);
     if (!Number.isFinite(total) || total < 0) { util.toast('请填写不小于 0 的总额'); return; }
     this.setData({ feeTotalBusy: true });
-    api.feeSetTotal({ type, total })
+    api.feeSetTotal({ type: 'class', total })
       .then(() => {
-        util.toast('已保存' + (type === 'league' ? '团费' : '班费') + '总额');
+        util.toast('已保存班费总额');
         // 本地同步：当前档的「当前值」与草稿，避免保存后框里还是旧数
-        if (this._feeRaw) this._feeRaw[type] = total;
+        if (this._feeRaw) this._feeRaw.class = total;
         this.setData({
           feeTotalBusy: false,
           feeTotalCurrentText: this._fmtMoney(total)
@@ -733,11 +607,7 @@ Page({
   },
 
   /* ---------------- 提醒 ---------------- */
-  /**
-   * 点自己的头像 → 从手机相册/拍摄选一张图作为头像（不再调用微信「选择头像」面板，避免取微信头像）。
-   * 选中本地图片 → 上传云存储拿 fileID（小程序 image 组件直接支持 cloud:// 显示）→ 存库。
-   * 取消选图不提示；其他错误轻提示。
-   */
+  /* 点自己的头像 → 从手机相册/拍摄选一张图作为头像（不再调用微信「选择头像」面板，避免取微信头像）。 */
   onPickAvatar() {
     if (util.readonlyBlocked()) return;   // 只读预览（演示班 / 体验版）：不选图、不上传头像
     const me = this.data.profile;
@@ -760,12 +630,7 @@ Page({
     });
   },
 
-  /**
-   * 头像图片加载失败（cloud:// 失效 / 网络问题）：回落成姓氏色块。
-   * 记下**失败的那个 src**（此刻就是 profile.avatarUrl）—— 换头像后 avatarUrl 变化，
-   * `avatarUrl !== avatarErrSrc` 自动恢复显示图片，无需在各处补重置。
-   * （2026-10-18：button 内改用内置 <image> 后接管原 avatar-tag 组件的 binderror 回落。）
-   */
+  /* 头像图片加载失败（cloud:// 失效 / 网络问题）：回落成姓氏色块。 */
   onAvatarImgError() {
     this.setData({ avatarErrSrc: (this.data.profile && this.data.profile.avatarUrl) || '' });
   },
@@ -913,12 +778,7 @@ Page({
         .catch(() => {});
     });
   },
-  /**
-   * 换班操作后：用 duty.today 的真实待确认数直接同步底部「值日」tab 红点，
-   * 并把首页 badge 标脏（swapDirty），让首页 onShow 强制重载 ——
-   * 修复「确认/拒绝换班后，首页黄条 + 值日 tab 红点不消失」的 bug。
-   * 直接读真实计数而非本地推断，超管（全班待确认）与普通成员（仅自己）都正确。
-   */
+  /* 换班操作后：用 duty.today 的真实待确认数直接同步底部「值日」tab 红点， */
   _syncSwapDot() {
     const app = getApp();
     if (app && app.globalData) {
@@ -1007,10 +867,7 @@ Page({
   },
 
   /* ---------------- 其它 ---------------- */
-  /* ---------------- 智能排班设置（需求 D：自带密钥） ----------------
-   * 密钥**跟随本人**而非班级，且接口只回掩码 —— 明文一旦保存就再也读不出来，
-   * 所以这里只做「覆盖写入」：留空 = 不改，填了 = 覆盖。
-   */
+  /* ---------------- 智能排班设置（需求 D：自带密钥） ---------------- */
   openAiSetting() {
     this.setData({
       aiShow: true, aiBusy: false, aiTestResult: '', aiKey: '',
@@ -1141,11 +998,7 @@ Page({
       .catch(() => {});
   },
 
-  /**
-   * 手动排班（P5 唯一入口）：排班域（需求 D：超管 | 本班生活委员）进「手动排班」页，
-   * 可把同学安排到某节课（含空课次）；其余人仍去值日页看结果即可。
-   * ⚠️ 这里只是「给不给入口」，真拦截在云函数侧（schedule 路由的 scheduleAuth）。
-   */
+  /* 手动排班（P5 唯一入口）：排班域（需求 D：超管 | 本班生活委员）进「手动排班」页， */
   goManual() {
     const app = getApp();
     if (app && app.canSchedule && app.canSchedule()) {
@@ -1158,11 +1011,7 @@ Page({
     wx.switchTab({ url: '/pages/duty/index' });
   },
 
-  /**
-   * 演讲排班（1.0.8.67，唯一入口）：演讲权（超管 | 生活委员 | 学习委员 | 单独授予）
-   * 进「演讲排班」页，可增删/换人/发布本周演讲。学习委员有演讲权但无值日权，
-   * 故这里只用 canSpeech，不能用 canSchedule。真拦截在云函数 guard.requireSpeechAuth。
-   */
+  /* 演讲排班（1.0.8.67，唯一入口）：演讲权（超管 | 生活委员 | 学习委员 | 单独授予） */
   goSpeech() {
     const app = getApp();
     if (app && app.canSpeech && app.canSpeech()) {

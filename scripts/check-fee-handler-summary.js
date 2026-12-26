@@ -46,6 +46,10 @@ function fails(S) {
     '胶囊切换处理器未读 currentTarget.dataset.key');
   need(js.indexOf('e && e.detail && e.detail.key') < 0, '胶囊切换残留读 detail.key（原生 tap 无此字段，M3）');
   need((js.match(/feeViewMode: 'month'/g) || []).length >= 3, '切班/切类型未复位按月视图（防串）');
+  // 2026-12-26：钻取新增的 feeViewMode: 'month' 不得掩盖切班/切类型复位丢失（M2 防假绿，断言只增不减）
+  need(/onFeeClassPick[\s\S]{0,400}feeViewMode: 'month'/.test(js)
+    && /onTypeSwitch[\s\S]{0,400}feeViewMode: 'month'/.test(js),
+    '切班/切类型复位按月视图被钻取新增遮蔽（M2）');
   need(S.wxml.indexOf('catchtap="onFeeViewSwitch"') >= 0, 'wxml 未绑定按月/按人胶囊');
   need(S.wxml.indexOf("feeViewMode === 'month'") >= 0 && S.wxml.indexOf('<block wx:else>') >= 0, '月度/按人视图未互斥切换');
   need(S.wxml.indexOf('wx:for="{{feeHandler.rows}}"') >= 0 && S.wxml.indexOf('{{item.pctText}}') >= 0, 'wxml 未绑定汇总行与占比');
@@ -88,6 +92,7 @@ function fails(S) {
   if (viewBody) {
     const c = {
       data: { feeViewMode: 'month' },
+      _clearMiniFocus() { this.setData({ feeMiniFocusKey: '' }); },
       setData: (patch) => { Object.keys(patch).forEach(k => { c.data[k] = patch[k]; }); }
     };
     const tap = { detail: { x: 120, y: 340 }, currentTarget: { dataset: { key: 'handler' } } };
@@ -119,10 +124,10 @@ function variant(name, mutate) {
 variant('真源不再导出按人汇总', V => { V.money = V.money.replace('byHandlerSummary, handlerCopyText', 'handlerCopyText'); });
 variant('页面不再派生按人汇总', V => { V.js = V.js.replace('feeMoney.byHandlerSummary(matched)', '[]'); });
 variant('不再复用已筛记录', V => { V.js = V.js.replace('(g.records || []).forEach((r) => matched.push(r));', 'void g;'); });
-variant('切班不再复位按月视图', V => { V.js = V.js.replace("feeVoucher: 'all', feeViewMode: 'month' });", "feeVoucher: 'all' });"); });
+variant('切班不再复位按月视图', V => { V.js = V.js.replace("feeVoucher: 'all', feeViewMode: 'month', feeAmountRank: false });", "feeVoucher: 'all' });"); });
 variant('胶囊未绑定切换处理器', V => { V.wxml = V.wxml.replace('catchtap="onFeeViewSwitch"', 'catchtap="onFeeViewSwitchGone"'); });
 variant('汇总行未绑定占比', V => { V.wxml = V.wxml.replace('{{item.pctText}}', ''); });
-variant('汇总合计被删', V => { V.wxml = V.wxml.replace('¥{{feeHandler.totalText}}', ''); });
+variant('汇总合计被删', V => { V.wxml = V.wxml.replace(/¥\{\{feeHandler\.totalText\}\}/g, ''); });
 variant('占比除零保护被绕过', V => { V.money = V.money.replace('totalCents > 0 ? Math.round(r.cents / totalCents * 100) : 0', 'rows.length > 0 ? Math.round(r.cents / totalCents * 100) : 0'); });
 variant('胶囊改回读 detail.key', V => { V.js = V.js.replace('e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key', 'e && e.detail && e.detail.key'); });
 

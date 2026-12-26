@@ -255,8 +255,55 @@ function handlerCopyText(row, fundLabel) {
   return lines.join('\n');
 }
 
+/**
+ * 2026-12-26 方案2：按金额降序排行（只读整数分派生）。
+ * 排序：整数分降序 → 时间倒序 → id 升序稳排；附 rank(1..N)、pct、pctText。
+ * 总支出整数分为 0 时 pct 一律兜底 0%；浅拷贝不改入参。
+ */
+function sortByAmountDesc(records) {
+  const list = Array.isArray(records) ? records : [];
+  const rows = list.map((r) => Object.assign({}, r, { cents: toCents(r && r.amount) }));
+  rows.sort((a, b) => (b.cents - a.cents)
+    || String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    || (Number(a.id) || 0) - (Number(b.id) || 0));
+  const totalCents = rows.reduce((v, r) => v + r.cents, 0);
+  return rows.map((r, i) => {
+    const pct = totalCents > 0 ? Math.round(r.cents / totalCents * 100) : 0;
+    return Object.assign({}, r, {
+      amountText: moneyText(r.cents),
+      rank: i + 1,
+      pct,
+      pctText: pct + '%'
+    });
+  });
+}
+
+/**
+ * 2026-12-26 方案2：当前筛选明细脱敏复制文本（纯函数，只读派生）。
+ * 整数分逐笔合计与总额守恒；备注/经手人/筛选描述中连续 6+ 位数字打码，零 PII。
+ * 空明细返回空串（M3 不制造无意义剪贴板内容）。
+ */
+function filteredDetailCopyText(records, fundLabel, desc) {
+  const list = Array.isArray(records) ? records : [];
+  if (!list.length) return '';
+  const label = fundLabel === '团费' ? '团费' : '班费';
+  const sub = desc ? ' · ' + maskDigits(desc) : '';
+  const lines = ['【' + label + ' · 消费明细' + sub + '】'];
+  let totalCents = 0;
+  list.forEach((r) => {
+    const cents = toCents(r && r.amount);
+    totalCents += cents;
+    const note = maskDigits(r && r.note);
+    const who = maskDigits(r && r.operatorName);
+    lines.push(String((r && r.createdAt) || '').slice(0, 10) + '  -¥' + moneyText(cents)
+      + (note ? '  ' + note : '') + (who ? '（' + who + '）' : ''));
+  });
+  lines.push('合计：' + list.length + ' 笔 · ¥' + moneyText(totalCents));
+  return lines.join('\n');
+}
+
 module.exports = {
   toCents, fromCents, moneyText, previewBalance, topNotes, COMMON_NOTES,
   reconcileSummary, hasVoucher, voucherSummary, recentSpendBars, bigSpendBadge,
-  byHandlerSummary, handlerCopyText
+  byHandlerSummary, handlerCopyText, sortByAmountDesc, filteredDetailCopyText
 };

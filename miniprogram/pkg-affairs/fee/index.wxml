@@ -1,7 +1,7 @@
-<!-- 班费 / 团费（独立页，从首页底部弹层迁出；2026-10-27）
+<!-- 班费（独立页，从首页底部弹层迁出；2026-10-27；2026-12-26 去掉团费仅留班费）
      导航：nav-bar 带回退键（二级页，走系统转场，不用 st-item 入场，见 check-tab-enter ④）。
      滚动：原生滚动（仿 homework，无 bottom-sheet，故无需 page-meta 锁页面滚动）。
-     切换：顶端 segmented 在 班费 / 团费 间切换（团费仅有权限者可见）；表单视图直接内联在页面内。 -->
+     仅展示班费，无经费切换条；表单视图直接内联在页面内。 -->
 <!-- 2026-11-15：根节点去掉了 `fee-page` 类 —— 那条 `.page.fee-page { background: var(--bg) }`
      引用的是不存在的变量，反而把主题暗色极光抹掉了（深色下整页发白）。底色真源只留 .t-light/.t-dark。 -->
 <view class="page page-fade {{tClass}}">
@@ -51,10 +51,7 @@
          ⇒ 一个内边距都没有，余额与消费明细全部贴屏幕左右边（用户报「不要贴边」，2026-10-27）。 -->
     <view class="fee-wrap">
 
-      <!-- 班费/团费切换（团费仅有权限者可见） -->
-      <view wx:if="{{feeTabs.length > 1}}" class="fee-seg">
-        <segmented items="{{feeTabs}}" value="{{feeType}}" width="{{686}}" bind:change="onTypeSwitch" />
-      </view>
+      <!-- 2026-12-26：团费入口已下线，不再渲染经费切换条（fee-seg），仅保留班费 -->
 
       <!-- 跨班查看（仅辅导员）：2026-11-14 用户需求② —— 横排 chips 改为下拉字段，
            点字段展开全部班级、按住高亮、点中收起并回填后重新拉数。
@@ -87,10 +84,27 @@
         <view wx:if="{{feeMiniBars.length}}" class="fee-mini">
           <view class="fee-mini-head">
             <text class="fee-mini-title">近3月消费</text>
-            <text wx:if="{{feeBigBadge}}" class="fee-mini-badge">最大单笔 ¥{{feeBigBadge.text}}</text>
+            <text
+              wx:if="{{feeBigBadge}}"
+              data-pressable
+              class="fee-mini-badge"
+              catchtap="onFeeBigBadgeTap"
+              hover-class="press-dim"
+              hover-start-time="0"
+              hover-stay-time="60"
+            >最大单笔 ¥{{feeBigBadge.text}}</text>
           </view>
           <view class="fee-mini-bars">
-            <view wx:for="{{feeMiniBars}}" wx:key="key" class="fee-mini-item">
+            <view
+              wx:for="{{feeMiniBars}}"
+              wx:key="key"
+              data-key="{{item.key}}"
+              class="fee-mini-item {{feeMiniFocusKey === item.key ? 'focus' : ''}}"
+              catchtap="onFeeMiniBarTap"
+              hover-class="press-dim"
+              hover-start-time="0"
+              hover-stay-time="60"
+            >
               <view class="fee-mini-track"><view class="fee-mini-fill" style="height:{{item.heightPct}}%"></view></view>
               <text class="fee-mini-label">{{item.label}}</text>
             </view>
@@ -145,7 +159,44 @@
           <view data-pressable class="fee-summary-copy" catchtap="onFeeCopySummary" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制汇总</view>
         </view>
         <block wx:if="{{feeViewMode === 'month'}}">
-        <view class="fee-month" wx:for="{{feeGroups}}" wx:for-item="grp" wx:for-index="monthIdx" wx:key="key">
+        <!-- 2026-12-26 方案2：按金额排序开关 + 复制当前明细（仅按月区显示，切班/切按人复位） -->
+        <view class="fee-rank-bar">
+          <view
+            data-pressable
+            class="fee-rank-toggle {{feeAmountRank ? 'on' : ''}}"
+            catchtap="onFeeAmountRankTap"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >按金额排序</view>
+          <view
+            data-pressable
+            class="fee-rank-copy"
+            catchtap="onFeeRankCopy"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >复制当前明细</view>
+        </view>
+        <!-- 大额排行：与当前筛选明细同源（整数分降序、占比、脱敏合计自洽） -->
+        <block wx:if="{{feeAmountRank}}">
+          <view class="fee-rank-head">大额排行 · 共 {{feeRankedRows.length}} 笔 · ¥{{feeHandler.totalText}}</view>
+          <view class="fee-rank" wx:for="{{feeRankedRows}}" wx:for-item="r" wx:key="id">
+            <text class="fee-rank-no">{{r.rank}}</text>
+            <view class="fee-rank-main">
+              <view class="fee-rank-top">
+                <text class="fee-rank-amt">-¥{{r.amountText}}</text>
+                <text class="fee-rank-pct">占 {{r.pctText}}</text>
+              </view>
+              <view class="fee-rank-barline"><view class="fee-rank-fill" style="width:{{r.pct}}%"></view></view>
+              <text class="fee-rank-note" wx:if="{{r.note}}">{{r.note}}</text>
+              <text class="fee-rank-meta">{{r.createdAt}} · {{r.operatorName}}</text>
+            </view>
+          </view>
+          <view class="fee-rec-empty" wx:if="{{!feeRankedRows.length}}">{{feeSearch ? '没有匹配的消费记录' : '还没有消费记录'}}</view>
+        </block>
+        <block wx:else>
+        <view id="fee-m-{{grp.key}}" class="fee-month" wx:for="{{feeGroups}}" wx:for-item="grp" wx:for-index="monthIdx" wx:key="key">
           <!-- 2026-12-09 方案三：月头可点折叠/展开（纯展示层）；「复制本月」catchtap 阻断冒泡不误折叠 -->
           <view
             class="fee-month-head"
@@ -193,6 +244,7 @@
           </view>
           </block>
         </view>
+        </block>
         </block>
         <!-- 2026-12-19 方案②：按经手人汇总（金额/笔数/占比，整数分派生，合计=明细合计） -->
         <block wx:else>

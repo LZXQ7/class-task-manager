@@ -342,6 +342,51 @@ function swapGroupMembers(groups, a, b) {
   return list;
 }
 
+/**
+ * 2026-12-26 方案3：顺序排队「现场叫号台」派生（只读）。
+ * 取首/次未完成项作为「当前进行」与「下一位预告」，并派生 allDone / 剩余人数 / 进度。
+ * 不改入参；空列表时 allDone=false（无结果，不误报已全部完成）。
+ */
+function deriveOrderCallout(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const undone = [];
+  let doneCount = 0;
+  list.forEach((r, i) => {
+    if (r && r.done) doneCount += 1;
+    else undone.push({ row: r, idx: i });
+  });
+  return {
+    current: undone.length ? undone[0].row : null,
+    currentIdx: undone.length ? undone[0].idx : -1,
+    next: undone.length > 1 ? undone[1].row : null,
+    nextIdx: undone.length > 1 ? undone[1].idx : -1,
+    allDone: list.length > 0 && undone.length === 0,
+    remaining: undone.length,
+    doneCount,
+    totalCount: list.length
+  };
+}
+
+/**
+ * 2026-12-26 方案3：顺序排队「暂缓顺延」——把目标未完成项移到未完成区队尾并重编 no:1..N。
+ * 已完成项原位不动（done 状态保留），未完成 <2 或目标已完成/越界一律原样返回副本（fail-closed）。
+ * 返回全新数组不改入参；与派生/复制发群读写同一 rows 真源。
+ */
+function deferOrderRow(rows, idx) {
+  const list = Array.isArray(rows) ? rows : [];
+  const out = list.map((r) => Object.assign({}, r));
+  const i = Number(idx);
+  if (!Number.isInteger(i) || i < 0 || i >= out.length || !out[i] || out[i].done) return out;
+  const slots = [];
+  out.forEach((r, k) => { if (!r.done) slots.push(k); });
+  if (slots.length < 2) return out;
+  const items = slots.map((k) => out[k]);
+  const target = items.splice(slots.indexOf(i), 1)[0];
+  items.push(target);
+  slots.forEach((k, j) => { out[k] = Object.assign({}, items[j]); });
+  return out.map((r, k) => Object.assign({}, r, { no: k + 1 }));
+}
+
 function shuffleText(title, mode, groups, stamp) {
   const lines = ['【' + (title || '随机排序') + '】', '时间：' + (stamp || stampNow())];
   (groups || []).forEach((g, gi) => {
@@ -397,6 +442,8 @@ module.exports = {
   lotteryGroups,
   lotterySummaryText,
   normalizeLotteryRounds,
+  deriveOrderCallout,
+  deferOrderRow,
   shuffleText,
   copyText,
   vibrate

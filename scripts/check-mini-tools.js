@@ -322,6 +322,8 @@ function judge(X) {
     data: { outputMode: 'order', rows: [{ id: '1', no: 1, done: true }, { id: '2', no: 2, done: false }],
       groups: [], onlyUndone: false },
     _syncShown() { callMethod(X.shJs, '_syncShown', this, {}); },
+    // 2026-12-26 方案3：_recomputeProgress 同步叫号台派生态，回放补桩（断言不变）
+    _syncCallout() { callMethod(X.shJs, '_syncCallout', this, {}, { rt: Object.assign({}, rt) }); },
     setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
   };
   callMethod(X.shJs, '_recomputeProgress', shCtx, {});
@@ -333,7 +335,7 @@ function judge(X) {
   const restoreCtx = {
     data: { hasResult: true, outputMode: 'order', rows: [{ id: '1', done: true }, { id: '2', done: false }] },
     setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); },
-    _save() { this._saved = true; }, _recomputeProgress() {}
+    _save() { this._saved = true; }, _recomputeProgress() {}, _clearDefer() {}
   };
   callMethod(X.shJs, 'onRestoreChecks', restoreCtx, {}, { wx: { showToast: () => {} } });
   expect(restoreCtx.data.rows.every((r) => r.done === false) && restoreCtx._saved === true, 'shResetChecks', p);

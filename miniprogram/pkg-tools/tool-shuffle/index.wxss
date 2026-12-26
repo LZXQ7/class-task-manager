@@ -205,3 +205,31 @@
   border: 1rpx solid var(--line-1);
   color: var(--text-2);
 }
+
+/* 2026-12-26 方案3：顺序排队现场叫号台（全部走语义令牌适配深浅色） */
+.sh-callout {
+  margin-top: 16rpx; padding: 20rpx 24rpx;
+  border: 1rpx solid var(--brand-light); border-radius: var(--r-md);
+  background: var(--brand-light);
+}
+.sh-callout-head { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+.sh-callout-t { font-size: 24rpx; font-weight: 700; color: var(--brand); }
+.sh-callout-rem { font-size: 21rpx; color: var(--text-3); }
+.sh-callout-done { margin-top: 16rpx; font-size: 26rpx; font-weight: 600; color: var(--brand); }
+.sh-callout-cur, .sh-callout-next { display: flex; flex-direction: row; align-items: center; margin-top: 14rpx; }
+.sh-callout-tag {
+  padding: 4rpx 14rpx; border-radius: var(--r-pill);
+  background: var(--brand); color: var(--text-white); font-size: 20rpx;
+}
+.sh-callout-tag.next { background: var(--fill-soft); color: var(--text-2); }
+.sh-callout-no { margin-left: 14rpx; font-size: 22rpx; color: var(--text-3); }
+.sh-callout-name { margin-left: 12rpx; font-size: 32rpx; font-weight: 700; color: var(--text-1); }
+.sh-callout-next-no { margin-left: 14rpx; font-size: 21rpx; color: var(--text-3); }
+.sh-callout-next-name { margin-left: 10rpx; font-size: 25rpx; color: var(--text-2); }
+.sh-callout-acts { display: flex; flex-direction: row; flex-wrap: wrap; gap: 12rpx; margin-top: 18rpx; }
+.sh-callout-btn {
+  padding: 12rpx 24rpx; border-radius: var(--r-pill);
+  border: 1rpx solid var(--line-1); background: var(--glass-bg-strong);
+  color: var(--text-2); font-size: 22rpx;
+}
+.sh-callout-btn.primary { border-color: var(--brand); background: var(--brand); color: var(--text-white); font-weight: 600; }

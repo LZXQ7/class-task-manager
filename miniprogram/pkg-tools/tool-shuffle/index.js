@@ -50,7 +50,10 @@ Page({
     /* 2026-12-23 方案3：组组长与跨组微调互换态（页内临时态，切名单/参数/重排自动复位） */
     leaderOn: false,
     swapMode: false,
-    swapFirst: null
+    swapFirst: null,
+    /* 2026-12-26 方案3：顺序排队现场叫号台（只读派生）+ 一步内存「撤销顺延」标签 */
+    callout: null,
+    deferUndoLabel: ''
   },
 
   onLoad(options) {
@@ -94,8 +97,9 @@ Page({
       this.setData({
         rows: [], groups: [], rowsShown: [], groupsShown: [],
         doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false,
-        leaderOn: false, swapMode: false, swapFirst: null
+        leaderOn: false, swapMode: false, swapFirst: null, callout: null
       });
+      this._clearDefer();
     }
     this._sourceKey = key;
   },
@@ -112,6 +116,51 @@ Page({
       done = (this.data.rows || []).filter((it) => it.done).length;
     }
     this.setData({ totalCount: total, doneCount: done }, () => this._syncShown());
+    this._syncCallout();
+  },
+
+  /** 2026-12-26 方案3：现场叫号台只读派生态（与 rows / 进度 / 复制发群同源，单一真源） */
+  _syncCallout() {
+    const callout = this.data.outputMode === 'order' && this.data.hasResult
+      ? rt.deriveOrderCallout(this.data.rows)
+      : null;
+    const stack = this._deferStack || [];
+    this.setData({
+      callout,
+      deferUndoLabel: stack.length ? stack[stack.length - 1].name : ''
+    });
+  },
+  /** 清撤回栈（切源/切模式/再排/重置勾选自动清，一步内存不落 storage） */
+  _clearDefer() {
+    this._deferStack = [];
+    this.setData({ deferUndoLabel: '' });
+  },
+  /** 「完成并叫下一位」：把当前未完成项标 done，推进叫号台并写本地暂存 */
+  onCalloutDone() {
+    const c = this.data.callout;
+    if (!c || !c.current || c.currentIdx < 0) return;
+    const idx = c.currentIdx;
+    const rows = (this.data.rows || []).map((it, i) => (i === idx ? Object.assign({}, it, { done: true }) : it));
+    this._clearDefer();
+    this.setData({ rows }, () => { this._recomputeProgress(); this._save(); });
+    rt.vibrate();
+  },
+  /** 「暂缓顺延」：把当前未完成项移到未完成区队尾并重编 no，一键内存撤销 */
+  onCalloutDefer() {
+    const c = this.data.callout;
+    if (!c || !c.current || c.currentIdx < 0 || c.remaining < 2) return;
+    const rows = rt.deferOrderRow(this.data.rows, c.currentIdx);
+    this._deferStack = [{ rows: (this.data.rows || []).slice(), name: c.current.name || '' }];
+    this.setData({ rows }, () => { this._recomputeProgress(); this._save(); });
+    rt.vibrate();
+  },
+  /** 一步内存「撤销顺延」：恢复顺延前的 rows 真源并写本地暂存 */
+  onCalloutUndo() {
+    const stack = this._deferStack || [];
+    if (!stack.length) return;
+    const prev = stack.pop();
+    this._deferStack = stack;
+    this.setData({ rows: prev.rows }, () => { this._recomputeProgress(); this._save(); });
   },
 
   _syncShown() {
@@ -156,6 +205,7 @@ Page({
     const patch = this.data.outputMode === 'group'
       ? { groups: (this.data.groups || []).map((g) => Object.assign({}, g, { list: apply(g.list) })) }
       : { rows: apply(this.data.rows) };
+    this._clearDefer();
     this.setData(patch, () => { this._recomputeProgress(); this._save(); });
     wx.showToast({ title: '已重置勾选', icon: 'none' });
   },
@@ -166,8 +216,9 @@ Page({
     this.setData({
       outputMode: key, rows: [], groups: [], rowsShown: [], groupsShown: [],
       doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false,
-      leaderOn: false, swapMode: false, swapFirst: null
+      leaderOn: false, swapMode: false, swapFirst: null, callout: null
     });
+    this._clearDefer();
   },
 
   onGroupByChange(e) {
@@ -177,12 +228,14 @@ Page({
       groupBy: key, groupValue: key === 'size' ? '3' : '4',
       rows: [], groups: [], rowsShown: [], groupsShown: [],
       doneCount: 0, totalCount: 0, onlyUndone: false, hasResult: false,
-      leaderOn: false, swapMode: false, swapFirst: null
+      leaderOn: false, swapMode: false, swapFirst: null, callout: null
     });
+    this._clearDefer();
   },
 
   onGroupValueInput(e) {
-    this.setData({ groupValue: (e && e.detail && e.detail.value) || '' });
+    /* 2026-12-26 rework：手动改分组值与预设/步进器同源清旧结果并置 callout: null（M5） */
+    this.setData({ groupValue: (e && e.detail && e.detail.value) || '' }, () => this._clearResultForParamChange());
   },
 
   /** 2026-12-16 方案3：预设胶囊一键写入 N（边界兜底正整数 2..60） */
@@ -208,11 +261,13 @@ Page({
     this.setData({
       rows: [], groups: [], rowsShown: [], groupsShown: [],
       doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false,
-      leaderOn: false, swapMode: false, swapFirst: null
+      leaderOn: false, swapMode: false, swapFirst: null, callout: null
     });
+    this._clearDefer();
   },
 
   onShuffle() {
+    this._clearDefer();
     const inst = this.selectComponent('#toolSource');
     const items = (inst && inst.getItems()) || this.data.sourceItems || [];
     if (!items.length) {
@@ -312,6 +367,8 @@ Page({
       this.setData({ groups }, () => { this._recomputeProgress(); this._save(); });
       return;
     }
+    /* 2026-12-26 rework：手动勾选作废顺延撤回栈，防撤销顺延回滚覆盖（M5） */
+    this._clearDefer();
     const rows = this.data.rows.map((it, i) => (i === ri ? Object.assign({}, it, { done: !it.done }) : it));
     this.setData({ rows }, () => { this._recomputeProgress(); this._save(); });
   },

@@ -126,7 +126,7 @@ mutate('变异2 档位无白名单', 'js', "if (k !== 'off' && k !== 'ABSENT' &&
 mutate('变异3 快标不切换（恒设状态）', 'js', "cur === status ? 'NORMAL' : status", 'status');
 mutate('变异4 请假卡片也被快标', 'js', "if (mode !== 'off' && !l) { this._quickMark(id, mode); return; }", "if (mode !== 'off') { this._quickMark(id, mode); return; }");
 mutate('变异5 快标写显式覆盖集合', 'js', "    map[id] = { status: cur === status ? 'NORMAL' : status, lateMinutes: 0 };", "    map[id] = { status: cur === status ? 'NORMAL' : status, lateMinutes: 0 };\n    this._explicitIds[id] = 1;");
-mutate('变异6 切日不复位', 'js', "statusFilter: '', quickMode: 'off', sheetShow: false }, () => {\n      this._loadLeave();", "statusFilter: '', sheetShow: false }, () => {\n      this._loadLeave();");
+mutate('变异6 切日不复位', 'js', "statusFilter: '', onlyDirty: false, quickMode: 'off', quickLateMinutes: 0, sheetShow: false }, () => {\n      this._loadLeave();", "statusFilter: '', sheetShow: false }, () => {\n      this._loadLeave();");
 mutate('变异7 清空非 catchtap', 'wxml', 'catchtap="onQuickMode"', 'bindtap="onQuickMode"');
 
 console.log(failed === 0 ? '✅ check-attendance-quick-mark 全部通过' : '❌ check-attendance-quick-mark 失败 ' + failed + ' 项');

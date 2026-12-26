@@ -92,6 +92,19 @@
 }
 .at-quick-chip.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
 .at-quick-hint { width: 100%; margin-top: 8rpx; font-size: 21rpx; color: var(--text-3); }
+/* 2026-12-26 方案1：快标迟到分钟胶囊 + 本次改动核对胶囊 + 卡片变动提示 */
+.at-dirty { margin-left: 12rpx; }
+.at-quick-late { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10rpx; width: 100%; margin-top: 12rpx; }
+.at-quick-late-label { font-size: 21rpx; color: var(--text-3); white-space: nowrap; }
+.at-quick-late-p {
+  padding: 6rpx 16rpx; border: 1rpx solid var(--line-1); border-radius: var(--r-pill);
+  background: var(--glass-bg-strong); color: var(--text-2); font-size: 20rpx;
+}
+.at-quick-late-p.on { border-color: var(--brand); background: var(--brand-light); color: var(--brand); font-weight: 600; }
+.at-card-diff {
+  max-width: 100%; margin-top: 4rpx; font-size: 18rpx; line-height: 24rpx;
+  color: var(--brand); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
 
 /* 2026-12-09：同源「复制考勤汇报」入口（与历史考勤同款轻链接） */
 .at-report-row { display: flex; flex-direction: row; justify-content: flex-end; margin-top: 4rpx; }
