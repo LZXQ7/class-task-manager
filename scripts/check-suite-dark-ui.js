@@ -1051,6 +1051,7 @@ const cls = (/(?:^|\s)class="([^"]*)"/.exec(m[1]) || [])[1] || ''; if (!/\bst-it
 return seq; }
 const wantTier = (i, cap) => Math.min(i + 1, cap);
 function kfYs(css, name) { return Array.from(kfBody(css, name).matchAll(/translateY\(([\d.]+)px\)/g)).map(x => Number(x[1])); }
+function kfXs(css, name) { return Array.from(kfBody(css, name).matchAll(/translateX\((-?[\d.]+)px\)/g)).map(x => Number(x[1])); }
 function kfBody(css, name) { return (new RegExp('@keyframes\\s+' + name + '\\s*\\{([\\s\\S]*?)\\n\\}').exec(css) || [])[1] || ''; }
 function kfHasOpacity(css, name) { return /\bopacity\s*:/.test(kfBody(css, name)); }
 const TABS = ['home', 'timetable', 'duty', 'mine', 'classinfo']; const TAB_LABEL = { home: '首页', timetable: '课表页', duty: '值日页', mine: '我的页', classinfo: '班级信息页' }; console.log('── ① page-anim.js 行为自证');
@@ -1061,12 +1062,12 @@ else bad('首次进入不该 setData（会打断刚播几毫秒的动画），�
 if (seqs.join(',') === '1,2,1') ok('回访在 1 / 2 之间轮换（换 class 名 = 重播动画）：' + seqs.join(' → ')); else bad('回访 class 轮换不对：' + seqs.join(' → '));
 if (typeof anim.playReady === 'function') ok('导出 playReady()（就绪后统一播，页面用它替代 play(this)）'); else bad('page-anim.js 没有导出 playReady()'); const pr = { data: { animSeq: 0, paReady: true }, sets: [] };
 pr.setData = (o) => { Object.assign(pr.data, o); pr.sets.push(o); }; pr._animPlayedOnce = true; anim.playReady(pr, null); if (pr.data.animSeq === 1) ok('playReady：已就绪(paReady=true)时直接轮换 class（animSeq 0→1，回访重播）');
-else bad('playReady 已就绪分支没轮换 class：' + JSON.stringify(pr.sets)); const need = ['FULL_MS', 'LITE_MS', 'FULL_Y', 'LITE_Y', 'ST_STEP_MS', 'LITE_STEP_MS', 'ST_CAP', 'FULL_TOTAL_MS', 'LITE_TOTAL_MS', 'READY_MS'];
+else bad('playReady 已就绪分支没轮换 class：' + JSON.stringify(pr.sets)); const need = ['FULL_MS', 'LITE_MS', 'FULL_Y', 'LITE_Y', 'LITE_X', 'ST_STEP_MS', 'LITE_STEP_MS', 'ST_CAP', 'FULL_TOTAL_MS', 'LITE_TOTAL_MS', 'READY_MS'];
 const miss = need.filter(k => typeof anim[k] !== 'number'); if (!miss.length) ok('导出强度常量：' + need.join(' / ')); else bad('缺少强度常量：' + miss.join(' / ')); if (!miss.length) {
 if (anim.FULL_Y > 0 && anim.FULL_Y <= 12) ok('首次位移 ' + anim.FULL_Y + 'px（存在且 ≤12px，不退回「整页 14px」量级）'); else bad('首次位移应在 1~12px 之间，实得 ' + anim.FULL_Y + 'px');
-if (anim.LITE_Y > 0 && anim.LITE_Y < anim.FULL_Y) ok('回访位移更轻（' + anim.LITE_Y + 'px < ' + anim.FULL_Y + 'px）'); else bad('回访位移应大于 0 且小于首次，实得 ' + anim.LITE_Y + 'px');
+if (anim.LITE_X > 0 && anim.LITE_X <= 12 && anim.LITE_X < anim.FULL_Y) ok('回访顺方向水平滑入位移更轻（' + anim.LITE_X + 'px < 首次 ' + anim.FULL_Y + 'px，v1.0.9.83）'); else bad('回访水平位移应在 1~12px 且轻于首次，实得 ' + anim.LITE_X + 'px');
 if (anim.FULL_MS > anim.LITE_MS) ok('首次单块时长大于回访（' + anim.FULL_MS + 'ms > ' + anim.LITE_MS + 'ms）'); else bad('首次单块时长应大于回访');
-if (anim.LITE_STEP_MS > 0 && anim.LITE_STEP_MS < anim.ST_STEP_MS) ok('回访错峰比首次更紧（' + anim.LITE_STEP_MS + 'ms < ' + anim.ST_STEP_MS + 'ms）'); else bad('回访错峰应大于 0 且小于首次，实得 ' + anim.LITE_STEP_MS + 'ms');
+if (anim.LITE_STEP_MS === 0) ok('回访无档位错峰（整体顺方向平滑滑入，取代原上下错峰抖动，v1.0.9.83）'); else bad('回访错峰应为 0（整体平滑滑入），实得 ' + anim.LITE_STEP_MS + 'ms');
 if (anim.ST_CAP >= 2 && anim.ST_CAP <= 7) ok('错峰封顶第 ' + anim.ST_CAP + ' 块'); else bad('ST_CAP 应在 2~5 之间，实得 ' + anim.ST_CAP); const fTotal = anim.FULL_MS + (anim.ST_CAP - 1) * anim.ST_STEP_MS;
 const lTotal = anim.LITE_MS + (anim.ST_CAP - 1) * anim.LITE_STEP_MS; if (anim.FULL_TOTAL_MS === fTotal && anim.LITE_TOTAL_MS === lTotal) ok('总时长自洽（首次 ' + fTotal + 'ms / 回访 ' + lTotal + 'ms）');
 else bad('总时长与「单块 + 错峰×档数」不自洽：' + anim.FULL_TOTAL_MS + ' / ' + anim.LITE_TOTAL_MS); if (anim.FULL_TOTAL_MS <= 460) ok('首次总时长在 460ms 预算内（' + anim.FULL_TOTAL_MS + 'ms）');
@@ -1077,6 +1078,7 @@ console.log('\n── ② 四个 Tab 页接线'); const css = stripComments(read
 return fs.existsSync(f) ? stripComments(fs.readFileSync(f, 'utf8')) : ''; }).join('\n')); ok('从 wxss 提取到 ' + fixed.size + ' 个 fixed 类名：' + Array.from(fixed).join(' / ')); for (const p of TABS) {
 const wxml = stripComments(read('miniprogram/pages/' + p + '/index.wxml')); const js = read('miniprogram/pages/' + p + '/index.js'); const label = TAB_LABEL[p];
 has(js, /animSeq:\s*0/, label + ' data 初始 animSeq: 0（首次播完整版）'); has(js, /paReady:\s*false/, label + ' data 初始 paReady: false（就绪前根节点挂 pa-hold）');
+has(js, /paDir:\s*'pa-dir-l'/, label + ' data 初始 paDir: pa-dir-l（v1.0.9.83 转场方向类）'); has(wxml, /\{\{paDir\}\}/, label + ' 根节点挂 {{paDir}}（顺点击方向左右滑入）');
 has(js, /pageAnim\.playReady\(this/, label + ' onShow 调 pageAnim.playReady(this, …)（就绪后统一播）'); const four = /'pa-first'/.test(wxml) && /'pa-lite-a'/.test(wxml) && /'pa-lite-b'/.test(wxml) && /'pa-hold'/.test(wxml);
 if (four) ok(label + ' 根节点四元写全 pa-hold + 三个动画类名（插值会让 check-wxss 看不到）'); else bad(label + ' 根节点没写全 pa-hold / pa-first / pa-lite-a / pa-lite-b'); const n = (wxml.match(/st-item/g) || []).length;
 if (n >= 2) ok(label + ' 至少 2 个入场块（实得 ' + n + '）'); else bad(label + ' 入场块不足 2 个（实得 ' + n + '，等于没做入场）'); const cap = (anim && anim.ST_CAP) || 4; const seq = tierSeq(wxml);
@@ -1088,36 +1090,47 @@ else bad(label + ' 有 .st-item 套在另一个 .st-item 里（位移会叠成�
 if (!aud.fixedInside.length) ok(label + ' 没有 fixed 元素待在 .st-item 内部（transform 建包含块不会让它飞）'); else bad(label + ' fixed 元素被包在 .st-item 里，动画期间会飞走：' + aud.fixedInside.join('；')); Array.from(fixed).forEach(f => {
 const re = new RegExp('^ {2}<[a-zA-Z][\\w-]*\\b[^>]*class="[^"]*\\b' + f + '\\b[^"]*"', 'm'); const inPage = new RegExp('class="[^"]*\\b' + f + '\\b').test(wxml);
 if (inPage && !re.test(wxml)) bad(label + ' 的 .' + f + ' 不是根节点直接子节点（可能被动画容器包住，fixed 会失效）'); }); }
-console.log('\n── ③ app.wxss 动画定义'); [['paInFull', '首次完整版'], ['paInLiteA', '回访轻量 A'], ['paInLiteB', '回访轻量 B'], ['paReduce', 'reduced-motion 降级']].forEach(([kf, label]) => {
+console.log('\n── ③ app.wxss 动画定义'); [['paInFull', '首次完整版'], ['paInLiteA', '回访向左进场 A'], ['paInLiteB', '回访向左进场 B'], ['paInLiteAR', '回访向右进场 A'], ['paInLiteBR', '回访向右进场 B'], ['paReduce', 'reduced-motion 降级']].forEach(([kf, label]) => {
 has(css, new RegExp('@keyframes\\s+' + kf + '\\s*\\{'), '定义了 @keyframes ' + kf + '（' + label + '）'); }); const enterKf = (css.match(/@keyframes\s+(?:paIn\w*|paReduce)\s*\{[\s\S]*?\n\}/g) || []).join('\n');
-if (!enterKf) bad('没解析到入场 keyframes'); else { const badFn = enterKf.match(/\b(?:translateX|translate3d|scale[XYZ]?|rotate|skew|matrix)\b/g);
-if (!badFn) ok('入场 keyframes 只有 Y 轴位移（无 translateX / scale / rotate / skew / matrix）'); else bad('入场 keyframes 出现了 Y 轴以外的变换：' + Array.from(new Set(badFn)).join(' / '));
+if (!enterKf) bad('没解析到入场 keyframes'); else { const badFn = enterKf.match(/\b(?:translate3d|scale[XYZ]?|rotate|skew|matrix)\b/g);
+if (!badFn) ok('入场 keyframes 无 scale / rotate / skew / matrix（首次 Y 轴位移、回访 X 轴顺方向滑入，v1.0.9.83）'); else bad('入场 keyframes 出现禁止变换：' + Array.from(new Set(badFn)).join(' / '));
 if (!/\b(?:width|height|margin|padding|top|left|right|bottom|font-size)\s*:/.test(enterKf)) ok('入场 keyframes 不动布局属性（只动 opacity + transform，不触发重排）'); else bad('入场 keyframes 动了布局属性，长列表会掉帧'); }
 has(css, /\.pa-first\s+\.st-item\s*\{[^}]*animation:\s*paInFull/, '.pa-first .st-item 用 paInFull'); has(css, /\.pa-lite-a\s+\.st-item\s*\{[^}]*animation:\s*paInLiteA/, '.pa-lite-a .st-item 用 paInLiteA');
 has(css, /\.pa-lite-b\s+\.st-item\s*\{[^}]*animation:\s*paInLiteB/, '.pa-lite-b .st-item 用 paInLiteB'); has(css, /\.pa-hold\s+\.st-item\s*\{[^}]*opacity:\s*0/, '.pa-hold .st-item 透明（未就绪不显示）');
+has(css, /\.pa-dir-r\.pa-lite-a\s+\.st-item\s*\{[^}]*animation:\s*paInLiteAR/, '.pa-dir-r.pa-lite-a 用 paInLiteAR（向右进场镜像，权重 0-3-0）');
+has(css, /\.pa-dir-r\.pa-lite-b\s+\.st-item\s*\{[^}]*animation:\s*paInLiteBR/, '.pa-dir-r.pa-lite-b 用 paInLiteBR（向右进场镜像，权重 0-3-0）');
 ['pa-first', 'pa-lite-a', 'pa-lite-b'].forEach(sel => { const all = Array.from(css.matchAll(new RegExp('\\.' + sel + '\\s+\\.st-item\\s*\\{([^}]*)\\}', 'g'))).map(m => m[1]);
 const base = all.find(b => /animation:/.test(b)); if (base && !/animation-delay/.test(base)) ok('.' + sel + ' 基档无 animation-delay（第 1 块立即开始）'); else bad('.' + sel + ' 基档带了 animation-delay 或找不到基档规则（整段会被整体推迟）'); });
-if (anim) { [['pa-first', anim.ST_STEP_MS], ['pa-lite-a', anim.LITE_STEP_MS], ['pa-lite-b', anim.LITE_STEP_MS]].forEach(([sel, step]) => { const d = tierDelays(css, sel); const tiers = [];
+if (anim) { const d = tierDelays(css, 'pa-first'); const step = anim.ST_STEP_MS; const tiers = [];
 for (let n = 2; n <= anim.ST_CAP; n++) tiers.push(n); const missing = tiers.filter(n => d[n] === undefined); const wrong = tiers.filter(n => d[n] !== undefined && d[n] !== (n - 1) * step);
-const extra = Object.keys(d).map(Number).filter(n => n > anim.ST_CAP); if (!Object.keys(d).length) bad('.' + sel + ' 没有任何档位延迟规则（退化成整体节拍 = 第 ⑤ 版）'); else if (!missing.length && !wrong.length && !extra.length) {
-ok('.' + sel + ' 档位错峰 = ' + tiers.map(n => d[n] + 'ms@st-' + n).join(' / ') + '，第 ' + (anim.ST_CAP + 1) + ' 块起封顶'); } else bad('.' + sel + ' 档位错峰不对：实得 ' + JSON.stringify(d) +
-'（应 step=' + step + 'ms、覆盖 st-2..st-' + anim.ST_CAP + '、不得有更高档）'); }); }
+const extra = Object.keys(d).map(Number).filter(n => n > anim.ST_CAP); if (!Object.keys(d).length) bad('.pa-first 没有任何档位延迟规则（退化成整体节拍 = 第 ⑤ 版）'); else if (!missing.length && !wrong.length && !extra.length) {
+ok('.pa-first 档位错峰 = ' + tiers.map(n => d[n] + 'ms@st-' + n).join(' / ') + '，第 ' + (anim.ST_CAP + 1) + ' 块起封顶'); } else bad('.pa-first 档位错峰不对：实得 ' + JSON.stringify(d) +
+'（应 step=' + step + 'ms、覆盖 st-2..st-' + anim.ST_CAP + '、不得有更高档）');
+['pa-lite-a', 'pa-lite-b'].forEach(sel => { const dl = tierDelays(css, sel); if (!Object.keys(dl).length) ok('.' + sel + ' 无档位错峰（回访整块顺方向平滑滑入，取代原上下错峰抖动）');
+else bad('.' + sel + ' 仍残留档位错峰延迟：' + JSON.stringify(dl) + '（回访应整体平滑滑入）'); }); }
 const squiggles = siblingSquiggles(css);
 if (!squiggles.length) ok('app.wxss 无通用兄弟选择器 `~`（WXSS 不支持，真机会 fatal 编译失败）');
 else bad('app.wxss 出现 `~` 选择器 —— WXSS 编译直接失败、全站样式丢失：' + squiggles.join(' | '));
 const bareTier = css.match(/\.(?:pa-first|pa-lite-a|pa-lite-b)\s+\.st-[1-9]\s*\{/g); if (!bareTier) ok('档位规则都绑了 .st-item（权重 0-3-0 压过 animation 简写，不依赖书写顺序）');
 else bad('档位规则裸写 .st-N（与基档同权重 0-2-0，简写会重置 animation-delay）：' + bareTier.join(' ')); ['pa-first', 'pa-lite-a', 'pa-lite-b'].forEach(sel => {
-has(css, new RegExp('\\.' + sel + '\\s+\\.st-item\\s*\\{[^}]*backwards'), '.' + sel + ' .st-item 带 fill-mode: backwards'); }); const liteA = (/@keyframes\s+paInLiteA\s*\{([\s\S]*?)\n\}/.exec(css) || [])[1] || '';
-const liteB = (/@keyframes\s+paInLiteB\s*\{([\s\S]*?)\n\}/.exec(css) || [])[1] || ''; if (liteA && liteB && liteA.replace(/\s+/g, '') === liteB.replace(/\s+/g, '')) ok('两套 lite keyframes 内容一致（只差名字，用来重播）');
-else bad('两套 lite keyframes 内容不一致（回访观感会一重一轻）'); const liteOpacity = ['paInLiteA', 'paInLiteB'].filter(k => kfHasOpacity(css, k)); if (!liteOpacity.length) ok('⑧ 两套 lite keyframes 无 opacity（回访不淡入，切 Tab 不会整页重新淡入）');
+has(css, new RegExp('\\.' + sel + '\\s+\\.st-item\\s*\\{[^}]*backwards'), '.' + sel + ' .st-item 带 fill-mode: backwards'); }); const liteA = kfBody(css, 'paInLiteA'), liteB = kfBody(css, 'paInLiteB');
+const liteAR = kfBody(css, 'paInLiteAR'), liteBR = kfBody(css, 'paInLiteBR');
+if (liteA && liteB && liteA.replace(/\s+/g, '') === liteB.replace(/\s+/g, '')) ok('向左进场两套 lite keyframes 内容一致（只差名字，用来重播）');
+else bad('向左进场两套 lite keyframes 内容不一致（回访观感会一重一轻）');
+if (liteAR && liteBR && liteAR.replace(/\s+/g, '') === liteBR.replace(/\s+/g, '')) ok('向右进场两套 lite keyframes 内容一致（只差名字，用来重播）');
+else bad('向右进场两套 lite keyframes 内容不一致');
+const xL = kfXs(css, 'paInLiteA'), xR = kfXs(css, 'paInLiteAR');
+if (xL.length && xR.length && xL[0] > 0 && xR[0] === -xL[0]) ok('左右进场镜像对称（+' + xL[0] + 'px 从右滑入 / ' + xR[0] + 'px 从左滑入，v1.0.9.83）');
+else bad('左右进场不对称（left=' + JSON.stringify(xL) + ' / right=' + JSON.stringify(xR) + '）'); const liteOpacity = ['paInLiteA', 'paInLiteB'].filter(k => kfHasOpacity(css, k)); if (!liteOpacity.length) ok('⑧ 两套 lite keyframes 无 opacity（回访不淡入，切 Tab 不会整页重新淡入）');
 else bad('⑧ 回访 lite keyframes 仍带 opacity：' + liteOpacity.join(' / ') + ' —— 每次切页整页会「白一下」'); if (kfHasOpacity(css, 'paInFull')) ok('⑧ 首次 paInFull 保留淡入（pa-hold 门控 → 首次出现的柔和过渡，只播一次）');
 else bad('⑧ 首次 paInFull 丢了淡入 —— 内容会从 pa-hold 的透明「啪」地全显'); if (anim) { const durOf = (sel) => { const m = new RegExp('\\.' + sel + '\\s+\\.st-item\\s*\\{[^}]*animation:\\s*\\w+\\s+\\.?([\\d.]+)s').exec(css);
 return m ? Math.round(parseFloat('0.' + String(m[1]).replace(/^0?\./, '')) * 1000) : null; }; const fullDur = durOf('pa-first'); const liteDur = durOf('pa-lite-a');
 if (fullDur === anim.FULL_MS) ok('首次单块时长 JS/CSS 一致（' + fullDur + 'ms）'); else bad('首次单块时长不一致：JS ' + anim.FULL_MS + 'ms vs CSS ' + fullDur + 'ms'); if (liteDur === anim.LITE_MS) ok('回访单块时长 JS/CSS 一致（' + liteDur + 'ms）');
 else bad('回访单块时长不一致：JS ' + anim.LITE_MS + 'ms vs CSS ' + liteDur + 'ms'); const liteBDur = durOf('pa-lite-b'); if (liteBDur === anim.LITE_MS) ok('pa-lite-b 时长与 a 一致（' + liteBDur + 'ms）');
-else bad('pa-lite-b 时长与 a 不一致：' + liteBDur + 'ms'); const yFull = kfYs(css, 'paInFull'); const yLite = kfYs(css, 'paInLiteA'); const maxY = arr => (arr.length ? Math.max.apply(null, arr) : 0);
+else bad('pa-lite-b 时长与 a 不一致：' + liteBDur + 'ms'); const yFull = kfYs(css, 'paInFull'); const xLiteL = kfXs(css, 'paInLiteA'); const xLiteR = kfXs(css, 'paInLiteAR'); const maxY = arr => (arr.length ? Math.max.apply(null, arr) : 0);
 if (maxY(yFull) === anim.FULL_Y) ok('首次位移 JS/CSS 一致（' + anim.FULL_Y + 'px）'); else bad('首次位移不一致：JS ' + anim.FULL_Y + 'px vs CSS ' + maxY(yFull) + 'px');
-if (maxY(yLite) === anim.LITE_Y) ok('回访位移 JS/CSS 一致（' + anim.LITE_Y + 'px）'); else bad('回访位移不一致：JS ' + anim.LITE_Y + 'px vs CSS ' + maxY(yLite) + 'px'); }
+if (xLiteL.some(v => v === anim.LITE_X) && xLiteR.some(v => v === -anim.LITE_X)) ok('回访左右水平位移 JS/CSS 一致（±' + anim.LITE_X + 'px）');
+else bad('回访水平位移不一致：JS ±' + anim.LITE_X + 'px vs CSS ' + JSON.stringify(xLiteL) + '/' + JSON.stringify(xLiteR)); }
 if (/prefers-reduced-motion[\s\S]{0,400}?\.pa-first\s+\.st-item/.test(css)) ok('尊重 prefers-reduced-motion'); else bad('入场动画没有 prefers-reduced-motion 兜底');
 const rmBlock = (/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\n\}/.exec(css) || [])[0] || ''; if (rmBlock && /animation:\s*paReduce/.test(rmBlock)) ok('reduced-motion 降级为 paReduce（更轻而非直接关掉）');
 else bad('reduced-motion 没有引用 paReduce 做降级'); const rmZero = rmBlock && /\.st-item\.st-2[\s\S]{0,400}?animation-delay:\s*0s/.test(rmBlock); if (rmZero) ok('reduced-motion 显式清零档位延迟（档位权重 0-3-0 更高，不会被简写重置）');

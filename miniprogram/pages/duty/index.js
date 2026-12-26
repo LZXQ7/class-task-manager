@@ -230,6 +230,8 @@ Page({
     animSeq: 0,
     /** 入场动画就绪标记（v0.7.31）：false = 根节点挂 pa-hold（块透明），等首屏身份+数据就绪再统一开播 */
     paReady: false,
+    /** Tab 转场方向类（v1.0.9.83）：pa-dir-l / pa-dir-r，由 page-anim 从底栏交接取得 */
+    paDir: 'pa-dir-l',
     loading: true,
     failed: false,
     isAdmin: false,
@@ -471,7 +473,7 @@ Page({
     if (app.track) app.track.pageView(dutyViewEvent(this.data.viewMode));
     app.setTabBar(3);
     // v0.7.31：不再立即播 —— 等「身份(app.ready) + 首屏数据(loading=false)」就绪、或 READY_MS 兜底超时再统一开播
-    pageAnim.playReady(this, getApp());
+    pageAnim.playReady(this, app);
     const applyAuth = () => {
       const isCounselor = !!(app.globalData.profile && app.globalData.profile.groupTag === 'X');
       this.setData({

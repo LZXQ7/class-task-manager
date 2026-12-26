@@ -204,6 +204,8 @@ page {
   /* 「弹线落点」底栏红色弹线/圆点/选中文字（custom-tab-bar 引用；深浅双真源，防只靠浅色兜底） */
   --tab-line: #F53F3F;
   --tab-line-glow: rgba(245, 63, 63, 0.18);
+  /* 通长弹线轨线（v1.0.9.83）：贯穿整排 5 个 Tab 的浅色半透明底线，深浅双真源 */
+  --tab-track: rgba(120, 130, 150, 0.28);
   /* 值日页轨道选中块沿用旧令牌（与本版底栏改版无关，保留零回归） */
   --tab-ind: rgba(51, 112, 255, 0.22);
   --tab-ind-edge: rgba(255, 255, 255, 0.6);
@@ -341,6 +343,7 @@ page {
   --tabbar-highlight: inset 0 1rpx 0 rgba(200, 215, 245, 0.08);
   --tab-line: #FF6B6B;
   --tab-line-glow: rgba(255, 107, 107, 0.22);
+  --tab-track: rgba(200, 215, 245, 0.24);
   --tab-ind: rgba(77, 139, 255, 0.24);
   --tab-ind-edge: rgba(200, 215, 245, 0.14);
 
@@ -618,13 +621,24 @@ button::after { border: none; }
       是「页面首次出现」的柔和过渡；删掉会变成内容「啪」地全显。
    ⚠️ reduced-motion 的 paReduce 仍保留 80ms 淡入（系统偏好是去位移，不是去一切变化）。
    两套内容相同、只是名字不同 —— 换名字 = 重播。由 check-tab-enter 反向断言锁住。 */
+/* v1.0.9.83：5 Tab 切换转场从「上下错峰抖动」改为「主体内容顺点击方向轻幅左右平滑滑入」——
+   paInLiteA/B 向左进场（从右 +6px 滑入），paInLiteAR/BR 向右进场（从左 -6px 滑入，方向类 .pa-dir-r 切换）。
+   A/B 两套内容一致只差名字（换名字 = 重播），无 opacity 淡入、无档位错峰，顶栏 nav-bar 与底栏稳固不动。 */
 @keyframes paInLiteA {
-  from { transform: translateY(5px); }
-  to   { transform: translateY(0); }
+  from { transform: translateX(6px); }
+  to   { transform: translateX(0); }
 }
 @keyframes paInLiteB {
-  from { transform: translateY(5px); }
-  to   { transform: translateY(0); }
+  from { transform: translateX(6px); }
+  to   { transform: translateX(0); }
+}
+@keyframes paInLiteAR {
+  from { transform: translateX(-6px); }
+  to   { transform: translateX(0); }
+}
+@keyframes paInLiteBR {
+  from { transform: translateX(-6px); }
+  to   { transform: translateX(0); }
 }
 /* reduced-motion 的降级形态：只做极短淡入、零位移（定义在顶层，@media 里只引用） */
 @keyframes paReduce {
@@ -656,39 +670,26 @@ button::after { border: none; }
 .pa-first .st-item.st-6 { animation-delay: 180ms; }
 .pa-first .st-item.st-7 { animation-delay: 216ms; }
 
-/* 回访（轻量版）：同样分块，位移与错峰都更轻（5px / 26ms，总 296ms） */
+/* 回访（轻量版 v1.0.9.83）：整块顺方向水平轻滑 6px、无错峰、无透明淡入（顶栏 nav-bar 与底栏稳固不动） */
 .pa-lite-a .st-item { animation: paInLiteA .14s ease-out backwards; }
-.pa-lite-a .st-item.st-1 { animation-delay: 0ms; }
-.pa-lite-a .st-item.st-2 { animation-delay: 26ms; }
-.pa-lite-a .st-item.st-3 { animation-delay: 52ms; }
-.pa-lite-a .st-item.st-4 { animation-delay: 78ms; }
-.pa-lite-a .st-item.st-5 { animation-delay: 104ms; }
-.pa-lite-a .st-item.st-6 { animation-delay: 130ms; }
-.pa-lite-a .st-item.st-7 { animation-delay: 156ms; }
 .pa-lite-b .st-item { animation: paInLiteB .14s ease-out backwards; }
-.pa-lite-b .st-item.st-1 { animation-delay: 0ms; }
-.pa-lite-b .st-item.st-2 { animation-delay: 26ms; }
-.pa-lite-b .st-item.st-3 { animation-delay: 52ms; }
-.pa-lite-b .st-item.st-4 { animation-delay: 78ms; }
-.pa-lite-b .st-item.st-5 { animation-delay: 104ms; }
-.pa-lite-b .st-item.st-6 { animation-delay: 130ms; }
-.pa-lite-b .st-item.st-7 { animation-delay: 156ms; }
+/* 向右进场（to < from）：方向类 .pa-dir-r 权重 0-3-0 压过基档，镜像为从左 -8px 滑入 */
+.pa-dir-r.pa-lite-a .st-item { animation: paInLiteAR .14s ease-out backwards; }
+.pa-dir-r.pa-lite-b .st-item { animation: paInLiteBR .14s ease-out backwards; }
 
 /* 系统开了「减弱动态效果」：去掉位移与错峰，只保留 80ms 淡入（不硬切，也不演动作） */
 @media (prefers-reduced-motion: reduce) {
   .pa-first .st-item,
   .pa-lite-a .st-item,
-  .pa-lite-b .st-item {
+  .pa-lite-b .st-item,
+  .pa-dir-r.pa-lite-a .st-item,
+  .pa-dir-r.pa-lite-b .st-item {
     animation: paReduce .08s linear backwards;
     will-change: auto;
   }
-  /* 档位规则权重 0-3-0 高于基档 0-2-0，不会被上面简写重置，必须显式清零 */
+  /* 首次档位规则权重 0-3-0 高于基档 0-2-0，不会被上面简写重置，必须显式清零 */
   .pa-first .st-item.st-2, .pa-first .st-item.st-3, .pa-first .st-item.st-4,
-  .pa-first .st-item.st-5, .pa-first .st-item.st-6, .pa-first .st-item.st-7,
-  .pa-lite-a .st-item.st-2, .pa-lite-a .st-item.st-3, .pa-lite-a .st-item.st-4,
-  .pa-lite-a .st-item.st-5, .pa-lite-a .st-item.st-6, .pa-lite-a .st-item.st-7,
-  .pa-lite-b .st-item.st-2, .pa-lite-b .st-item.st-3, .pa-lite-b .st-item.st-4,
-  .pa-lite-b .st-item.st-5, .pa-lite-b .st-item.st-6, .pa-lite-b .st-item.st-7 {
+  .pa-first .st-item.st-5, .pa-first .st-item.st-6, .pa-first .st-item.st-7 {
     animation-delay: 0s;
   }
 }

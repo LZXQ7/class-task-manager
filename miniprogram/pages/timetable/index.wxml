@@ -4,7 +4,7 @@
      ⚠️ 新增 / 改名的弹层 show 标志必须同步进下面表达式，否则 scripts/check-scroll-lock.js 会报错。 -->
 <page-meta page-style="{{(detailShow || formShow || weekPickerShow || shiftShow || calShow || cellActionShow || courseShow || conflictShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
-<view class="page tt {{tClass}} {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}}">
+<view class="page tt {{tClass}} {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}} {{paDir}}">
 
   <nav-bar title="课表">
     <!-- 2026-12-23（card#1115）：三枚导航按钮全部收进空闲的左侧插槽，右侧彻底留空避让微信胶囊。

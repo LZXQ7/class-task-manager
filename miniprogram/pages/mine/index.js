@@ -34,6 +34,8 @@ Page({
     animSeq: 0,
     /** 入场动画就绪标记（v0.7.31）：false = 根节点挂 pa-hold（块透明），等首屏身份+数据就绪再统一开播 */
     paReady: false,
+    /** Tab 转场方向类（v1.0.9.83）：pa-dir-l / pa-dir-r，由 page-anim 从底栏交接取得 */
+    paDir: 'pa-dir-l',
     loading: true,
     profile: null,
     /** 头像图加载失败的 src（cloud:// 被清 / 网络问题）：记下**失败的那个** src，
@@ -213,7 +215,7 @@ Page({
     if (app.track) app.track.pageView('mine');
     app.setTabBar(4);
     // v0.7.31：不再立即播 —— 等「身份(app.ready) + 首屏数据(loading=false)」就绪、或 READY_MS 兜底超时再统一开播
-    pageAnim.playReady(this, getApp());
+    pageAnim.playReady(this, app);
     const isSuperNow = !!(app && app.isSuper && app.isSuper());
     /* 排班域（需求 D）：「待确认换班」与「手动排班」入口改为按 canSchedule 显隐 ——
        生活委员也进了排班域，继续用 isSuper 会让 TA 看不到自己该处理的换班申请。 */

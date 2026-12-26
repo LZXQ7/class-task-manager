@@ -2,7 +2,7 @@
 <!-- 信息（框架图式层级聚合页）：根「班级概况」+ 班级模块子卡 -->
 <!-- 2026-12-07 方案一：倒数日卡恢复，本页重新持有 bottom-sheet + dialog，
      page-meta 滚动锁同时覆盖 cdSheetShow 与 cdDelShow。 -->
-<view class="page ci {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}} {{tClass}}">
+<view class="page ci {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}} {{paDir}} {{tClass}}">
 
   <!-- NavBar（Tab 页无返回键，左上角放主题切换按钮） -->
   <nav-bar id="ciNav" title="信息" />

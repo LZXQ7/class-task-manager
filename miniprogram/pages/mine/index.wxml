@@ -1,7 +1,7 @@
 <!-- 防滚动穿透（v0.7.9）：弹层里的 scroll-view 滑到下沿后，touchmove 会继续冒泡给 page， -->
 <page-meta page-style="{{(appShow || aboutShow || anncShow || aiShow || dutyListShow || sheetShow || moreShow || feeTotalShow || accSheetShow || demoConfirmShow || bindConfirmShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
-<view class="page mn {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}} {{tClass}}">
+<view class="page mn {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}} {{paDir}} {{tClass}}">
 
   <!-- NavBar（fixed 默认开）：移出 spring-scroll，否则被 .ss-content 的 transform 建立包含块、固定定位失效（v0.7.19 修）
        ⚠️ id="mnNav"：页面内的「外观」设置项要复用 nav-bar 的圆形揭示 overlay（同一个组件实例），

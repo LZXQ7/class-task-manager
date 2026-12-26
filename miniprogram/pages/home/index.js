@@ -212,6 +212,8 @@ Page({
     animSeq: 0,
     /** 入场动画就绪标记（v0.7.31）：false = 根节点挂 pa-hold（块透明），等首屏身份+数据就绪再统一开播 */
     paReady: false,
+    /** Tab 转场方向类（v1.0.9.83）：pa-dir-l 向左进场 / pa-dir-r 向右进场，由 page-anim 从底栏交接取得 */
+    paDir: 'pa-dir-l',
 
     hero: null,
     heroSub: '',
@@ -336,7 +338,7 @@ Page({
     if (app.track) app.track.pageView('home');
     app.setTabBar(0);
     // v0.7.31：不再立即播 —— 等「身份(app.ready) + 首屏数据(loading=false)」就绪、或 READY_MS 兜底超时再统一开播
-    pageAnim.playReady(this, getApp());
+    pageAnim.playReady(this, app);
     const p = this._applyIdentity();
     /*
      * §41 需求③：切换测试账号切回原身份后，首页按钮不见。

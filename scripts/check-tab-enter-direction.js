@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+/**
+ * 门禁：5 Tab 同向左右平滑转场与消除切页闪烁（v1.0.9.83）
+ * ------------------------------------------------------------
+ * 契约：① 底栏 HANDOFF 传递方向（to>from 左进场 'l' / to<from 右进场 'r'）
+ *       ② page-anim.playReady 读后即清 tabEnterDir，loading=false 秒出不等 app.ready()
+ *       ③ 5 页根节点挂 {{paDir}}，回访 lite 水平轻滑 ±6px、无错峰无淡入，方向类 .pa-dir-r 镜像
+ *       ④ 尊重 prefers-reduced-motion，严守 WXSS 铁律（无 ~ / 无 prefers-color-scheme）
+ *
+ * 自证：静态契约 + 真跑 page-anim 回放 + 内存变异自证（M2 改坏必红）。
+ */
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const stripComments = (t) => t.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+
+const TABS = ['home', 'timetable', 'classinfo', 'duty', 'mine'];
+const js = read('miniprogram/custom-tab-bar/index.js');
+const pageAnimSrc = read('miniprogram/utils/page-anim.js');
+const appWxss = stripComments(read('miniprogram/app.wxss'));
+const tabbarWxss = stripComments(read('miniprogram/custom-tab-bar/index.wxss'));
+const tabbarWxml = stripComments(read('miniprogram/custom-tab-bar/index.wxml'));
+
+let failed = 0;
+const ok = (m) => console.log('  ✓ ' + m);
+const bad = (m) => { failed++; console.log('  ✗ ' + m); };
+const has = (s, re, m) => (re.test(s) ? ok(m) : bad(m));
+
+console.log('── ① 底栏交接方向');
+has(js, /HANDOFF\s*=\s*\{\s*to:\s*index,\s*from,\s*dir,\s*at:\s*Date\.now\(\)\s*\}/, 'HANDOFF 带 dir');
+has(js, /const\s+dir\s*=\s*index\s*>\s*from\s*\?\s*'l'\s*:\s*'r'/, 'to>from 向左进场(l) / to<from 向右进场(r)');
+has(js, /app\.globalData\.tabEnterDir\s*=\s*h\.dir\s*\|\|\s*'l'/, 'syncActive 消费交接时下发方向');
+has(tabbarWxml, /<view class="tab-track"\s*\/>/, '通长轨线节点在位（贯穿整排 5 个 Tab）');
+has(tabbarWxss, /\.tab-track\s*\{[^}]*left:\s*0[^}]*right:\s*0/, '通长轨线 left:0/right:0 贯穿整排');
+
+console.log('\n── ② page-anim 秒出与方向');
+const anim = require(path.join(ROOT, 'miniprogram/utils/page-anim.js'));
+has(pageAnimSrc, /const\s+g\s*=\s*\(app\s*&&\s*app\.globalData\)\s*\|\|\s*\{\}/, 'playReady 从 app.globalData 取方向');
+has(pageAnimSrc, /g\.tabEnterDir\s*=\s*null/, '取走即清空（读后即清，不复用旧方向）');
+has(pageAnimSrc, /if\s*\(page\.data\.loading\s*===\s*false\)\s*\{\s*go\(\);\s*return;\s*\}/, '本地/缓存秒出立即开播、不白等 app.ready()');
+if (anim.LITE_X === 6) ok('导出 LITE_X = 6px（顺方向水平轻滑位移）');
+else bad('LITE_X 应为 6px，实得 ' + anim.LITE_X);
+
+console.log('\n── ③ 5 Tab 页接线');
+for (const p of TABS) {
+  const wxml = stripComments(read('miniprogram/pages/' + p + '/index.wxml'));
+  const src = read('miniprogram/pages/' + p + '/index.js');
+  if (/\{\{paDir\}\}/.test(wxml) && /paDir:\s*'pa-dir-l'/.test(src) && /pageAnim\.playReady\(this,\s*app\)/.test(src)) {
+    ok(p + ' 页：{{paDir}} + paDir 初值 + playReady(this, app) 接线完整');
+  } else bad(p + ' 页接线不全（' + [
+    /\{\{paDir\}\}/.test(wxml) ? '' : '缺 {{paDir}}',
+    /paDir:\s*'pa-dir-l'/.test(src) ? '' : '缺 paDir 初值',
+    /pageAnim\.playReady\(this,\s*app\)/.test(src) ? '' : '缺 playReady(this, app)'
+  ].filter(Boolean).join('、') + '）');
+}
+
+console.log('\n── ④ app.wxss 左右镜像与 WXSS 铁律');
+const kf = (name) => (new RegExp('@keyframes\\s+' + name + '\\s*\\{([\\s\\S]*?)\\n\\}').exec(appWxss) || [])[1] || '';
+const xs = (name) => Array.from(kf(name).matchAll(/translateX\((-?\d+(?:\.\d+)?)px\)/g)).map(m => Number(m[1]));
+const lA = xs('paInLiteA'), lB = xs('paInLiteB'), rA = xs('paInLiteAR'), rB = xs('paInLiteBR');
+if (lA.length && lB.length && lA[0] === 6 && lB[0] === 6) ok('paInLiteA/B 向左进场 +6px（从右滑入，内容一致可重播）');
+else bad('paInLiteA/B 位移异常：' + JSON.stringify([lA, lB]));
+if (rA.length && rB.length && rA[0] === -6 && rB[0] === -6) ok('paInLiteAR/BR 向右进场 -6px（从左滑入，与左进场镜像对称）');
+else bad('paInLiteAR/BR 位移异常：' + JSON.stringify([rA, rB]));
+has(appWxss, /\.pa-dir-r\.pa-lite-a\s+\.st-item\s*\{[^}]*paInLiteAR/, '.pa-dir-r 高权重覆盖 pa-lite-a');
+has(appWxss, /\.pa-dir-r\.pa-lite-b\s+\.st-item\s*\{[^}]*paInLiteBR/, '.pa-dir-r 高权重覆盖 pa-lite-b');
+has(appWxss, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]{0,400}?\.pa-dir-r\.pa-lite-a/, 'reduced-motion 覆盖方向类（去位移，只留淡入）');
+if (!/\bopacity\s*:/.test(kf('paInLiteA') + kf('paInLiteB') + kf('paInLiteAR') + kf('paInLiteBR'))) ok('回访 lite 无 opacity（不整页重新淡入 = 不闪白）');
+else bad('回访 lite 含 opacity（切页会整页重新淡入）');
+if (!/\s~\s/.test(appWxss.split('\n').map(l => l.replace(/\/\*[\s\S]*?\*\//g, '')).join('\n'))) ok('app.wxss 无通用兄弟选择器 ~（真机编译铁律）');
+else bad('app.wxss 出现 ~ 选择器（真机 fatal 编译失败）');
+if (!/@media\s*\(prefers-color-scheme/.test(appWxss + tabbarWxss)) ok('未用 @media prefers-color-scheme（主题靠 .t-dark 类）');
+else bad('出现禁用的 @media prefers-color-scheme');
+
+console.log('\n── ⑤ page-anim 真跑回放');
+{
+  const mkPage = (data) => {
+    const p = { data: Object.assign({ animSeq: 0, paReady: false, paDir: 'pa-dir-l', loading: false }, data), sets: [] };
+    p.setData = (o) => { Object.assign(p.data, o); p.sets.push(o); };
+    return p;
+  };
+  // 缓存秒出：loading=false 且 app.ready 永不 resolve → 仍应立即开播
+  const p1 = mkPage({ loading: false });
+  const app1 = { globalData: { tabEnterDir: 'r' }, ready: () => new Promise(() => {}) };
+  anim.playReady(p1, app1);
+  if (p1.data.paReady === true && p1.data.paDir === 'pa-dir-r' && app1.globalData.tabEnterDir === null) {
+    ok('回放：本地秒出(loading=false) 立即 paReady + pa-dir-r，且读后清空 tabEnterDir');
+  } else bad('回放：本地秒出未立即开播或未清空方向：' + JSON.stringify(p1.sets));
+  // 回访切页：_animPlayedOnce=true，方向 'r' → 立即 pa-dir-r 且轮换 animSeq
+  const p2 = mkPage({ animSeq: 1, paReady: true, paDir: 'pa-dir-l' });
+  p2._animPlayedOnce = true;
+  const app2 = { globalData: { tabEnterDir: 'r' } };
+  anim.playReady(p2, app2);
+  if (p2.data.paDir === 'pa-dir-r' && p2.data.animSeq === 2 && app2.globalData.tabEnterDir === null) {
+    ok('回放：回访右进场 pa-dir-r + animSeq 轮换(1→2) 重播，方向读后即清');
+  } else bad('回放：回访方向/轮换不对：' + JSON.stringify(p2.sets));
+  // 无交接默认左进场
+  const p3 = mkPage({ loading: false });
+  anim.playReady(p3, { globalData: {} });
+  if (p3.data.paDir === 'pa-dir-l') ok('回放：无交接默认 pa-dir-l（向左进场）');
+  else bad('回放：无交接方向不是 pa-dir-l');
+}
+
+console.log('\n── ⑥ 内存变异自证（改坏必红）');
+{
+  const coreFail = (j, a, w) => {
+    let n = 0;
+    const jt = (re) => { if (!re.test(j)) n++; };
+    const at = (re) => { if (!re.test(a)) n++; };
+    const wt = (re) => { if (!re.test(w)) n++; };
+    jt(/const\s+dir\s*=\s*index\s*>\s*from\s*\?\s*'l'\s*:\s*'r'/);
+    jt(/app\.globalData\.tabEnterDir\s*=\s*h\.dir\s*\|\|\s*'l'/);
+    at(/g\.tabEnterDir\s*=\s*null/);
+    at(/if\s*\(page\.data\.loading\s*===\s*false\)\s*\{\s*go\(\);\s*return;\s*\}/);
+    at(/\.pa-dir-r\.pa-lite-a\s+\.st-item\s*\{[^}]*paInLiteAR/);
+    at(/\.pa-dir-r\.pa-lite-b\s+\.st-item\s*\{[^}]*paInLiteBR/);
+    at(/@keyframes\s+paInLiteAR\s*\{[\s\S]*?translateX\(-6px\)/);
+    if (/\bopacity\s*:/.test((/@keyframes\s+paInLiteA\s*\{([\s\S]*?)\n\}/.exec(a) || [])[1] || '')) n++;
+    wt(/<view class="tab-track"\s*\/>/);
+    return n;
+  };
+  if (coreFail(js, appWxss + '\n' + pageAnimSrc, tabbarWxml) === 0) ok('基线：真实源码核心判据全过');
+  else bad('基线：真实源码核心判据未全过');
+  const muts = [
+    ['方向恒左（丢 to<from 右进场）', () => [js.replace("const dir = index > from ? 'l' : 'r';", "const dir = 'l';"), appWxss + '\n' + pageAnimSrc, tabbarWxml]],
+    ['不读后清空 tabEnterDir', () => [js, appWxss + '\n' + pageAnimSrc.replace('g.tabEnterDir = null;', ''), tabbarWxml]],
+    ['去掉本地秒出守卫', () => [js, appWxss + '\n' + pageAnimSrc.replace('if (page.data.loading === false) { go(); return; }', ''), tabbarWxml]],
+    ['撤掉 .pa-dir-r 方向类规则', () => [js, appWxss.replace(/\.pa-dir-r\.pa-lite-a \.st-item \{[^}]*\}\n/, ''), tabbarWxml]],
+    ['回访塞回 opacity 淡入', () => [js, appWxss.replace('@keyframes paInLiteA {\n  from { transform: translateX(6px); }', '@keyframes paInLiteA {\n  from { opacity: 0; transform: translateX(6px); }'), tabbarWxml]],
+    ['撤掉通长轨线节点', () => [js, appWxss + '\n' + pageAnimSrc, tabbarWxml.replace('<view class="tab-track" />', '')]]
+  ];
+  muts.forEach(([name, build]) => {
+    const [j, a, w] = build();
+    const n = coreFail(j, a, w);
+    if (n > 0) ok('变异「' + name + '」→ 判红 ' + n + ' 项（改坏必抓）');
+    else bad('变异「' + name + '」→ 假绿（判据未覆盖）');
+  });
+}
+
+console.log('');
+if (failed) { console.log('❌ 失败 ' + failed + ' 项'); process.exit(1); }
+console.log('OK · 5 Tab 同向左右平滑转场与消除切页闪烁校验通过');

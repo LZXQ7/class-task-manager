@@ -10,7 +10,7 @@
      ⚠️ 新增 / 改名的弹层 show 标志必须同步进下面表达式，否则 scripts/check-scroll-lock.js 会报错。 -->
 <page-meta page-style="{{(sheetShow || anncSheetShow || npopSheetShow || leaveHomeShow || courseInfoShow || courseBriefShow || pinDetailShow) ? 'overflow:hidden' : ''}}"></page-meta>
 
-<view class="page home {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}} {{tClass}}">
+<view class="page home {{paReady ? (animSeq === 0 ? 'pa-first' : (animSeq === 1 ? 'pa-lite-a' : 'pa-lite-b')) : 'pa-hold'}} {{paDir}} {{tClass}}">
 
   <!-- NavBar（fixed 默认开）：移出 spring-scroll，否则被 .ss-content 的 transform 建立包含块、固定定位失效（v0.7.19 修） -->
   <nav-bar>

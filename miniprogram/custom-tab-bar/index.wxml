@@ -2,6 +2,9 @@
      使「胶囊下沿 ~ 屏幕底」的距离与 iPhone 一致（见 index.js 顶部注释）。 -->
 <view class="tabbar-wrap {{tClass}}" style="padding-bottom:{{tabbarPad}}px">
   <view class="tabbar">
+    <!-- 通长轨线（v1.0.9.83）：贯穿整排 5 个 Tab 的浅色底线，红色弹性弧线叠在其上滑动，
+         视觉上是一条贯穿整排按钮的长线而非仅选中格下一小段（纯装饰，不拦命中）。 -->
+    <view class="tab-track" />
     <!-- 弹线落点（v1.0.9.82）：底部红色弹性弧线从旧选中格弹向新选中格，
          先拉伸再回弹，落点小圆点轻微弹跳震动；放在 tab-item 之前 = 天然垫底，
          不遮文字、不拦命中（tab-item 自己 z-index:1）。

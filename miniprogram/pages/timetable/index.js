@@ -28,6 +28,8 @@ const shiftConflict = require('../../utils/shift-conflict');
 const courseOverview = require('../../utils/course-overview');
 /** 课次详情「复制上课信息」文案单一真源（2026-12-15） */
 const courseCopy = require('../../utils/course-copy');
+/** 2026-12-26：本周按天调课提示单一真源（纯函数，按本周 7 天过滤全学期 shifts） */
+const shiftTip = require('../../utils/timetable-shift-tip');
 const freeSlots = require('../../utils/free-slots');
 const scheduleConflict = require('../../utils/schedule-conflict');
 const aiDiag = require('../../utils/ai-diag');
@@ -147,6 +149,8 @@ Page({
     animSeq: 0,
     /** 入场动画就绪标记（v0.7.31）：false = 根节点挂 pa-hold（块透明），等首屏身份+数据就绪再统一开播 */
     paReady: false,
+    /** Tab 转场方向类（v1.0.9.83）：pa-dir-l / pa-dir-r，由 page-anim 从底栏交接取得 */
+    paDir: 'pa-dir-l',
     /** 切周方向性动画 class（'' = 静止）；由 utils/swipe.js 下发，样式在 app.wxss */
     swipeCls: '',
     loading: true,
@@ -360,7 +364,7 @@ Page({
     if (app.track) app.track.pageView('timetable');
     app.setTabBar(1);
     // v0.7.31：不再立即播 —— 等「身份(app.ready) + 首屏数据(loading=false)」就绪、或 READY_MS 兜底超时再统一开播
-    pageAnim.playReady(this, getApp());
+    pageAnim.playReady(this, app);
     let firstCounselor = false;
     const applyAuth = () => {
       const p = (app && app.globalData && app.globalData.profile) || {};
@@ -1106,6 +1110,7 @@ Page({
       const inShift = ds ? shList.find(s => String(s.to).slice(0, 10) === ds) : null;
       datesAll.push({
         dow: d,
+        date: ds,
         short: util.weekdayShort(d),
         day: num,
         isToday: !!ds && ds === todayStr && d === todayDow,
@@ -1201,7 +1206,9 @@ Page({
     // 周末课提示按整周全部课次统计（与 hasWeekend 同口径），保证切换 A/B 时黄条文案/高度稳定
     const wkCourses = (courses || []).filter(c => !c.movedOut && Number(c.dayOfWeek) >= 6);
     if (wkCourses.length) tips.push('本周有 ' + wkCourses.length + ' 节排在周六 / 周日');
-    if (shList.length) tips.push('本周有 ' + shList.length + ' 处按天调课');
+    // 2026-12-26：shList 是全学期按天调课，只统计 from/to 落在本周 7 天内的去重条数（0 不展示）
+    const weekShiftText = shiftTip.weekShiftTip(shList, datesAll.map(x => x.date));
+    if (weekShiftText) tips.push(weekShiftText);
 
     this._freeBase = { courses: courses || [], dates, periods };
     const freeOf = (g) => freeSlots.findFreeSlots(this._freeBase.courses, dates, periods, g);

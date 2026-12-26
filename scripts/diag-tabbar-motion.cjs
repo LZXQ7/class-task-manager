@@ -46,7 +46,7 @@ for (const p of tabPages) {
   const j = path.join(MINI, 'pages', p, 'index.js');
   if (!fs.existsSync(f) || !fs.existsSync(j)) continue;
   const wxml = read(f), js = read(j);
-  if (/pa-lite-a/.test(wxml) && /playReady\s*\(/.test(js) && /\.st-item/.test(wxml)) replayPages.push(p);
+  if (/pa-lite-a/.test(wxml) && /playReady\s*\(/.test(js) && /\bst-item\b/.test(wxml)) replayPages.push(p);
 }
 /* H3 的判据是「回访是否会**重新淡入**」，不是「回访是否重播动画」：
    ⑧ 之后 lite 仍在轮换重播（保留 5px 上浮），但 keyframes 已不含 opacity，
@@ -154,17 +154,19 @@ try {
     wx: { switchTab: () => {} }
   };
   const themeStub5 = { themeClass: () => 't-light', rootClass: () => 't-light', mount: () => {}, unmount: () => {} };
+  const appStub = { globalData: {} };
   const src = js
     .replace(/^\s*(?:const|let|var)\s+[^\n]*?=\s*require\([^\n]*\)\s*;?\s*$/gm, '')
     .replace(/\bsetTimeout\b/g, 'sandbox.setTimeout')
     .replace(/\bclearTimeout\b/g, 'sandbox.clearTimeout')
     .replace(/\bwx\./g, 'sandbox.wx.')
     + '\nsandbox.INSTANCES = INSTANCES;'
-    + '\nsandbox.setHandoff = (h) => { HANDOFF = h; };';
+    + '\nsandbox.setHandoff = (h) => { HANDOFF = h; };'
+    + '\nsandbox.getHandoff = () => HANDOFF;';
   let def = null;
   const Component = (d) => { def = d; };
   new Function('sandbox', 'get', 'getApp', 'Component', 'theme', '"use strict";' + src)(
-    sandbox, () => ({ data: '' }), () => null, Component, themeStub5);
+    sandbox, () => ({ data: '' }), () => appStub, Component, themeStub5);
   const sideV = Number((/SIDE_RPX\s*=\s*(\d+)/.exec(js) || [])[1]);
   const cell = (750 - sideV * 2) / 5;
   const lw = Number((/LINE_W_RPX\s*=\s*(\d+)/.exec(js) || [])[1]);
@@ -187,6 +189,7 @@ try {
   sandbox.INSTANCES.add(home); sandbox.INSTANCES.add(mine);
   /* —— 向右跨页 0->4（首页点我的）—— */
   home.onChange({ currentTarget: { dataset: { index: 4 } } });
+  const hRight = sandbox.getHandoff();
   mine.sets.length = 0;
   mine.syncActive(4);
   const beat1 = mine.sets[0] || {};
@@ -197,7 +200,8 @@ try {
   const beat3 = mine.sets[2] || {};
   const rightOk = beat1.indCls === '' && beat1.indLeft === lL(0)
     && beat2.indCls === 'stretch' && beat2.indLeft === sL(4, 0) && beat2.indWidth === sW(4, 0) && beat2.indWidth > lw
-    && beat3.indCls === 'settle' && beat3.indLeft === lL(4) && beat3.indWidth === lw;
+    && beat3.indCls === 'settle' && beat3.indLeft === lL(4) && beat3.indWidth === lw
+    && hRight && hRight.dir === 'l' && appStub.globalData.tabEnterDir === 'l';
   /* —— 向左跨页 4->0（我的点首页）—— */
   sandbox.setHandoff(null);
   mine.data.active = 4; mine.data.indLeft = lL(4);
@@ -212,11 +216,13 @@ try {
   if (t2 && t2.ms === 140) t2.fn();
   const lBeat3 = home.sets[2] || {};
   const leftOk = lBeat2.indCls === 'stretch' && lBeat2.indLeft === sL(0, 4) && lBeat2.indWidth === sW(0, 4)
-    && lBeat2.indWidth === sW(4, 0) && lBeat3.indCls === 'settle' && lBeat3.indLeft === lL(0) && lBeat3.indWidth === lw;
+    && lBeat2.indWidth === sW(4, 0) && lBeat3.indCls === 'settle' && lBeat3.indLeft === lL(0) && lBeat3.indWidth === lw
+    && appStub.globalData.tabEnterDir === 'r';
   elastic.green = rightOk && leftOk;
   elastic.detail = '向右 0->4：起点 left=' + beat1.indLeft + ' → stretch left=' + beat2.indLeft + '/width=' + beat2.indWidth
     + 'rpx → settle left=' + beat3.indLeft + '；向左 4->0：stretch left=' + lBeat2.indLeft + '/width=' + lBeat2.indWidth
-    + 'rpx（左缘预冲 ' + ov + 'rpx、与向右等宽）→ settle left=' + lBeat3.indLeft + 'rpx（挂 .settle 播圆点弹跳）';
+    + 'rpx（左缘预冲 ' + ov + 'rpx、与向右等宽）→ settle left=' + lBeat3.indLeft + 'rpx（挂 .settle 播圆点弹跳）'
+    + '；转场方向 0->4=左进场(l) / 4->0=右进场(r) 已随交接传递';
 } catch (e) {
   elastic.detail = '沙箱异常：' + e.message;
 }
@@ -347,7 +353,7 @@ function findChrome() {
   console.log('【H3 页面级回访淡入】（⑧ 本轮已修）');
   console.log('  onShow 会轮换 lite 类名重播的 Tab 页：' + (replayPages.join('、') || '无'));
   console.log('  两套 lite keyframes 含 opacity：' + (liteHasOpacity ? '是' : '否')
-    + '（仍保留 5px 上浮，只是不再透明淡入）');
+    + '（v1.0.9.83 改为顺点击方向水平轻滑 ±6px、无错峰无淡入）');
   console.log('  判定：' + (pageFlash
     ? '🔴 红 → 每切一次 Tab 整页内容重新淡入（"闪一下"）'
     : '🟢 绿 → 回访内容始终可见，只有极轻上浮'));
@@ -409,13 +415,15 @@ function findChrome() {
   console.log('\n【H4 图标横向重排（"闪一下"）】');
   console.log('  S1 最大 x 漂移 ' + s1.drift.toFixed(2) + 'px ／ S2 最大 x 漂移 ' + s2.drift.toFixed(2) + 'px');
   console.log('\n【H3b 页面级回访淡入 · 浏览器逐帧对照】');
-  console.log('  改前 HEAD   .st-item opacity 中间帧 ' + headMid + ' 帧（0→1 = 整页重新淡入 = "白一下"）');
-  console.log('  改后工作区 .st-item opacity 中间帧 ' + workMid + ' 帧（恒为 1 = 内容始终可见）');
+  console.log('  改前 HEAD   .st-item opacity 中间帧 ' + headMid + ' 帧');
+  console.log('  工作区      .st-item opacity 中间帧 ' + workMid + ' 帧（恒为 1 = 回访不淡入；水平顺方向轻滑 ±6px）');
   console.log('  CSS 片段提取：' + (paExtractOk ? '成功' : '⚠️ 失败，H3b 不参与判定'));
 
   const noTextAnim = (s2.mid === 0);
   const reflow = (Math.max(s1.drift, s2.drift) > 2);
-  const h3bGreen = !paExtractOk || (headMid > 0 && workMid === 0);
+  // v1.0.9.83：回访 lite 已改为顺方向水平轻滑（无 opacity 淡入），HEAD 亦为已修版本，
+  // 故判据改为工作区自身契约：0 淡入中间帧 + 水平轻滑 translateX（而非依赖 HEAD 是否旧版）。
+  const h3bGreen = !paExtractOk || (workMid === 0 && /translateX\(-?6px\)/.test(liteKf));
   const green = !noTextAnim && !reflow && !pageFlash && h3bGreen && elastic.green;
   console.log('\n────── 结论 ──────');
   if (green) {

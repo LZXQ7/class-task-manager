@@ -45,6 +45,11 @@ const js = read('miniprogram/custom-tab-bar/index.js');
  * ① wxml：弹线落点节点 + 位置（tab-item 之前 = 垫底）
  * ============================================================ */
 console.log('── ① wxml 结构');
+has(wxml, /class="tab-track"\s*\/>/, '通长轨线节点 .tab-track 在位（贯穿整排 5 个 Tab，v1.0.9.83）');
+const trackPos = wxml.indexOf('tab-track');
+const indPos0 = wxml.indexOf('tab-ind');
+if (trackPos >= 0 && indPos0 >= 0 && trackPos < indPos0) ok('通长轨线在 .tab-ind 之前（DOM 顺序垫底，红色弧线叠在轨线上滑动）');
+else bad('通长轨线必须在 .tab-ind 之前（否则盖住红色弹性弧线）');
 has(wxml, /class="tab-ind \{\{indCls\}\}"/, '弹线容器 class 绑定 indCls（两拍换速）');
 has(wxml, /left:\{\{indLeft\}\}rpx;width:\{\{indWidth\}\}rpx/, '弹线 left/width 由 JS 下发（rpx）');
 has(wxml, /class="tab-ind[^"]*"[\s\S]*?class="tab-elastic-line"/, '弹线容器内嵌弹性红色弧线 .tab-elastic-line');
@@ -104,6 +109,21 @@ else bad('胶囊左右内缩 JS(' + sideJs + 'rpx) 与 CSS(' + sideM + 'rpx) 不
 
 /* —— v1.0.9.82 弹线落点视觉契约 —— */
 console.log('  ── 弹线落点视觉契约');
+has(wxss, /\.tab-track\s*\{[^}]*position:\s*absolute[^}]*left:\s*0[^}]*right:\s*0/, '通长轨线 left:0/right:0 贯穿整排 5 个 Tab（非仅选中格下一小段）');
+has(wxss, /\.tab-track\s*\{[^}]*var\(--tab-track,/, '通长轨线走 --tab-track 深浅双真源（带兜底，零外部依赖）');
+has(wxss, /\.tab-track\s*\{[^}]*pointer-events:\s*none/, '通长轨线 pointer-events:none（纯装饰，不拦 tab 命中）');
+{
+  const num = (re) => { const m = re.exec(wxss); return m ? Number(m[1]) : NaN; };
+  const trackBottom = num(/\.tab-track\s*\{[^}]*bottom:\s*([\d.]+)rpx/);
+  const trackH = num(/\.tab-track\s*\{[^}]*height:\s*([\d.]+)rpx/);
+  const textBottom = num(/\.tab-text\s*\{[^}]*bottom:\s*([\d.]+)rpx/);
+  const lineBottom = num(/\.tab-elastic-line\s*\{[^}]*bottom:\s*([\d.]+)rpx/);
+  const lineH = num(/\.tab-elastic-line\s*\{[^}]*height:\s*([\d.]+)rpx/);
+  if (trackBottom + trackH <= textBottom && trackBottom + trackH > lineBottom && lineBottom + lineH >= trackBottom) {
+    ok('通长轨线 [' + trackBottom + ',' + (trackBottom + trackH) + '] 位于红色弧线 [' + lineBottom + ',' + (lineBottom + lineH)
+      + '] 区间内且 <= 文字下沿 ' + textBottom + '（不压字、不叠圆点）');
+  } else bad('通长轨线垂直坐标与弧线/圆点/文字重叠或压字');
+}
 if (!/\.tab-ind::after/.test(wxss)) ok('已移除原蓝色液态满格遮罩块 .tab-ind::after');
 else bad('仍残留 .tab-ind::after 蓝色遮罩块 —— 弹线落点改版未完成');
 has(wxss, /\.tab-elastic-line\s*\{[^}]*border-radius:\s*50%\s*\/\s*100%/, '弹性弧线为微拱橄榄形（border-radius: 50% / 100%）');
@@ -164,6 +184,11 @@ has(wxss, /@keyframes\s+tabLandDot\s*\{[\s\S]*?translateY\(-1rpx\)[\s\S]*?scale\
   if (lightLine && darkLine && lightLine !== darkLine) {
     ok('弹线色 --tab-line 在 app.wxss 深浅双真源（' + lightLine + ' / ' + darkLine + ' 高对比，无 prefers-color-scheme）');
   } else bad('app.wxss 缺少 --tab-line 深浅双真源（组件内不得只写浅色兜底）');
+  const lightTrack = (/\.t-light\s*\{[\s\S]*?--tab-track:\s*([^;]+);/.exec(appWxss) || [])[1];
+  const darkTrack = (/\.t-dark\s*\{[\s\S]*?--tab-track:\s*([^;]+);/.exec(appWxss) || [])[1];
+  if (lightTrack && darkTrack && lightTrack.trim() !== darkTrack.trim()) {
+    ok('通长轨线色 --tab-track 在 app.wxss 深浅双真源（' + lightTrack.trim() + ' / ' + darkTrack.trim() + '）');
+  } else bad('app.wxss 缺少 --tab-track 深浅双真源（通长轨线深浅主题需各有取值）');
 }
 has(wxss, /\.tab-text\.on\s*\{[^}]*color:\s*var\(--tab-line,/, '选中文字配色与红色弹线同源（--tab-line）');
 if (!/@media\s*\(prefers-color-scheme/.test(wxss)) ok('深色模式未用 @media prefers-color-scheme');
@@ -193,7 +218,9 @@ has(js, /detached\(\)[\s\S]{0,120}clearTimeout\(this\._indTimer\)/, 'detached �
 /* —— v0.7.15 跨页交接：修「首页直接点我的 = 瞬移」—— */
 console.log('  ── 跨页交接（v0.7.15，弹线落点沿用）');
 has(js, /let\s+HANDOFF\s*=\s*null/, '跨页交接：HANDOFF 是**模块级**变量（同一 JS 模块在所有页面实例间共享，上方 LIST 已证明这点）');
-has(js, /HANDOFF\s*=\s*\{\s*to:\s*index,\s*from,\s*at:\s*Date\.now\(\)\s*\}/, 'onChange 写入交接 {to, from, at}');
+has(js, /HANDOFF\s*=\s*\{\s*to:\s*index,\s*from,\s*dir,\s*at:\s*Date\.now\(\)\s*\}/, 'onChange 写入交接 {to, from, dir, at}（dir 供目标页顺方向滑入，v1.0.9.83）');
+has(js, /const\s+dir\s*=\s*index\s*>\s*from\s*\?\s*'l'\s*:\s*'r'/, '转场方向：to > from 向左进场(l)、to < from 向右进场(r)');
+has(js, /app\.globalData\.tabEnterDir\s*=\s*h\.dir\s*\|\|\s*'l'/, 'syncActive 消费交接时把方向交给目标页 globalData.tabEnterDir');
 has(js, /const\s+INSTANCES\s*=\s*new\s+Set\(\)/, '实例注册表 INSTANCES（每个 Tab 页一个实例，须登记才能定位落地页）');
 has(js, /INSTANCES\.add\(this\)/, 'attached 注册实例');
 has(js, /INSTANCES\.delete\(this\)/, 'detached 注销实例（防引用泄漏）');
@@ -560,8 +587,11 @@ console.log('\n── ⑥ 弹线落点变异自证（改坏必红）');
     const t = (re) => { if (!re.test(s)) n++; };
     const q = (re) => { if (!re.test(w)) n++; };
     const jt = (re) => { if (!re.test(j)) n++; };
+    q(/class="tab-track"\s*\/>/);
     q(/class="tab-elastic-line"/);
     q(/class="tab-landing-dot"/);
+    t(/\.tab-track\s*\{[^}]*left:\s*0[^}]*right:\s*0/);
+    t(/\.tab-track\s*\{[^}]*var\(--tab-track,/);
     if (/\.tab-ind::after/.test(s)) n++;
     t(/\.tab-ind\.stretch \.tab-elastic-line\s*\{[^}]*scaleY\(\.55\)/);
     t(/\.tab-ind\.stretch \.tab-landing-dot\s*\{[^}]*opacity:\s*0[^}]*transform:\s*scale\(\.4\)/);
@@ -571,7 +601,8 @@ console.log('\n── ⑥ 弹线落点变异自证（改坏必红）');
     const bz = (/\.tab-ind\.settle\s*\{[^}]*?left\s+\.?[\d.]+s\s+cubic-bezier\(([^)]*)\)/.exec(s) || [])[1] || '';
     const p = bz.split(',').map(Number);
     if (!(p.length === 4 && p[1] > 1 && p[3] <= 1)) n++;
-    jt(/HANDOFF\s*=\s*\{\s*to:\s*index,\s*from,\s*at:\s*Date\.now\(\)\s*\}/);
+    jt(/HANDOFF\s*=\s*\{\s*to:\s*index,\s*from,\s*dir,\s*at:\s*Date\.now\(\)\s*\}/);
+    jt(/const\s+dir\s*=\s*index\s*>\s*from\s*\?\s*'l'\s*:\s*'r'/);
     jt(/indWidth:\s*stretchWidth\(index,\s*f\)/);
     jt(/stretchLeft\s*=\s*\(i,\s*from\)\s*=>\s*\(i\s*<\s*from\s*\?\s*lineLeft\(i\)\s*-\s*OVER_RPX\s*:\s*lineLeft\(from\)\)/);
     jt(/stretchWidth\s*=\s*\(i,\s*from\)\s*=>\s*Math\.abs\(lineLeft\(i\)\s*-\s*lineLeft\(from\)\)\s*\+\s*LINE_W_RPX\s*\+\s*OVER_RPX/);
@@ -585,16 +616,20 @@ console.log('\n── ⑥ 弹线落点变异自证（改坏必红）');
     if (!(lineTop <= textB && dotB + dotH <= textB && dotPeak <= textB && dotB >= lineTop)) n++;
     return n;
   };
-  if (coreFail(wxml, wxss, js) === 0) ok('基线：真实源码 16 项弹线落点核心判据全过');
+  if (coreFail(wxml, wxss, js) === 0) ok('基线：真实源码弹线落点 + 通长轨线 + 转场方向核心判据全过');
   else bad('基线：真实源码核心判据未全过');
   const muts = [
+    ['撤掉通长轨线节点（退回仅选中格下一小段，v1.0.9.83）', () => [wxml.replace('<view class="tab-track" />', ''), wxss, js]],
+    ['通长轨线不通长（left:36rpx）', () => [wxml, wxss.replace('.tab-track {\n  position: absolute;\n  left: 0;', '.tab-track {\n  position: absolute;\n  left: 36rpx;'), js]],
+    ['通长轨线丢掉 --tab-track 真源', () => [wxml, wxss.replace('var(--tab-track, rgba(120, 130, 150, 0.28))', 'rgba(120, 130, 150, 0.28)'), js]],
     ['撤掉弹性弧线节点', () => [wxml.replace('<view class="tab-elastic-line" />', ''), wxss, js]],
     ['撤掉落点圆点节点', () => [wxml.replace('<view class="tab-landing-dot" />', ''), wxss, js]],
     ['恢复蓝色遮罩块 .tab-ind::after', () => [wxml, wxss + '\n.tab-ind::after { content: ""; background: var(--tab-ind); }', js]],
     ['settle 去 overshoot 回弹', () => [wxml, wxss.replace('left .24s cubic-bezier(.32, 1.5, .64, 1)', 'left .24s cubic-bezier(.2, 0, .2, 1)'), js]],
     ['stretch 去弧线压平', () => [wxml, wxss.replace('transform: scaleY(.55);', 'transform: none;'), js]],
     ['落点圆点去弹跳动画', () => [wxml, wxss.replace('animation: tabLandDot .28s cubic-bezier(.32, 1.5, .64, 1) both;', 'animation: none;'), js]],
-    ['交接写入作废（退化瞬移）', () => [wxml, wxss, js.replace('HANDOFF = { to: index, from, at: Date.now() };', 'HANDOFF = null;')]],
+    ['交接写入作废（退化瞬移）', () => [wxml, wxss, js.replace('HANDOFF = { to: index, from, dir, at: Date.now() };', 'HANDOFF = null;')]],
+    ['交接丢失方向 dir（退化上下抖动/无方向）', () => [wxml, wxss, js.replace("const dir = index > from ? 'l' : 'r';", "const dir = 'l';")]],
     ['stretch 宽度不拉长', () => [wxml, wxss, js.replace('indWidth: stretchWidth(index, f)', 'indWidth: LINE_W_RPX')]],
     ['落点圆点常态隐身（退回 opacity:0，M5）', () => [wxml, wxss.replace('box-shadow: 0 0 0 2rpx var(--tab-line-glow, rgba(245, 63, 63, .18));\n  opacity: 1;', 'box-shadow: 0 0 0 2rpx var(--tab-line-glow, rgba(245, 63, 63, .18));\n  opacity: 0;'), js]],
     ['stretch 期不隐藏落点圆点', () => [wxml, wxss.replace('.tab-ind.stretch .tab-landing-dot {\n  opacity: 0;\n  transform: scale(.4);\n}', '.tab-ind.stretch .tab-landing-dot { /* 变异：不隐藏 */ }'), js]],

@@ -95,7 +95,7 @@ const stretchWidth = (i, from) => Math.abs(lineLeft(i) - lineLeft(from)) + LINE_
  *   绝不能从逻辑目标值起播（那正是「瞬移」的来源）。
  */
 const INSTANCES = new Set();            // 活着的 tabBar 实例（每个 Tab 页一个）
-let HANDOFF = null;                     // { to, from, at } —— 跨页交接
+let HANDOFF = null;                     // { to, from, dir, at } —— 跨页交接（dir 供目标页主体顺方向滑入，v1.0.9.83）
 const HANDOFF_MS = 900;                 // 超过即视为陈旧（switchTab 失败 / 用户中途离开）
 
 /** 取一份尚未过期的交接；传 index 时只认「目标格相符」的那一次 */
@@ -227,7 +227,9 @@ Component({
        *    改成写 HANDOFF + 预置目标实例，由目标页 onShow 播放完整两拍。
        */
       const from = this.data.active;   // 起拍格：先取，供指示器判定预冲方向
-      HANDOFF = { to: index, from, at: Date.now() };
+      // dir 随交接带给目标页：to > from 向左进场（'l'）、to < from 向右进场（'r'）
+      const dir = index > from ? 'l' : 'r';
+      HANDOFF = { to: index, from, dir, at: Date.now() };
       this.setData({ active: index });
       this._preplace(from, index);
 
@@ -286,6 +288,10 @@ Component({
 
       const h = this._takeHandoff(index);
       if (h && h.from !== index) {
+        /* 转场方向随交接交给目标页 onShow（pageAnim.playReady 读后即清），
+           使主体内容顺着点击方向轻幅左右滑入，而非上下错峰抖动（v1.0.9.83） */
+        const app = getApp && getApp();
+        if (app && app.globalData) app.globalData.tabEnterDir = h.dir || 'l';
         /*
          * 分两拍 setData：
          *  第一拍把指示器**无过渡**画到起点格（渲染回调 = 这一帧已经落地）；

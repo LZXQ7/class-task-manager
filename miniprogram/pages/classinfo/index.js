@@ -33,6 +33,8 @@ Page({
     animSeq: 0,
     /** 入场动画就绪标记：false = 根节点挂 pa-hold（块透明），等首屏身份 + 数据就绪再统一开播 */
     paReady: false,
+    /** Tab 转场方向类（v1.0.9.83）：pa-dir-l / pa-dir-r，由 page-anim 从底栏交接取得 */
+    paDir: 'pa-dir-l',
     loading: true,
     profile: null,
     className: '',
@@ -114,7 +116,7 @@ Page({
     // 第 5 个 tab：把底部导航的选中态同步到「信息」
     if (app && app.setTabBar) app.setTabBar(2);
     // 就绪后统一播入场动画（v0.7.31：等身份 + 首屏数据，或 READY_MS 兜底）
-    pageAnim.playReady(this, getApp());
+    pageAnim.playReady(this, app);
     this.load();
     this.loadCountdowns();
   },

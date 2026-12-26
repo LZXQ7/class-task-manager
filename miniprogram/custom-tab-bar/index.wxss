@@ -76,7 +76,10 @@
   background-image: none;
   background-attachment: scroll;
 }
-/* ============ 「弹线落点」指示器（v1.0.9.82 改版） ============
+/* ============ 「弹线落点」指示器（v1.0.9.82 改版，v1.0.9.83 加通长轨线） ============
+ *  · 通长轨线 .tab-track 贯穿整排 5 个 Tab（浅色半透明，深浅双真源 --tab-track），
+ *    红色弹性弧线 .tab-elastic-line 与落点圆点叠在其上滑动 ——
+ *    视觉上是一条贯穿整排按钮的长线，而非仅选中格下一小段（用户 2026-12-26 反馈）；
  *  · 底部一条红色弹性弧线 + 末端落点小圆点，替代原蓝色液态满格遮罩块（.tab-ind::after 已移除）；
  *  · 常态弧线格内居中（LINE_W_RPX=44，由 JS 下发 lineLeft），简约干净；
  *  · 切换时 stretch 拍把弧线从起点格拉长到目标格（width 覆盖 from→to + 双向预冲，scaleY 压平显张力），
@@ -89,6 +92,18 @@
  *   图标底沿 47 > 文字顶沿 44 留 3rpx 间隙，峰值顶沿 87 距胶囊顶 5rpx 不顶出。
  * ⚠️ 高度必须与底栏等高（top:0 + bottom:0 自动铺满），**不许写死 height**；
  * 圆角 46rpx = 胶囊半径，四角与胶囊同心。 */
+/* 通长轨线：贯穿整排 5 个 Tab 的浅色半透明底线 [6,8]rpx（位于红色弧线 [4,10] 同区间、圆点 [11,17] 之下），
+   纯装饰 pointer-events:none 不遮图标不拦命中；配色走 app.wxss 深浅双真源 --tab-track。 */
+.tab-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6rpx;
+  height: 2rpx;
+  background: var(--tab-track, rgba(120, 130, 150, 0.28));
+  z-index: 0;
+  pointer-events: none;
+}
 .tab-ind {
   position: absolute;
   top: 0;
