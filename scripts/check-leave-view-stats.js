@@ -50,6 +50,7 @@ function loadPage(src, viewStub, wxObj, reqStub, apiStub) {
       if (p.indexOf('theme') >= 0) return { rootClass: () => '', mount() {}, unmount() {} };
       if (p.indexOf('utils/request') >= 0) return reqStub || {};
       if (p.indexOf('utils/api') >= 0) return apiStub || {};
+      if (p.indexOf('utils/util') >= 0) return { toast() {} };
       if (p.indexOf('leave-range-check') >= 0) return require(path.join(ROOT, 'miniprogram/pkg-affairs/utils/leave-range-check'));
       return {};
     },
@@ -137,15 +138,17 @@ check(JSON.stringify(dirtySrc) === dirtySnap && view.filterMyList(dirtySrc, 'ALL
 /* ③ 页面方法回放 */
 const c1 = mkCtx({ myFilter: 'ALL', myShown: list.slice(), myList: list.slice() });
 c1._openId = 7;
+c1._swipe = { id: 2, index: 1, startX: 100, startY: 10, startOffset: 0 };
 page.onMyFilter.call(c1, { currentTarget: { dataset: { filter: 'CLOSED' } } });
 check(c1.data.myFilter === 'CLOSED' && c1.data.myShown.length === 2 && c1._openId === null
-  && c1.data.myList.length === 4, '切筛选派生 myShown、复位滑开态且不动 myList');
+  && c1._swipe === null && c1.data.myList.length === 4, '切筛选派生 myShown、复位滑开态与在途手势且不动 myList');
 
 const c2 = mkCtx({ tab: 'apply', myFilter: 'CLOSED', myShown: list.slice(2), myList: list.slice() });
 c2._openId = 3;
+c2._swipe = { id: 3, index: 0, startX: 100, startY: 10, startOffset: 0 };
 page.onTabChange.call(c2, { detail: { key: 'approve' } });
 check(c2.data.tab === 'approve' && c2.data.myFilter === 'ALL' && c2.data.myShown.length === 4
-  && c2._openId === null, '切 tab 复位我的申请筛选与滑开态');
+  && c2._openId === null && c2._swipe === null, '切 tab 复位我的申请筛选、滑开态与在途手势');
 
 const c3 = mkCtx({ myShown: list.map((x) => Object.assign({}, x)), myList: list.slice() });
 page.onSwipeStart.call(c3, { touches: [{ clientX: 100, clientY: 10 }], currentTarget: { dataset: { id: 2, index: 1 } } });
@@ -187,6 +190,58 @@ c5._recalcRange = () => {};
 loadPage(PAGE_JS, view, null, reqStub, { leaveMyList: () => apiThenable })._loadMy.call(c5);
 check(c5.data.myFilter === 'ALL' && c5.data.myShown.length === 2 && c5._openId === null,
   '_loadMy 重载复位 myFilter 为 ALL 并复位滑开态');
+
+/* ③b 异步换链期间审/删卡不回流 + _doApprove 同步计数与分段文字 + 复位清在途手势（M3/M5） */
+const changeList = [
+  { leaveId: 1, status: 'PENDING', name: '甲', hasImage: true, image: 'cloud://a', imgUrl: '' },
+  { leaveId: 2, status: 'PENDING', name: '乙', hasImage: false, image: '', imgUrl: '' }
+];
+function runApproveDuringImg(src) {
+  let resolveImg = null;
+  const req = { getTempFileURL: () => {
+    const o = { then(fn) { resolveImg = fn; return o; }, catch() { return o; } };
+    return o;
+  } };
+  const api = { leaveApprove: () => ({ then(fn) { fn({}); return { catch() {} }; }, catch() {} }) };
+  const d = loadPage(src, view, null, req, api);
+  const x = mkPageCtx({ pendingList: changeList.slice(), pendingCount: 2, busyId: 0, canApprove: true,
+    segOpts: [{ key: 'approve', text: '审批 2' }], _imgUrlCache: {} });
+  x._syncSegText = function (n) { d._syncSegText.call(this, n); };
+  x._loadPending = () => {};
+  x._loadReviewed = () => {};
+  x._applyReviewFilter = () => {};
+  d._refreshImages.call(x, 'pendingList');
+  d._doApprove.call(x, 1, true);
+  return { x, flush: () => resolveImg && resolveImg({ 'cloud://a': 'https://tmp/a' }) };
+}
+const apr = runApproveDuringImg(PAGE_JS);
+check(apr.x.data.pendingList.length === 1 && apr.x.data.pendingList[0].leaveId === 2
+  && apr.x.data.pendingCount === 1 && apr.x.data.segOpts[0].text === '审批 1',
+  '_doApprove 即时移卡同步 pendingCount 与顶部分段待批数');
+apr.flush();
+check(apr.x.data.pendingList.length === 1 && apr.x.data.pendingList[0].leaveId === 2
+  && apr.x.data.pendingCount === 1, '换链期间已审卡片不回流（apply 读最新列表而非旧快照）');
+
+// myList 换链途中删除卡片，回包不得把已删卡片带回 myList / myShown
+let resolveMyImg = null;
+const myReq = { getTempFileURL: () => {
+  const o = { then(fn) { resolveMyImg = fn; return o; }, catch() { return o; } };
+  return o;
+} };
+const cMy = mkPageCtx({ myFilter: 'ALL', myList: changeList.slice(),
+  myShown: view.filterMyList(changeList, 'ALL'), _imgUrlCache: {} });
+loadPage(PAGE_JS, view, null, myReq)._refreshImages.call(cMy, 'myList');
+cMy.data.myList = [changeList[1]];
+cMy.data.myShown = view.filterMyList([changeList[1]], 'ALL');
+resolveMyImg({ 'cloud://a': 'https://tmp/a' });
+check(cMy.data.myList.length === 1 && cMy.data.myList[0].leaveId === 2
+  && cMy.data.myShown.length === 1 && cMy.data.myShown[0].leaveId === 2,
+  'myList 换链期间删卡后回包不回流到 myList 与 myShown');
+
+const cView = mkCtx({ myFilter: 'ALL', myList: list.slice(), myShown: list.slice() });
+cView._swipe = { id: 1, index: 0, startX: 100, startY: 10, startOffset: 0 };
+page._refreshMyView.call(cView);
+check(cView._swipe === null && cView._openId === null, '_refreshMyView 复位清在途左滑手势');
 
 /* ④ 变异自证 */
 function mutate(name, patched, judge) {
@@ -236,6 +291,47 @@ mutate('_loadMy 重载不复位 myFilter',
     loadPage(v, view, null, reqStub, { leaveMyList: () => apiThenable })._loadMy.call(c);
     return c.data.myFilter !== 'ALL';
   });
+mutate('_refreshImages apply 用旧快照覆写（已审卡片回流）',
+  PAGE_JS.replace('const cur = this.data[listName] || [];', 'const cur = list;'),
+  (v) => {
+    const r = runApproveDuringImg(v);
+    r.flush();
+    return r.x.data.pendingList.length === 2;
+  });
+mutate('_doApprove 即时移卡不同步 pendingCount',
+  PAGE_JS.replace('this.setData({ busyId: 0, pendingList: nextPending, pendingCount: nextPending.length });',
+    'this.setData({ busyId: 0, pendingList: nextPending });'),
+  (v) => runApproveDuringImg(v).x.data.pendingCount === 2);
+mutate('_doApprove 即时移卡不同步分段待批数',
+  PAGE_JS.replace('        this._syncSegText(nextPending.length);\n', ''),
+  (v) => runApproveDuringImg(v).x.data.segOpts[0].text === '审批 2');
+mutate('onMyFilter 复位不清在途手势',
+  PAGE_JS.replace("if (key === this.data.myFilter) return;\n    this._swipe = null;", 'if (key === this.data.myFilter) return;'),
+  (v) => {
+    const d = loadPage(v, view);
+    const x = mkCtx({ myFilter: 'ALL', myShown: list.slice(), myList: list.slice() });
+    x._swipe = { id: 2, index: 1 };
+    d.onMyFilter.call(x, { currentTarget: { dataset: { filter: 'CLOSED' } } });
+    return x._swipe !== null;
+  });
+mutate('onTabChange 复位不清在途手势',
+  PAGE_JS.replace("    this._swipe = null;\n    this._openId = null;\n    this.setData({ tab: key", "    this._openId = null;\n    this.setData({ tab: key"),
+  (v) => {
+    const d = loadPage(v, view);
+    const x = mkCtx({ tab: 'apply', myFilter: 'CLOSED', myShown: list.slice(2), myList: list.slice() });
+    x._swipe = { id: 3, index: 0 };
+    d.onTabChange.call(x, { detail: { key: 'approve' } });
+    return x._swipe !== null;
+  });
+mutate('_refreshMyView 复位不清在途手势',
+  PAGE_JS.replace('    this._swipe = null;\n    this._openId = null;\n    const myList = this.data.myList || [];', '    this._openId = null;\n    const myList = this.data.myList || [];'),
+  (v) => {
+    const d = loadPage(v, view);
+    const x = mkCtx({ myFilter: 'ALL', myList: list.slice(), myShown: list.slice() });
+    x._swipe = { id: 1, index: 0 };
+    d._refreshMyView.call(x);
+    return x._swipe !== null;
+  });
 
 if (failed) { console.log('[FAIL] 请假筛选统计门禁未通过：' + failed + ' 项'); process.exit(1); }
-console.log('[PASS] 请假筛选统计门禁 静态 + 纯函数回放 + 页面回放 + 10 组变异自证 全部通过');
+console.log('[PASS] 请假筛选统计门禁 静态 + 纯函数回放 + 页面回放 + 16 组变异自证 全部通过');

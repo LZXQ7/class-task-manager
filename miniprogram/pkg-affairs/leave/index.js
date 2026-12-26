@@ -294,6 +294,8 @@ Page({
 
   /** 2026-12-25 方案2：我的申请四态派生展示与汇总条（只读 myList，零新请求） */
   _refreshMyView() {
+    // 复位前先清在途左滑手势，避免旧手势回写 myShown[i].offset 到新派生列表（M5）
+    this._swipe = null;
     this._openId = null;
     const myList = this.data.myList || [];
     this.setData({
@@ -310,6 +312,7 @@ Page({
   onMyFilter(e) {
     const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.filter) || 'ALL';
     if (key === this.data.myFilter) return;
+    this._swipe = null;
     this._openId = null;
     this.setData({ myFilter: key, myShown: leaveView.filterMyList(this.data.myList || [], key) });
   },
@@ -364,7 +367,9 @@ Page({
       .map((x) => x.image);
     const apply = () => {
       const cache = this.data._imgUrlCache;
-      const next = list.map((x) => Object.assign({}, x, {
+      // 异步回包时实时读取最新列表，绝不用换链前的旧快照覆写：否则换链途中被审批/删除/撤回的卡片会回流（M3/M5）
+      const cur = this.data[listName] || [];
+      const next = cur.map((x) => Object.assign({}, x, {
         imgUrl: (x.hasImage && x.image && cache[x.image]) ? cache[x.image] : (x.imgUrl || '')
       }));
       this.setData({ [listName]: next });
@@ -388,6 +393,7 @@ Page({
     const key = e.detail ? e.detail.key : '';
     if (!key || key === this.data.tab) return;
     // 切 tab 复位我的申请筛选与滑开态，避免切回残留旧筛选/滑开卡片（M5）
+    this._swipe = null;
     this._openId = null;
     this.setData({ tab: key, myFilter: 'ALL', myShown: leaveView.filterMyList(this.data.myList || [], 'ALL') });
   },
@@ -775,10 +781,9 @@ Page({
       .then((r) => {
         // 先即时移除卡片，再拉新对账：请求已成功（含后端返回 already）就不能让旧卡片留在屏幕上；
         // 对账失败时列表会在下次 onShow 重拉，不会误显示成「还没处理」。
-        this.setData({
-          busyId: 0,
-          pendingList: (this.data.pendingList || []).filter((x) => Number(x.leaveId) !== id)
-        });
+        const nextPending = (this.data.pendingList || []).filter((x) => Number(x.leaveId) !== id);
+        this.setData({ busyId: 0, pendingList: nextPending, pendingCount: nextPending.length });
+        this._syncSegText(nextPending.length);
         util.toast(agree ? '已通过' : '已驳回');
         this._loadPending();
         // 2026-12-07 方案三：审批成功后立刻拉新已处理列表，切到「已处理」不会看到陈旧缓存

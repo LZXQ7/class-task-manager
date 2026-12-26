@@ -153,8 +153,11 @@ async function replayApprove(src) {
   console.log('\n=== ③ leave/index.js：即时移除 + 强制拉新 ===');
   check(/api\.leavePendingList\(\{\}, \{ toast: false, cache: false \}\)/.test(LEAVE),
     '待批列表强制绕过缓存拉新');
-  check(/pendingList: \(this\.data\.pendingList \|\| \[\]\)\.filter\(/.test(LEAVE),
-    '审批成功后即时移除该卡片');
+  check(/pendingList: \(this\.data\.pendingList \|\| \[\]\)\.filter\(/.test(LEAVE)
+    || (/const nextPending = \(this\.data\.pendingList \|\| \[\]\)\.filter\(/.test(LEAVE)
+      && /pendingList: nextPending,\s*pendingCount: nextPending\.length/.test(LEAVE)
+      && /this\._syncSegText\(nextPending\.length\)/.test(LEAVE)),
+    '审批成功后即时移除该卡片并同步待批数与分段文字');
   check(/console\.error\('\[leave\] 待审批列表刷新失败'/.test(LEAVE),
     '刷新失败有日志，不留 M3 静默失败');
 

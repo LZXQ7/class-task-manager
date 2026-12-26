@@ -135,11 +135,13 @@ Page({
   },
 
   onCountTap(e) {
+    if (this.data.rolling) return;
     const n = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.n) || 0);
     if (n > 0) this.setData({ drawCount: n, countInput: String(n) });
   },
 
   onStep(e) {
+    if (this.data.rolling) return;
     const dir = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.dir) || 0);
     const next = Math.min(this._countMax(), Math.max(1, this.data.drawCount + dir));
     this.setData({ drawCount: next, countInput: String(next) });
@@ -147,6 +149,7 @@ Page({
 
   /** 输入时只保存原始文本供「删空重填」，合法值同步权威 drawCount 让快捷标签高亮跟随 */
   onCountInput(e) {
+    if (this.data.rolling) return;
     const raw = (e && e.detail && e.detail.value != null) ? String(e.detail.value) : '';
     const patch = { countInput: raw };
     const n = Number(raw);
@@ -155,12 +158,14 @@ Page({
   },
 
   onCountBlur(e) {
+    if (this.data.rolling) return;
     const raw = (e && e.detail && e.detail.value != null) ? e.detail.value : this.data.countInput;
     const v = this._normalizeCount(raw);
     this.setData({ drawCount: v.count, countInput: v.text });
   },
 
   onNoRepeatChange(e) {
+    if (this.data.rolling) return;
     this.setData({ noRepeat: !!(e && e.detail && e.detail.value) }, () => this._recomputeRemaining());
   },
 
@@ -263,10 +268,12 @@ Page({
     const derived = rt.lotteryGroups(rounds);
     const last = popped.last;
     const roundLabel = last && last.label && !/^第\s*\d+\s*轮$/.test(last.label) ? last.label : '';
-    // 退回口径与弹出轮次严格同源：以 last.winners 退 drawnIds，history 与 roundGroups 统一取 derived.history（M5）
+    // 退回口径与弹出轮次严格同源：以 last.winners 退 drawnIds，但弹出后剩余轮次仍含同人须保留其不放回标记（M5）
     const ids = {};
     ((last && last.winners) || []).forEach((w) => { ids[String(w.id)] = true; });
-    const drawnIds = (this.data.drawnIds || []).filter((id) => !ids[String(id)]);
+    const keepIds = {};
+    rounds.forEach((rd) => ((rd && rd.winners) || []).forEach((w) => { keepIds[String(w.id)] = true; }));
+    const drawnIds = (this.data.drawnIds || []).filter((id) => !ids[String(id)] || keepIds[String(id)]);
     const history = derived.history;
     this.setData({ drawnIds, history, rounds, roundGroups: derived.groups, roundLabel,
       allRoundCount: rounds.length, result: [], hasResult: false, stampText: '' }, () => {

@@ -140,8 +140,11 @@ Page({
     return null;
   },
 
-  /** 切筛选 / 切区间 / 切视角：展开态一律重置，避免旧明细残留（M5） */
+  /** 切筛选 / 切区间 / 切视角：展开态一律重置，并递增全部请求序号作废旧回包（M3/M5） */
   _resetExpand() {
+    this._listSeq = (this._listSeq || 0) + 1;
+    this._detailSeq = (this._detailSeq || 0) + 1;
+    this._memberDetailSeq = (this._memberDetailSeq || 0) + 1;
     this.setData({
       expandedKey: '', detailList: [], expandedMemberId: 0, memberDetailList: [],
       searchKey: '', onlyAnomaly: false, viewMemberList: [], memberSort: 'anomaly'
@@ -191,6 +194,7 @@ Page({
   },
 
   _load() {
+    const seq = (this._listSeq = (this._listSeq || 0) + 1);
     this.setData({ loading: true, expandedKey: '', detailList: [] });
     const sid = this.data.sessionIds[this.data.sessionIdx] || 0;
     api.attendanceHistory(this._payload({
@@ -200,6 +204,7 @@ Page({
       sessionId: sid
     }), { toast: false })
       .then((r) => {
+        if (seq !== this._listSeq) return;
         const list = ((r && r.list) || []).map((x) => Object.assign({}, x, {
           key: Number(x.sessionId) + '@' + x.classDate,
           dateText: util.md(x.classDate),
@@ -217,6 +222,7 @@ Page({
         });
       })
       .catch(() => {
+        if (seq !== this._listSeq) return;
         this.setData({
           loading: false, list: [], stat: { normal: 0, leave: 0, late: 0, absent: 0 },
           phaseRate: 0, phaseRateText: '0%'
@@ -252,11 +258,13 @@ Page({
   onRowTap(e) {
     const key = e.currentTarget.dataset.key || '';
     if (key === this.data.expandedKey) {
+      this._detailSeq = (this._detailSeq || 0) + 1;
       this.setData({ expandedKey: '', detailList: [] });
       return;
     }
     const row = (this.data.list || []).filter((x) => x.key === key)[0];
     if (!row) return;
+    const seq = (this._detailSeq = (this._detailSeq || 0) + 1);
     this.setData({
       expandedKey: key,
       detailLoading: true,
@@ -269,6 +277,7 @@ Page({
       group: this.data.groupFilter
     }), { toast: false })
       .then((r) => {
+        if (seq !== this._detailSeq || key !== this.data.expandedKey) return;
         const list = ((r && r.list) || [])
           // 明细只显示请假/迟到/旷课。后端 attendanceHistoryDetail 已在 SQL 收口，
           // 前端再防御一层：兼容后端尚未部署的旧版（旧版会带 NORMAL），上传开发版即可真机验收。
@@ -286,11 +295,15 @@ Page({
           }));
         this.setData({ detailLoading: false, detailList: list });
       })
-      .catch(() => this.setData({ detailLoading: false, detailList: [] }));
+      .catch(() => {
+        if (seq !== this._detailSeq || key !== this.data.expandedKey) return;
+        this.setData({ detailLoading: false, detailList: [] });
+      });
   },
 
   /** 2026-12-04「按成员」：后端一次聚合下发，异常降序；请假与迟到/旷课分列不混加 */
   _loadMembers() {
+    const seq = (this._listSeq = (this._listSeq || 0) + 1);
     this.setData({ loading: true, expandedMemberId: 0, memberDetailList: [] });
     api.attendanceMemberStats(this._payload({
       dateFrom: this.data.dateFrom,
@@ -298,6 +311,7 @@ Page({
       group: this.data.groupFilter
     }), { toast: false })
       .then((r) => {
+        if (seq !== this._listSeq) return;
         const list = ((r && r.list) || []).map((x) => Object.assign({}, x, {
           noText: pad2(x.seq),
           groupText: x.groupTag || '—',
@@ -309,11 +323,14 @@ Page({
           memberStat: (r && r.stat) || { absent: 0, late: 0, lateMinutes: 0, leave: 0 }
         }, () => this._applyMemberView());
       })
-      .catch(() => this.setData({
-        loading: false,
-        memberList: [],
-        memberStat: { absent: 0, late: 0, lateMinutes: 0, leave: 0 }
-      }, () => this._applyMemberView()));
+      .catch(() => {
+        if (seq !== this._listSeq) return;
+        this.setData({
+          loading: false,
+          memberList: [],
+          memberStat: { absent: 0, late: 0, lateMinutes: 0, leave: 0 }
+        }, () => this._applyMemberView());
+      });
   },
 
   /** 点成员行：行内展开异常课次明细（只查一个人，不 N+1）；再点收起 */
@@ -321,10 +338,12 @@ Page({
     const id = Number(e.currentTarget.dataset.id) || 0;
     if (!id) return;
     if (id === this.data.expandedMemberId) {
+      this._memberDetailSeq = (this._memberDetailSeq || 0) + 1;
       this.setData({ expandedMemberId: 0, memberDetailList: [] });
       return;
     }
     const row = (this.data.viewMemberList || []).filter((x) => x.memberId === id)[0] || {};
+    const seq = (this._memberDetailSeq = (this._memberDetailSeq || 0) + 1);
     this.setData({
       expandedMemberId: id,
       memberDetailLoading: true,
@@ -337,6 +356,7 @@ Page({
       dateTo: this.data.dateTo
     }), { toast: false })
       .then((r) => {
+        if (seq !== this._memberDetailSeq || id !== this.data.expandedMemberId) return;
         const list = ((r && r.list) || []).map((x, i) => Object.assign({}, x, {
           key: String(x.date) + ':' + String(x.status) + ':' + Number(x.period || 0) + ':' + i,
           statusKey: String(x.status || 'NORMAL').toLowerCase(),
@@ -348,7 +368,10 @@ Page({
         }));
         this.setData({ memberDetailLoading: false, memberDetailList: list });
       })
-      .catch(() => this.setData({ memberDetailLoading: false, memberDetailList: [] }));
+      .catch(() => {
+        if (seq !== this._memberDetailSeq || id !== this.data.expandedMemberId) return;
+        this.setData({ memberDetailLoading: false, memberDetailList: [] });
+      });
   },
 
   /* ---- 2026-12-10 方案一：即时筛查 + 同源复制（纯展示层） ---- */

@@ -27,12 +27,15 @@ function loadCopy(src) {
 }
 const copy = loadCopy(COPY_SRC);
 let toasts = [], clip = '';
-const utilStub = { toast: (t) => toasts.push(t) };
+const utilStub = { toast: (t) => toasts.push(t), md: (d) => {
+  const p = String(d || '').slice(5).split('-');
+  return p.length === 2 ? (Number(p[0]) + '月' + Number(p[1]) + '日') : '';
+} };
 const wxStub = {
   setClipboardData(o) { clip = o.data; if (o.success) o.success(); },
   showToast() {}
 };
-function loadPage(src, copyStub, wxObj) {
+function loadPage(src, copyStub, wxObj, apiStub) {
   let def = null;
   const sandbox = {
     module: { exports: {} },
@@ -40,6 +43,7 @@ function loadPage(src, copyStub, wxObj) {
       if (p.indexOf('attendance-history-copy') >= 0) return copyStub;
       if (p.indexOf('member-search') >= 0) return require(path.join(ROOT, 'miniprogram/utils/member-search.js'));
       if (p.indexOf('theme') >= 0) return { rootClass: () => '', mount() {}, unmount() {} };
+      if (p.indexOf('/utils/api') >= 0) return apiStub || {};
       if (p.indexOf('/util') >= 0) return utilStub;
       return {};
     },
@@ -54,6 +58,7 @@ function loadPage(src, copyStub, wxObj) {
 const page = loadPage(PAGE_JS, copy);
 const mkCtx = (data) => ({
   data: Object.assign({}, data),
+  _payload(extra) { return Object.assign({ classId: 0 }, extra || {}); },
   setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
 });
 
@@ -134,6 +139,94 @@ check(clip === copy.memberAnomalyText({ noText: '03', name: '丙', groupText: un
   dateFrom: '2026-12-01', dateTo: '2026-12-31', details: detail }),
   '展开态复制此人记录与屏幕明细同源');
 
+/* ③b 异步乱序回包回放（切人 / 收起 / 切筛选重开 / 切课次 / 切筛选列表，M1/M3/M5） */
+function deferred() {
+  const o = {
+    then(fn) { o._then = fn; return o; },
+    catch(fn) { o._err = fn; return o; },
+    resolve(v) { if (o._then) o._then(v); },
+    reject(e) { if (o._err) o._err(e); }
+  };
+  return o;
+}
+const raceMembers = [
+  { memberId: 101, noText: '01', name: '张三', groupText: 'A' },
+  { memberId: 102, noText: '02', name: '李四', groupText: 'B' }
+];
+const zhangRow = { date: '2026-12-08', status: 'ABSENT', period: 1 };
+const liRow = { date: '2026-12-09', status: 'LATE', period: 2, lateMinutes: 10 };
+function runRace(src, apiOf) {
+  const q = [];
+  const api = apiOf(() => { const d = deferred(); q.push(d); return d; });
+  const d = loadPage(src, copy, null, api);
+  return { q, d };
+}
+// 依次点 101(张三)→102(李四)，102 先返、101 慢回；复制 102 绝不附张三旷课
+const raceA = runRace(PAGE_JS, (mk) => ({ attendanceMemberDetail: mk }));
+const ctxA = mkCtx({ expandedMemberId: 0, memberDetailLoading: false, viewMemberList: raceMembers,
+  memberDetailList: [], dateFrom: '2026-12-01', dateTo: '2026-12-31' });
+ctxA._copyText = function (t) { page._copyText.call(this, t); };
+raceA.d.onMemberRowTap.call(ctxA, { currentTarget: { dataset: { id: 101 } } });
+raceA.d.onMemberRowTap.call(ctxA, { currentTarget: { dataset: { id: 102 } } });
+raceA.q[1].resolve({ list: [liRow] });
+raceA.q[0].resolve({ list: [zhangRow] });
+check(ctxA.data.expandedMemberId === 102 && ctxA.data.memberDetailList.length === 1
+  && ctxA.data.memberDetailList[0].status === 'LATE', '切人慢回包被丢弃，展开明细不被张三覆写');
+toasts = []; clip = '';
+raceA.d.onCopyMemberAnomaly.call(ctxA, { currentTarget: { dataset: { id: 102 } } });
+check(clip.indexOf('成员：02 李四 （B）') >= 0 && clip.indexOf('12月9日') >= 0
+  && clip.indexOf('12月8日') < 0 && clip.indexOf('旷课') < 0, '切人异步竞态后复制绝不张冠李戴');
+
+// 切筛选 + 重开同一成员 101：旧请求的 seq 必须作废
+const raceB = runRace(PAGE_JS, (mk) => ({ attendanceMemberDetail: mk }));
+const ctxB = mkCtx({ expandedMemberId: 0, memberDetailLoading: false, viewMemberList: raceMembers,
+  memberDetailList: [], dateFrom: '2026-12-01', dateTo: '2026-12-31' });
+raceB.d.onMemberRowTap.call(ctxB, { currentTarget: { dataset: { id: 101 } } });
+raceB.d._resetExpand.call(ctxB);
+raceB.d.onMemberRowTap.call(ctxB, { currentTarget: { dataset: { id: 101 } } });
+raceB.q[1].resolve({ list: [liRow] });
+raceB.q[0].resolve({ list: [zhangRow] });
+check(ctxB.data.memberDetailList.length === 1 && ctxB.data.memberDetailList[0].status === 'LATE'
+  && !ctxB.data.memberDetailLoading, '切筛选重开同一成员后旧回包丢弃、loading 不被错关');
+
+// 切课次：先点高数(A)再点英语(B)，A 慢回不串课、复制本场异常不污染
+const raceC = runRace(PAGE_JS, (mk) => ({ attendanceHistoryDetail: mk }));
+const ctxC = mkCtx({ expandedKey: '', detailLoading: false, detailList: [], list: [
+  { key: '1@2026-12-08', classDate: '2026-12-08', sessionId: 1, dateText: '12/08', periodText: '上午第一大节', courseName: '高数', scopeText: '全班' },
+  { key: '2@2026-12-08', classDate: '2026-12-08', sessionId: 2, dateText: '12/08', periodText: '上午第二大节', courseName: '英语', scopeText: '全班' }
+], dateFrom: '2026-12-01', dateTo: '2026-12-31', groupFilter: 'ALL', sessionIds: [0, 1, 2], sessionIdx: 2 });
+ctxC._copyText = function (t) { page._copyText.call(this, t); };
+raceC.d.onRowTap.call(ctxC, { currentTarget: { dataset: { key: '1@2026-12-08' } } });
+raceC.d.onRowTap.call(ctxC, { currentTarget: { dataset: { key: '2@2026-12-08' } } });
+raceC.q[1].resolve({ list: [{ date: '2026-12-08', status: 'LATE', seq: 2 }] });
+raceC.q[0].resolve({ list: [{ date: '2026-12-08', status: 'ABSENT', seq: 1 }] });
+check(ctxC.data.expandedKey === '2@2026-12-08' && ctxC.data.detailList.length === 1
+  && ctxC.data.detailList[0].status === 'LATE', '切课次慢回包被丢弃，展开明细不串课');
+toasts = []; clip = '';
+raceC.d.onCopySessionAnomaly.call(ctxC, { currentTarget: { dataset: { key: '2@2026-12-08' } } });
+check(clip.indexOf('英语') >= 0 && clip.indexOf('旷课') < 0 && clip.indexOf('迟到') >= 0,
+  '切课次异步竞态后复制本场异常不串课');
+
+// 切筛选列表：_load 两次乱序回包，旧列表绝不覆盖新列表
+const raceD = runRace(PAGE_JS, (mk) => ({ attendanceHistory: mk }));
+const ctxD = mkCtx({ loading: true, list: [], stat: {}, expandedKey: '', detailList: [],
+  dateFrom: '2026-12-01', dateTo: '2026-12-31', groupFilter: 'ALL', sessionIds: [0, 1], sessionIdx: 1 });
+raceD.d._load.call(ctxD);
+ctxD.data.sessionIdx = 0;
+raceD.d._load.call(ctxD);
+raceD.q[1].resolve({ list: [{ sessionId: 0, classDate: '2026-12-09', normal: 5, leave: 0, late: 0, absent: 0 }],
+  stat: { normal: 5, leave: 0, late: 0, absent: 0 } });
+raceD.q[0].resolve({ list: [{ sessionId: 1, classDate: '2026-12-08', normal: 1, leave: 0, late: 0, absent: 1 }],
+  stat: { normal: 1, leave: 0, late: 0, absent: 1 } });
+check(ctxD.data.list.length === 1 && ctxD.data.list[0].key === '0@2026-12-09'
+  && ctxD.data.stat.normal === 5 && !ctxD.data.loading, '列表乱序回包按请求序号收敛，旧筛选不覆盖新筛选');
+
+const seqCtx = mkCtx({});
+seqCtx._listSeq = 5; seqCtx._detailSeq = 7; seqCtx._memberDetailSeq = 9;
+page._resetExpand.call(seqCtx);
+check(seqCtx._listSeq === 6 && seqCtx._detailSeq === 8 && seqCtx._memberDetailSeq === 10,
+  '_resetExpand 同步递增三类请求序号作废全部在途请求');
+
 /* ④ 变异自证 */
 function mutate(name, patched, judge) {
   if (judge(patched)) ok('变异被抓：' + name);
@@ -160,6 +253,71 @@ mutate('复制此人记录改冒泡',
 mutate('进度条改用硬编码色',
   PAGE_WXSS.replace('background: var(--brand);\n}', 'background: #1677ff;\n}'),
   (v) => /#[0-9a-fA-F]{6}/.test(v));
+mutate('onMemberRowTap 回包不校验序号/展开目标',
+  PAGE_JS.replace('if (seq !== this._memberDetailSeq || id !== this.data.expandedMemberId) return;', ''),
+  (v) => {
+    const r = runRace(v, (mk) => ({ attendanceMemberDetail: mk }));
+    const x = mkCtx({ expandedMemberId: 0, memberDetailLoading: false, viewMemberList: raceMembers,
+      memberDetailList: [], dateFrom: '2026-12-01', dateTo: '2026-12-31' });
+    x._copyText = function (t) { page._copyText.call(this, t); };
+    r.d.onMemberRowTap.call(x, { currentTarget: { dataset: { id: 101 } } });
+    r.d.onMemberRowTap.call(x, { currentTarget: { dataset: { id: 102 } } });
+    r.q[1].resolve({ list: [liRow] });
+    r.q[0].resolve({ list: [zhangRow] });
+    clip = '';
+    r.d.onCopyMemberAnomaly.call(x, { currentTarget: { dataset: { id: 102 } } });
+    return clip.indexOf('12/08') >= 0 || clip.indexOf('旷课') >= 0;
+  });
+mutate('_resetExpand 不递增请求序号',
+  PAGE_JS.replace('    this._listSeq = (this._listSeq || 0) + 1;\n    this._detailSeq = (this._detailSeq || 0) + 1;\n    this._memberDetailSeq = (this._memberDetailSeq || 0) + 1;\n', ''),
+  (v) => {
+    const d = loadPage(v, copy);
+    const x = mkCtx({});
+    x._listSeq = 5; x._detailSeq = 7; x._memberDetailSeq = 9;
+    d._resetExpand.call(x);
+    return !(x._listSeq === 6 && x._detailSeq === 8 && x._memberDetailSeq === 10);
+  });
+mutate('onRowTap 回包不校验序号/展开课次',
+  PAGE_JS.replace('if (seq !== this._detailSeq || key !== this.data.expandedKey) return;', ''),
+  (v) => {
+    const r = runRace(v, (mk) => ({ attendanceHistoryDetail: mk }));
+    const x = mkCtx({ expandedKey: '', detailLoading: false, detailList: [], list: [
+      { key: '1@2026-12-08', classDate: '2026-12-08', sessionId: 1 },
+      { key: '2@2026-12-08', classDate: '2026-12-08', sessionId: 2 }
+    ], dateFrom: '2026-12-01', dateTo: '2026-12-31', groupFilter: 'ALL' });
+    r.d.onRowTap.call(x, { currentTarget: { dataset: { key: '1@2026-12-08' } } });
+    r.d.onRowTap.call(x, { currentTarget: { dataset: { key: '2@2026-12-08' } } });
+    r.q[1].resolve({ list: [{ date: '2026-12-08', status: 'LATE', seq: 2 }] });
+    r.q[0].resolve({ list: [{ date: '2026-12-08', status: 'ABSENT', seq: 1 }] });
+    return x.data.detailList.some((z) => z.status === 'ABSENT');
+  });
+mutate('_load 回包不校验列表请求序号',
+  PAGE_JS.replace('        if (seq !== this._listSeq) return;', ''),
+  (v) => {
+    const r = runRace(v, (mk) => ({ attendanceHistory: mk }));
+    const x = mkCtx({ loading: true, list: [], stat: {}, expandedKey: '', detailList: [],
+      dateFrom: '2026-12-01', dateTo: '2026-12-31', groupFilter: 'ALL', sessionIds: [0, 1], sessionIdx: 1 });
+    r.d._load.call(x);
+    x.data.sessionIdx = 0;
+    r.d._load.call(x);
+    r.q[1].resolve({ list: [{ sessionId: 0, classDate: '2026-12-09', normal: 5 }], stat: { normal: 5 } });
+    r.q[0].resolve({ list: [{ sessionId: 1, classDate: '2026-12-08', normal: 1 }], stat: { normal: 1 } });
+    return x.data.list[0].key !== '0@2026-12-09';
+  });
+mutate('_loadMembers 不递增列表请求序号',
+  PAGE_JS.replace('  _loadMembers() {\n    const seq = (this._listSeq = (this._listSeq || 0) + 1);', '  _loadMembers() {\n    const seq = 0;'),
+  (v) => {
+    const r = runRace(v, (mk) => ({ attendanceMemberStats: mk }));
+    const x = mkCtx({ loading: true, memberList: [], memberStat: {}, expandedMemberId: 0, memberDetailList: [],
+      dateFrom: '2026-12-01', dateTo: '2026-12-31', groupFilter: 'ALL' });
+    x._listSeq = 0;
+    x._applyMemberView = () => {};
+    r.d._loadMembers.call(x);
+    r.d._loadMembers.call(x);
+    r.q[1].resolve({ list: [{ memberId: 2, name: '新' }], stat: {} });
+    r.q[0].resolve({ list: [{ memberId: 1, name: '旧' }], stat: {} });
+    return x.data.memberList[0].name !== '新';
+  });
 
 if (failed) { console.log('[FAIL] 历史考勤排序/出勤率门禁未通过：' + failed + ' 项'); process.exit(1); }
-console.log('[PASS] 历史考勤排序/出勤率门禁 静态 + 纯函数回放 + 页面回放 + 7 组变异自证 全部通过');
+console.log('[PASS] 历史考勤排序/出勤率门禁 静态 + 纯函数回放 + 页面回放 + 5 类异步竞态回放 + 12 组变异自证 全部通过');

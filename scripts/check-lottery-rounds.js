@@ -121,10 +121,16 @@ toast = ''; clip = '';
 pageStub.onCopyAll.call(Object.assign(c2, { data: { rounds } }));
 check(clip === rt.lotterySummaryText(rounds, '随机抽奖中奖清单'), '复制全部导出整场清单');
 
+// 不放回两轮不重复夹具（R1:[乙] + R2:[甲] → 重抽 R2 后仅剩 m:2）
+const noRepeatRounds = rt.appendLotteryRound(
+  rt.appendLotteryRound([], { label: '第 1 轮', winners: [{ id: 'm:2', name: '乙' }], stamp: '2026-12-25 09:00' }),
+  { label: '一等奖', winners: [{ id: 'm:1', name: '甲' }], stamp: '2026-12-25 09:05' }
+);
+const noRepeatDerived = rt.lotteryGroups(noRepeatRounds);
 const c3 = mkCtx({
   rolling: false, hasResult: true, result: [{ id: 'm:1', name: '甲' }],
-  drawnIds: ['m:1', 'm:2'], history: derived.history.slice(), rounds,
-  roundGroups: derived.groups, classId: 0, roundLabel: ''
+  drawnIds: ['m:2', 'm:1'], history: noRepeatDerived.history.slice(), rounds: noRepeatRounds,
+  roundGroups: noRepeatDerived.groups, classId: 0, roundLabel: ''
 });
 let saved = null;
 const rtPop = Object.assign({}, rt, { writeLast(k, cid, p) { saved = p; } });
@@ -133,7 +139,37 @@ c3.onDraw = () => { c3._drew = true; };
 loadPage(PAGE_JS, rtPop).onRedraw.call(c3);
 check(c3.data.drawnIds.join(',') === 'm:2' && c3.data.rounds.length === 1
   && c3.data.roundLabel === '一等奖' && c3.data.roundGroups.length === 1
-  && saved && saved.rounds.length === 1 && c3._drew === true, '重抽仅撤最新整轮并同步退回 drawnIds/rounds/缓存');
+  && saved && saved.rounds.length === 1 && c3._drew === true, '不放回两轮重抽仅撤最新整轮并同步退回 drawnIds/rounds/缓存');
+
+// 跨模式：R1 不放回中 m:1、m:2，R2 放回再中 m:1；重抽 R2 不得误抹 R1 已中奖的 m:1
+const crossRounds = rt.appendLotteryRound(
+  rt.appendLotteryRound([], { label: '第 1 轮', winners: [{ id: 'm:1', name: '甲' }, { id: 'm:2', name: '乙' }], stamp: '2026-12-25 09:00' }),
+  { label: '第 2 轮', winners: [{ id: 'm:1', name: '甲' }], stamp: '2026-12-25 09:05' }
+);
+const crossDerived = rt.lotteryGroups(crossRounds);
+const cCross = mkCtx({
+  rolling: false, hasResult: true, result: [{ id: 'm:1', name: '甲' }],
+  drawnIds: ['m:1', 'm:2'], history: crossDerived.history.slice(), rounds: crossRounds,
+  roundGroups: crossDerived.groups, classId: 0, roundLabel: ''
+});
+cCross._recomputeRemaining = () => {};
+cCross.onDraw = () => { cCross._drew = true; };
+loadPage(PAGE_JS, rtPop).onRedraw.call(cCross);
+check(cCross.data.drawnIds.join(',') === 'm:1,m:2' && cCross.data.rounds.length === 1
+  && cCross.data.history.length === 2 && cCross._drew === true,
+  '跨模式重抽保留早先轮次已中奖 drawnIds（不误抹 R1 的 m:1）');
+
+// rolling=true 时人数/步进/输入/失焦/不放回开关五处参数入口一律拦截
+const cRoll = mkCtx({ rolling: true, drawCount: 1, countInput: '1', noRepeat: true,
+  sourceItems: [{ id: 'm:1' }, { id: 'm:2' }, { id: 'm:3' }, { id: 'm:4' }, { id: 'm:5' }] });
+cRoll._recomputeRemaining = () => { cRoll._recomp = true; };
+loadPage(PAGE_JS, rt).onCountTap.call(cRoll, { currentTarget: { dataset: { n: 5 } } });
+loadPage(PAGE_JS, rt).onStep.call(cRoll, { currentTarget: { dataset: { dir: 1 } } });
+loadPage(PAGE_JS, rt).onCountInput.call(cRoll, { detail: { value: '5' } });
+loadPage(PAGE_JS, rt).onCountBlur.call(cRoll, { detail: { value: '5' } });
+loadPage(PAGE_JS, rt).onNoRepeatChange.call(cRoll, { detail: { value: false } });
+check(cRoll.data.drawCount === 1 && cRoll.data.countInput === '1' && cRoll.data.noRepeat === true
+  && !cRoll._recomp, '开奖滚动期五处参数入口一律拦截，防开奖撕裂与空 winners');
 
 const lastCache = {
   result: [{ id: 'm:1', name: '甲' }, { id: 'm:2', name: '乙' }],
@@ -212,6 +248,33 @@ mutate('切源不清轮次态',
   PAGE_JS.replace("this.setData({ result: [], history: [], rounds: [], roundGroups: [], roundLabel: '',\n        allRoundCount: 0, drawnIds: [], remaining: 0, stampText: '', hasResult: false });",
     "this.setData({ result: [], history: [], drawnIds: [], remaining: 0, stampText: '', hasResult: false });"),
   (v) => !/rounds: \[\], roundGroups: \[\], roundLabel: ''/.test(v.slice(v.indexOf('onSourceChange'), v.indexOf('_recomputeRemaining()'))));
+mutate('重抽直接过滤弹出轮次 winner（误抹早先轮次 drawnIds）',
+  PAGE_JS.replace('const drawnIds = (this.data.drawnIds || []).filter((id) => !ids[String(id)] || keepIds[String(id)]);',
+    'const drawnIds = (this.data.drawnIds || []).filter((id) => !ids[String(id)]);'),
+  (v) => {
+    const x = mkCtx({ rolling: false, hasResult: true, result: [{ id: 'm:1', name: '甲' }],
+      drawnIds: ['m:1', 'm:2'], history: crossDerived.history.slice(), rounds: crossRounds,
+      roundGroups: crossDerived.groups, classId: 0, roundLabel: '' });
+    x._recomputeRemaining = () => {};
+    x.onDraw = () => {};
+    loadPage(v, rtPop).onRedraw.call(x);
+    return x.data.drawnIds.indexOf('m:1') < 0;
+  });
+mutate('滚动期人数入口漏拦',
+  PAGE_JS.replace('onCountTap(e) {\n    if (this.data.rolling) return;', 'onCountTap(e) {'),
+  (v) => {
+    const x = mkCtx({ rolling: true, drawCount: 1, countInput: '1' });
+    loadPage(v, rt).onCountTap.call(x, { currentTarget: { dataset: { n: 5 } } });
+    return x.data.drawCount === 5;
+  });
+mutate('滚动期不放回开关漏拦',
+  PAGE_JS.replace('onNoRepeatChange(e) {\n    if (this.data.rolling) return;', 'onNoRepeatChange(e) {'),
+  (v) => {
+    const x = mkCtx({ rolling: true, noRepeat: true });
+    x._recomputeRemaining = () => {};
+    loadPage(v, rt).onNoRepeatChange.call(x, { detail: { value: false } });
+    return x.data.noRepeat === false;
+  });
 
 if (failed) { console.log('[FAIL] 抽奖轮次归档门禁未通过：' + failed + ' 项'); process.exit(1); }
-console.log('[PASS] 抽奖轮次归档门禁 静态 + 纯函数回放 + 页面回放 + 7 组变异自证 全部通过');
+console.log('[PASS] 抽奖轮次归档门禁 静态 + 纯函数回放 + 页面回放 + 10 组变异自证 全部通过');
