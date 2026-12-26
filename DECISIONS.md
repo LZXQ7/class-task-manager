@@ -20,6 +20,15 @@
 
 ---
 
+## 2026-12-26 · 停用后续录屏截图要求并清除历史验收录屏与预览截图（feishu-mp-drop-media-verify / 1.0.9.84）
+
+- **需求原话**：本机 `miniprogram.feature feishu-mp-drop-media-verify`（`mp-feature-drop-media-verify-card1198`，detail 首行 `[已复述确认: card#1198]`）用户原话：「以后不用再录屏和截图了，清除所有录屏和截图，只需确认确保验收无问题即可。」已在 card#1198 拍板「理解准确，立即开工」，按新规 1 直接开工、严禁重复弹 ask。
+- **我理解的口径**：这是一次**验收证据链治理**，不是业务功能或呈现改动——① 改中台 `C:\Users\PC\.agent-autoloop\rules.json` 三条规则（小程序新内容、小程序修Bug、小程序目标拆解与验收），彻底移除 Chrome+ffmpeg 录屏 `admin-demo.mp4`、`verify-mp-record.js` 模拟器录屏、`screenshots/` 与 `demo.mp4` 截图强制要求，仅保留代码门禁、report.md 文字报告、perf-diff.json 性能数据与逻辑验收确认；② 清空 `outputs/verify/` 下全部历史录屏与截图（650 个 .mp4/.png，47.05 MB，含 1.0.9.45/1.0.9.48 等 18 个 git 跟踪文件用 `git rm` 移除）与 `preview/` 下 24 张历史调试 .png（4.63 MB），**保留** report.md、perf-diff.json、ablation-baseline.md 等纯文字与数据报告及 `outputs/v*.md` 更新说明；③ 下线 `scripts/{verify-admin-record,verify-mp-record,check-verify-mp-record}.js` 并全仓核查活跃引用，确保不再产生任何录屏或截图；④ 不动 `miniprogram/` 任何业务代码与图标资源、`promo/` 宣传片工程素材、`.workbuddy/backups/` 历史备份与历史归档文档中的叙事文字。
+  - **跨领域最优解对标**：效率工具与轻量协作（Linear / Notion / 飞书）的质量验证以自动化门禁、结构化文字报告与可复现性能基线为可信证据，视频录像仅作人工审阅兜底而非强制产物；消费级 App 研发内控里真机验收由本人亲自操作，Dev 期离线门禁保证逻辑契约，录屏不增加功能正确性信号却带来 50 MB 级仓库膨胀、CDP/ffmpeg/automator 三条链路维护成本与 IDE/9420 端口抢占风险。综合个人主体微信小程序的最小维护成本，取「单一 bench-perf 性能基线 + 文字报告 + 逻辑验收确认 + 本人真机逻辑验收」，否决「保留录屏仅改可选」与「只清文件不改规则」——两者都会让强制要求随下一轮派单复发（M1 同源多点漏改）。
+  - **二三阶推演**：二阶——`run_all_gates.sh` 自动发现门禁由 225 减为 224（删 `check-verify-mp-record.js`），红基线 13 项不变、零新增红；证据包体积由 94 MB 降至约 46 MB 的纯文本/数据/包体 zip；中台三条规则的后续派单与验收官规则同步不再要求或授权录屏截图。三阶——不再维护 CDP/ffmpeg/miniprogram-automator 三条录屏链路与 IDE 强关逻辑，消除端口残留与跨机依赖；历史文本报告仍可完整追溯各版本性能数字，若将来确需视频证据可按临时需求单独录制而非常驻强制门禁；零 cloudfunctions/、数据库、权限、接口字段与线上写动作。
+- **触发文件**：本轮不改动任何呈现类文件（miniprogram/ 与 cloudfunctions/admin-web/public/ 零改动）；改动集中在仓库外 `C:\Users\PC\.agent-autoloop\rules.json`、删除 `outputs/verify/**/*.{mp4,png}` 与 `preview/*.png`、删除 `scripts/{verify-admin-record,verify-mp-record,check-verify-mp-record}.js`，以及 `miniprogram/utils/config.js`、`DECISIONS.md`、`CHANGELOG.md`、`outputs/v1.0.9.84-更新说明.md`、`HANDOFF.md`。
+- **确认结果**：card#1198 本人已拍板「理解准确，立即开工」，定过的事不再问，本轮按规则在独立分支机械落地、不发 ask。基于干净 `main = c6b4291`（1.0.9.83）派生 `autoloop/feat-20261226-1418`，按 `bump-version.js` 升 **1.0.9.84**（本地/远端 `v*` 实号最高 v1.0.9.83，双边无 v1.0.9.84 tag、无撞号；v1.0.10.x 为旧支且是 main 祖先）。能力边界：只做本地规则、脚本、历史媒体与门禁闭环，严禁 push main、部署云函数、上传开发版/体验版、提审发版、改线上数据库/数据/权限、碰 `F:\LZXQ-XCX` 与微信开发者工具/模拟器/自动化端口；验收以逻辑确认为准，界面效果由本人真机验收。
+
 ## 2026-12-26 · 底栏通长弹线轨线 + 课表按周调课提示 + 5 Tab 同向左右平滑转场（feishu-mp-tabbar-tt-transition / 1.0.9.83）
 
 - **需求原话**：本机 `miniprogram.feature feishu-mp-tabbar-tt-transition`（`mp-feature-tabbar-tt-transition-card1193`，detail 首行 `[已复述确认: card#1193]`）用户原话三条：①「底部导航栏这个弹线落点，下面的线是一条长的，而不是现在就只有选中的标签页按钮下方的一点点。」②「课程表页下方不论有没有调课，都显示本周有一处按天调课。」③「页面转场，底部导航栏有动画了，但是页面左右切换的并不流畅，切换页面会闪烁加载，滑动换页：用 View Transitions 换页。」按新规 1 直接开工、严禁重复弹复述确认 ask。
