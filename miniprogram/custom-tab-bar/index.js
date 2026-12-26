@@ -1,5 +1,5 @@
 /*
- * 自定义 tabBar —— 双图层图标 + 实例路由初始化（2026-09-25 闪烁修复）
+ * 自定义 tabBar —— 双图层图标 + 实例路由初始化 + 弹线落点动效（v1.0.9.82）
  *
  * 两个历史 bug 的根因：
  * ① 「文字先变色、图标后变色」：旧实现用 <app-icon variant="on/off">，variant 一变
@@ -29,26 +29,21 @@ const LIST = TABS.map(t => {
   return Object.assign({}, t, { srcOff: off.data || '', srcOn: on.data || '' });
 });
 
-/* ============ 液态指示器几何（v0.7.14 第 6 轮：整体缩小一号 + 指示器满格） ============
+/* ============ 「弹线落点」指示器几何（v1.0.9.82 改版，胶囊几何沿用 v0.7.14 第 6 轮） ============
  * ⚠️ 定位基准不是 750rpx，而是**胶囊自身的内容宽**：
- *   可用宽 = 750 − 2×`SIDE_RPX`，五等分 = 格宽。
- * 第 5 轮（用户「底栏整体宽度收缩，大概我圈出来这么大」）：
- *   按其截图红框实测 ≈502rpx / 屏 750rpx → 取整 **500rpx**（左右各内缩 125rpx）。
- * 第 6 轮（用户「整体都小一点，左右上下，内部图标文字都小一点」）：
- *   内缩 125→**143rpx**、胶囊内容宽 **464rpx**、格宽 **116rpx**；胶囊高 104→92rpx。
- *   ⚠️ `SIDE_RPX` **必须取奇数** —— `750 − 2S` 要能被 5 整除（格宽为整数）；取 143 时
- *   464/5 = 92.8，`normLeft(4)+CELL ≠ BAR_W`，门禁的「零留白」硬断言会失败。
+ *   可用宽 = 750 − 2×`SIDE_RPX`，五等分 = 格宽（116rpx）。
+ *   `SIDE_RPX` 必须与 index.wxss 的 margin 一致，由 check-tabbar-liquid 绑定校验（不写死具体值）。
  *
- * 历史 bug（2026-09-26 用户截图「位置不对」）：曾按 750/4 = 187.5rpx 算，
- *   指示器整体右偏且偏宽，越靠右越明显 —— 最后一格（我的）偏右 84rpx。
- *
- * 零留白口径（第 5 轮第 ② 条：用户「蓝色的遮罩边缘和底栏的边缘不要有留白，
- * 尤其是左边『首页』和右边『我的』」）：
- *   常态**指示器宽度 = 整格宽**（`NORM_W_RPX = CELL_RPX`）→ 首格左缘贴胶囊左缘、
- *   末格右缘贴胶囊右缘，两侧零留白。因此 `normLeft(i) = i × CELL_RPX`，不再有居中偏移。
- *   「先拉长再收拢」的手感改由 **left 预冲**（`OVER_RPX`）承担：stretch 拍先越过目标，
- *   settle 拍回落到格位。首/末格朝外预冲会被胶囊 `overflow: hidden` 沿圆弧裁掉 —— 观感即贴边流动。
- * `SIDE_RPX` 必须与 index.wxss 的 margin 一致，由 check-tabbar-liquid 绑定校验（不写死具体值）。 */
+ * 弹线落点口径（替换原「蓝色液态满格遮罩块」）：
+ *   常态底部是一条宽 `LINE_W_RPX` 的红色弹性弧线，**格内居中**于选中格
+ *   （`lineLeft(i) = i×CELL_RPX + (CELL_RPX − LINE_W_RPX)/2`），末端落点圆点轻微弹跳；
+ *   切换时 stretch 拍把弹线从起点格**拉伸**到目标格（宽度 = 两格全跨距 + `OVER_RPX` 预冲，
+ *   像被拉长的橡皮筋），settle 拍收拢回目标格并挂 `@keyframes tabLandDot` 播落点回弹震动。
+ *   预冲是**双向镜像对称**的：向右切时右缘越过目标 `OVER_RPX`、左缘锚在起点格；
+ *   向左切时左缘越过目标 `OVER_RPX`（`lineLeft(0)-14=22>=0` 绝不越界）、右缘锚在起点格右沿。
+ *   故 `stretchWidth` 恒为 `|lineLeft(i)-lineLeft(from)| + LINE_W_RPX + OVER_RPX`，与方向无关；
+ *   先拉伸再回弹由 `left` 预冲 + `width` 拉伸收拢 + settle 弹簧 overshoot 曲线共同构成；
+ *   `IND_MS` 与 wxss `.stretch` 时长绑定。 */
 /**
  * 底栏底部留白兜底（2026-09-29，需求①「安卓底栏贴着屏幕底」）
  * ------------------------------------------------------------
@@ -65,13 +60,16 @@ const TABBAR_LIFT_PX = 32;
 const SIDE_RPX = 85;                    // 与 index.wxss `.tabbar { margin: 0 85rpx 6rpx }` 一致（须为奇数）
 const BAR_W_RPX = 750 - SIDE_RPX * 2;   // 胶囊内容宽 580rpx
 const CELL_RPX = BAR_W_RPX / 5;         // 116rpx（五等分）
-const NORM_W_RPX = CELL_RPX;            // 常态宽 = 整格宽（两侧零留白）
-const OVER_RPX = 14;                    // 拉伸拍前缘预冲：先越过目标 14rpx，settle 拍回落
+const LINE_W_RPX = 44;                  // 落点弹线常态宽（格内居中，简约细弧线）
+const OVER_RPX = 14;                    // 拉伸拍末端预冲（先越过目标 14rpx，settle 拍回落）
 const IND_MS = 140;                     // stretch 拍时长（与 index.wxss .tab-ind.stretch left 时长一致）
 
-const normLeft = (i) => Math.round(i * CELL_RPX);
-/** 拉伸拍：朝移动方向越过目标 OVER_RPX（首/末格朝外时由胶囊 overflow 裁掉，观感为贴边流动） */
-const stretchLeft = (i, from) => Math.round(i * CELL_RPX + (i >= from ? OVER_RPX : -OVER_RPX));
+/** 常态落点：弹线格内居中于第 i 格（覆盖本格中心，左右对称不贴边） */
+const lineLeft = (i) => Math.round(i * CELL_RPX + (CELL_RPX - LINE_W_RPX) / 2);
+/** 拉伸拍左缘：向右(i>from)锚在起点格，向左(i<from)向目标方向预冲 OVER_RPX（lineLeft(0)-14=22>=0 不越界） */
+const stretchLeft = (i, from) => (i < from ? lineLeft(i) - OVER_RPX : lineLeft(from));
+/** 拉伸拍宽度：双向镜像对称 = 全跨距 + OVER_RPX 预冲；原地(i===from)轻拉伸 LINE_W_RPX+OVER_RPX */
+const stretchWidth = (i, from) => Math.abs(lineLeft(i) - lineLeft(from)) + LINE_W_RPX + OVER_RPX;
 
 /* ============ 跨页指示器交接（v0.7.15） ============
  * 病灶（2026-09-26 用户截图 + 口述「四个按钮两两相邻之间点击有动画，但从首页直接点我的，
@@ -127,8 +125,8 @@ Component({
     tabbarPad: 0,
     dot: false,              // 值日 tab 红点（有待确认事项）
     list: LIST,
-    indLeft: 0,              // 液态指示器位置（rpx）
-    indWidth: NORM_W_RPX,    // 液态指示器宽度（rpx）—— 恒为整格宽
+    indLeft: lineLeft(0),    // 弹线落点位置（rpx，格内居中）
+    indWidth: LINE_W_RPX,    // 弹线落点宽度（rpx）—— 常态 = 落点弧线宽
     indCls: ''               // '' = 无过渡（初始定位/回退）；'stretch' → 'settle' 两拍
   },
   lifetimes: {
@@ -160,8 +158,8 @@ Component({
       this.setData({
         active: h ? h.to : this.data.active,
         indCls: '',
-        indLeft: normLeft(h ? h.from : this.data.active),
-        indWidth: NORM_W_RPX
+        indLeft: lineLeft(h ? h.from : this.data.active),
+        indWidth: LINE_W_RPX
       });
     },
     detached() {
@@ -171,24 +169,25 @@ Component({
     }
   },
   methods: {
-    /** 液态指示器两拍移动：stretch 拍预冲越过目标 → settle 拍回落格位（微回弹）。
+    /** 弹线落点两拍移动：stretch 拍从起点格拉伸到目标格（+ 预冲）→ settle 拍收拢回落格位。
      *  连续点击续接：CSS transition 从当前插值位置起播，中途改目标不跳变；
      *  只需清掉上一轮未播完的 settle 定时器，避免旧拍覆盖新拍。
      *  @param {number} index 目标格
-     *  @param {number} from  起拍格（决定预冲方向） */
+     *  @param {number} from  起拍格（决定拉伸区间与预冲方向） */
     _indMove(index, from) {
       if (this._indTimer) { clearTimeout(this._indTimer); this._indTimer = null; }
+      const f = typeof from === 'number' ? from : index;
       this.setData({
         indCls: 'stretch',
-        indLeft: stretchLeft(index, typeof from === 'number' ? from : index),
-        indWidth: NORM_W_RPX
+        indLeft: stretchLeft(index, f),
+        indWidth: stretchWidth(index, f)
       });
       this._indTimer = setTimeout(() => {
         this._indTimer = null;
         this.setData({
           indCls: 'settle',
-          indLeft: normLeft(index),
-          indWidth: NORM_W_RPX
+          indLeft: lineLeft(index),
+          indWidth: LINE_W_RPX
         });
       }, IND_MS);
     },
@@ -202,7 +201,7 @@ Component({
       if (!url) return;
       INSTANCES.forEach((inst) => {
         if (inst === this || inst._route !== url) return;
-        inst.setData({ active: to, indCls: '', indLeft: normLeft(from), indWidth: NORM_W_RPX });
+        inst.setData({ active: to, indCls: '', indLeft: lineLeft(from), indWidth: LINE_W_RPX });
       });
     },
 
@@ -272,7 +271,7 @@ Component({
       const i = this.data.list.findIndex(x => x.url === curRoute);
       if (i >= 0 && this.data.active !== i) {
         if (this._indTimer) { clearTimeout(this._indTimer); this._indTimer = null; }
-        this.setData({ active: i, indCls: '', indLeft: normLeft(i), indWidth: NORM_W_RPX });
+        this.setData({ active: i, indCls: '', indLeft: lineLeft(i), indWidth: LINE_W_RPX });
       }
     },
 
@@ -296,17 +295,17 @@ Component({
          *  在离场实例上置位等于没置（旧实现的弹跳同样被页面切换吃掉了）。
          */
         this.setData(
-          { active: index, popIndex: index, indCls: '', indLeft: normLeft(h.from), indWidth: NORM_W_RPX },
+          { active: index, popIndex: index, indCls: '', indLeft: lineLeft(h.from), indWidth: LINE_W_RPX },
           () => this._indMove(index, h.from)
         );
         return;
       }
 
-      if (this.data.active === index && this.data.indLeft === normLeft(index) && this.data.indWidth === NORM_W_RPX) {
+      if (this.data.active === index && this.data.indLeft === lineLeft(index) && this.data.indWidth === LINE_W_RPX) {
         return;
       }
       if (this._indTimer) { clearTimeout(this._indTimer); this._indTimer = null; }
-      this.setData({ active: index, indCls: '', indLeft: normLeft(index), indWidth: NORM_W_RPX });
+      this.setData({ active: index, indCls: '', indLeft: lineLeft(index), indWidth: LINE_W_RPX });
     }
   }
 });

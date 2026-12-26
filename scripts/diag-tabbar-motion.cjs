@@ -9,19 +9,21 @@
  *   → 不播。真机靠 `syncActive` 消费跨页交接时置的 `popIndex`（→ `.poping`）来起播，
  *   所以入场动画必须挂在 `.poping` 驱动的 `@keyframes` 上（创建/挂 class 即播）。
  *
- * 本回路测四件事（确定性、秒级、无需真机）：
+ * 本回路测五件事（确定性、秒级、无需真机）：
  *   S1 同实例切 class（旧预览模型）：目标项文字 opacity 中间帧数 + 图标 x 漂移
  *   S2 跨页换实例（真机模型，带 .poping）：同上
  *   H2 落地实例首帧 active / indLeft 是否错位（JS 层，沙箱跑真实 index.js）
  *   H3 页面级入场动画是否会在回访重播（静态层）
+ *   H5 弹线落点跨页换实例中间帧（v1.0.9.82，起点格 → stretch 拉长 → settle 收拢，JS 层真跑）
  *
- * 判据（绿 = 三处症状全部消除）：
+ * 判据（绿 = 症状全部消除）：
  *   S2 中间帧 > 0    → 跨页换实例也能播出入场动画（否则「文字直接出来」）
  *   图标 x 漂移 < 2px → 未选中项图标不随文字显隐左右重排（否则「闪一下」）
  *   H3 lite 无 opacity → 回访不再整页重新淡入（⑧ v1.0.8.37 修复）
+ *   H5 三拍齐全且 stretch width > 常态 → 弹线跨页拉伸回弹全程可见（否则「瞬移」）
  *
- * H2 只报告、不参与退出码：它是指示器跨页交接的既有设计（必须从起点格滑过来），
- * 已用「图标 off→on 交叉淡入」缓解首帧错位，但 active/indLeft 不同格本身是滑动的必要条件。
+ * H2 只报告、不参与退出码：它是弹线跨页交接的既有设计（必须从起点格弹过来），
+ * 已用「图标 off→on 交叉淡入」缓解首帧错位，但 active/indLeft 不同格本身是弹线的必要条件。
  *
  * 用法：node scripts/diag-tabbar-motion.cjs
  * 退出码：0 = 底栏侧无症状（绿）；1 = 复现用户症状（红）；2 = 回路自身异常
@@ -97,7 +99,7 @@ try {
     clearTimeout: () => {},
     wx: { switchTab: () => {} }
   };
-  const themeStub = { themeClass: () => 't-light', mount: () => {}, unmount: () => {} };
+  const themeStub = { themeClass: () => 't-light', rootClass: () => 't-light', mount: () => {}, unmount: () => {} };
   const src = js
     .replace(/^\s*(?:const|let|var)\s+[^\n]*?=\s*require\([^\n]*\)\s*;?\s*$/gm, '')
     .replace(/\bsetTimeout\b/g, 'sandbox.setTimeout')
@@ -112,7 +114,9 @@ try {
 
   const sideV = Number((/SIDE_RPX\s*=\s*(\d+)/.exec(js) || [])[1]);
   const cell = (750 - sideV * 2) / 5;
-  const nL = (i) => Math.round(i * cell);
+  const lw = Number((/LINE_W_RPX\s*=\s*(\d+)/.exec(js) || [])[1]);
+  // v1.0.9.82 弹线落点：第 0 格不是 cell 左沿 0，而是格内居中的 lineLeft(0)=36rpx（与 index.js 同源）
+  const lineLeft = (i) => Math.round(i * cell + (cell - lw) / 2);
   const mk = (route) => {
     const inst = { data: JSON.parse(JSON.stringify(def.data)), sets: [], cbs: [], _route: route };
     inst.setData = (o, cb) => {
@@ -129,11 +133,92 @@ try {
   const landing = mk('/pages/mine/index');
   def.lifetimes.attached.call(landing);
   const a = landing.data.active, l = landing.data.indLeft;
-  firstFrameMismatch = (a === 4 && l === nL(0));
+  firstFrameMismatch = (a === 4 && l === lineLeft(0));
   firstFrameDetail = '首帧 active=' + a + '（文字/图标已在第 ' + a + ' 格就位）'
-    + '，indLeft=' + l + 'rpx（指示器第 ' + Math.round(l / cell) + ' 格）';
+    + '，indLeft=' + l + 'rpx（指示器停在第 0 格 lineLeft(0)=' + lineLeft(0) + 'rpx，待三拍弹过去）';
 } catch (e) {
   firstFrameDetail = '沙箱异常：' + e.message;
+}
+
+/* ---------- ②b H5：弹线落点「跨页换实例」中间帧（v1.0.9.82，离线真跑） ----------
+ * 弹线落点改版后，指示器不是匀速平移，而是「起点格 → stretch 拉长覆盖 from→to → settle
+ * 收拢回落点格并挂 .settle 播圆点弹跳」三拍。真机切换 = 换实例，本回路用真实 index.js
+ * 回放「首页(0) → 我的(4)」的跨页交接，确认中间帧（stretch 拍 width > 常态）真实存在，
+ * 而不是首帧直接画在终点（瞬移）。 */
+const elastic = { green: false, detail: '' };
+try {
+  const timers = [];
+  const sandbox = {
+    setTimeout: (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length; },
+    clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].cleared = true; },
+    wx: { switchTab: () => {} }
+  };
+  const themeStub5 = { themeClass: () => 't-light', rootClass: () => 't-light', mount: () => {}, unmount: () => {} };
+  const src = js
+    .replace(/^\s*(?:const|let|var)\s+[^\n]*?=\s*require\([^\n]*\)\s*;?\s*$/gm, '')
+    .replace(/\bsetTimeout\b/g, 'sandbox.setTimeout')
+    .replace(/\bclearTimeout\b/g, 'sandbox.clearTimeout')
+    .replace(/\bwx\./g, 'sandbox.wx.')
+    + '\nsandbox.INSTANCES = INSTANCES;'
+    + '\nsandbox.setHandoff = (h) => { HANDOFF = h; };';
+  let def = null;
+  const Component = (d) => { def = d; };
+  new Function('sandbox', 'get', 'getApp', 'Component', 'theme', '"use strict";' + src)(
+    sandbox, () => ({ data: '' }), () => null, Component, themeStub5);
+  const sideV = Number((/SIDE_RPX\s*=\s*(\d+)/.exec(js) || [])[1]);
+  const cell = (750 - sideV * 2) / 5;
+  const lw = Number((/LINE_W_RPX\s*=\s*(\d+)/.exec(js) || [])[1]);
+  const ov = Number((/OVER_RPX\s*=\s*(\d+)/.exec(js) || [])[1]);
+  const lL = i => Math.round(i * cell + (cell - lw) / 2);
+  // 双向镜像对称：拉伸宽度恒 = 全跨距 + OVER_RPX（与方向无关），左缘向左切时预冲至 lineLeft(i)-ov
+  const sL = (i, f) => (i < f ? lL(i) - ov : lL(f));
+  const sW = (i, f) => Math.abs(lL(i) - lL(f)) + lw + ov;
+  const mk = (route, active) => {
+    const inst = { data: JSON.parse(JSON.stringify(def.data)), sets: [], cbs: [], _route: route };
+    inst.data.active = active;
+    inst.data.indLeft = lL(active);
+    inst.setData = (o, cb) => { Object.assign(inst.data, o); inst.sets.push(o); if (typeof cb === 'function') inst.cbs.push(cb); };
+    ['_indMove', '_preplace', 'onChange', '_takeHandoff', '_syncActiveFromRoute', 'syncActive']
+      .forEach(k => { inst[k] = def.methods[k]; });
+    inst._currentRoute = () => route;
+    return inst;
+  };
+  const home = mk('/pages/home/index', 0), mine = mk('/pages/mine/index', 4);
+  sandbox.INSTANCES.add(home); sandbox.INSTANCES.add(mine);
+  /* —— 向右跨页 0->4（首页点我的）—— */
+  home.onChange({ currentTarget: { dataset: { index: 4 } } });
+  mine.sets.length = 0;
+  mine.syncActive(4);
+  const beat1 = mine.sets[0] || {};
+  mine.cbs.splice(0).forEach(f => f());
+  const beat2 = mine.sets[1] || {};
+  const t1 = timers[timers.length - 1];
+  if (t1 && t1.ms === 140) t1.fn();
+  const beat3 = mine.sets[2] || {};
+  const rightOk = beat1.indCls === '' && beat1.indLeft === lL(0)
+    && beat2.indCls === 'stretch' && beat2.indLeft === sL(4, 0) && beat2.indWidth === sW(4, 0) && beat2.indWidth > lw
+    && beat3.indCls === 'settle' && beat3.indLeft === lL(4) && beat3.indWidth === lw;
+  /* —— 向左跨页 4->0（我的点首页）—— */
+  sandbox.setHandoff(null);
+  mine.data.active = 4; mine.data.indLeft = lL(4);
+  home.data.active = 0; home.data.indLeft = lL(0);
+  home.sets.length = 0; home.cbs.length = 0;
+  mine.onChange({ currentTarget: { dataset: { index: 0 } } });
+  home.sets.length = 0;
+  home.syncActive(0);
+  home.cbs.splice(0).forEach(f => f());
+  const lBeat2 = home.sets[1] || {};
+  const t2 = timers[timers.length - 1];
+  if (t2 && t2.ms === 140) t2.fn();
+  const lBeat3 = home.sets[2] || {};
+  const leftOk = lBeat2.indCls === 'stretch' && lBeat2.indLeft === sL(0, 4) && lBeat2.indWidth === sW(0, 4)
+    && lBeat2.indWidth === sW(4, 0) && lBeat3.indCls === 'settle' && lBeat3.indLeft === lL(0) && lBeat3.indWidth === lw;
+  elastic.green = rightOk && leftOk;
+  elastic.detail = '向右 0->4：起点 left=' + beat1.indLeft + ' → stretch left=' + beat2.indLeft + '/width=' + beat2.indWidth
+    + 'rpx → settle left=' + beat3.indLeft + '；向左 4->0：stretch left=' + lBeat2.indLeft + '/width=' + lBeat2.indWidth
+    + 'rpx（左缘预冲 ' + ov + 'rpx、与向右等宽）→ settle left=' + lBeat3.indLeft + 'rpx（挂 .settle 播圆点弹跳）';
+} catch (e) {
+  elastic.detail = '沙箱异常：' + e.message;
 }
 
 /* ---------- ③ 视觉层：浏览器采样文字 opacity + 图标 x 坐标 ---------- */
@@ -166,7 +251,8 @@ function barHtml(active, pop) {
       '<span class="tab-text' + (i===active?' on':'') + '">' + t + '</span></div>';
   }).join('');
   return '<div class="tabbar-wrap t-light"><div class="tabbar">' +
-    '<div class="tab-ind" style="left:' + (active*58) + 'px;width:58px"></div>' + items + '</div></div>';
+    '<div class="tab-ind" style="left:' + (active*58+18) + 'px;width:22px">' +
+    '<div class="tab-elastic-line"></div><div class="tab-landing-dot"></div></div>' + items + '</div></div>';
 }
 function paint(active) {
   document.querySelectorAll('.tab-item').forEach((el,k) => {
@@ -225,7 +311,8 @@ window.__test = {
 };
 `;
 const initBar = `<div class="tabbar-wrap t-light"><div class="tabbar">
-    <div class="tab-ind" style="left:0px;width:58px"></div>
+    <div class="tab-ind" style="left:18px;width:22px">
+      <div class="tab-elastic-line"></div><div class="tab-landing-dot"></div></div>
     ${TEXTS.map((t, i) => `<div class="tab-item${i === 0 ? ' on' : ''}" data-i="${i}">
       <div class="tab-icon-box"><span style="display:block;width:19px;height:19px;border-radius:5px;background:#9db4d8"></span></div>
       <span class="tab-text${i === 0 ? ' on' : ''}">${t}</span></div>`).join('')}
@@ -265,15 +352,23 @@ function findChrome() {
     ? '🔴 红 → 每切一次 Tab 整页内容重新淡入（"闪一下"）'
     : '🟢 绿 → 回访内容始终可见，只有极轻上浮'));
 
-  console.log('\n【H2 落地实例首帧错位】（只报告，属指示器跨页交接既有设计）');
+  console.log('\n【H2 落地实例首帧错位】（只报告，属弹线跨页交接既有设计）');
   console.log('  ' + firstFrameDetail);
   console.log('  判定：' + (firstFrameMismatch
-    ? '存在 → 文字已在新格、指示器还在起点格（随后两拍滑过去）' : '未发现'));
+    ? '存在 → 文字已在新格、弹线还在起点格（随后三拍拉伸回弹过去）' : '未发现'));
+
+  console.log('\n【H5 弹线落点跨页换实例中间帧】（v1.0.9.82，首页 → 我的）');
+  console.log('  ' + elastic.detail);
+  console.log('  判定：' + (elastic.green
+    ? '🟢 绿 → 起点格 → stretch 拉长 → settle 收拢并播圆点弹跳，跨页全程可见'
+    : '🔴 红 → 跨页换实例丢失弹线拉伸中间帧（退化成瞬移）'));
 
   const chrome = findChrome();
   if (!chrome || !fs.existsSync(PW)) {
     console.log('\n[SKIP] 无头浏览器不可用，H1/H4 未测');
-    process.exit(0);
+    console.log('  H5 判定：' + (elastic.green
+      ? '🟢 绿（离线弹线中间帧回放通过）' : '🔴 红（跨页弹线中间帧丢失）'));
+    process.exit(elastic.green ? 0 : 1);
   }
   const { chromium } = require(PW);
   const browser = await chromium.launch({ executablePath: chrome, headless: true });
@@ -321,7 +416,7 @@ function findChrome() {
   const noTextAnim = (s2.mid === 0);
   const reflow = (Math.max(s1.drift, s2.drift) > 2);
   const h3bGreen = !paExtractOk || (headMid > 0 && workMid === 0);
-  const green = !noTextAnim && !reflow && !pageFlash && h3bGreen;
+  const green = !noTextAnim && !reflow && !pageFlash && h3bGreen && elastic.green;
   console.log('\n────── 结论 ──────');
   if (green) {
     console.log('  🟢 绿：跨页换实例也能播出入场动画；图标 x 恒定；回访不再整页淡入。');
@@ -333,6 +428,7 @@ function findChrome() {
     console.log('     修复方向：入场用 @keyframes + .poping（创建即播）；文字绝对定位不占位；回访去掉透明淡入。');
   }
   console.log('  H2=' + (firstFrameMismatch ? '存在（既有跨页交接设计，已用图标交叉淡入缓解）' : '无')
-    + '  H3=' + (pageFlash ? '红' : '绿'));
+    + '  H3=' + (pageFlash ? '红' : '绿')
+    + '  H5=' + (elastic.green ? '绿' : '红'));
   process.exit(green ? 0 : 1);
 })().catch((e) => { console.error('回路异常：' + (e && e.stack ? e.stack : e)); process.exit(2); });

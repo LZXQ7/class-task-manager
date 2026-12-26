@@ -201,7 +201,10 @@ page {
   --tabbar-edge: rgba(255, 255, 255, 0.72);
   --tabbar-shadow: 0 8rpx 28rpx rgba(29,33,41,0.14);
   --tabbar-highlight: inset 0 1rpx 0 rgba(255, 255, 255, 0.95);
-  /* 底栏当前 tab 的指示块（custom-tab-bar 引用；原来只在组件里写浅色兜底 ⇒ 深色一直是浅色） */
+  /* 「弹线落点」底栏红色弹线/圆点/选中文字（custom-tab-bar 引用；深浅双真源，防只靠浅色兜底） */
+  --tab-line: #F53F3F;
+  --tab-line-glow: rgba(245, 63, 63, 0.18);
+  /* 值日页轨道选中块沿用旧令牌（与本版底栏改版无关，保留零回归） */
   --tab-ind: rgba(51, 112, 255, 0.22);
   --tab-ind-edge: rgba(255, 255, 255, 0.6);
 
@@ -336,6 +339,8 @@ page {
   --tabbar-edge: rgba(200, 215, 245, 0.22);
   --tabbar-shadow: 0 8rpx 28rpx rgba(0,0,0,0.45);
   --tabbar-highlight: inset 0 1rpx 0 rgba(200, 215, 245, 0.08);
+  --tab-line: #FF6B6B;
+  --tab-line-glow: rgba(255, 107, 107, 0.22);
   --tab-ind: rgba(77, 139, 255, 0.24);
   --tab-ind-edge: rgba(200, 215, 245, 0.14);
 

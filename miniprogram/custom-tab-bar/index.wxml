@@ -2,11 +2,14 @@
      使「胶囊下沿 ~ 屏幕底」的距离与 iPhone 一致（见 index.js 顶部注释）。 -->
 <view class="tabbar-wrap {{tClass}}" style="padding-bottom:{{tabbarPad}}px">
   <view class="tabbar">
-    <!-- 液态指示器（v0.7.14）：独立胶囊背景在标签间移动，先拉长再收拢 + 微回弹。
-         放在 tab-item 之前 = 天然垫底，不遮文字、不拦命中（tab-item 自己 z-index:1）。
-         left/width 由 JS 按「胶囊内容宽四等分」算出（不是 750rpx 四等分），
-         stretch/settle 两拍换速（见 index.js）。 -->
-    <view class="tab-ind {{indCls}}" style="left:{{indLeft}}rpx;width:{{indWidth}}rpx"></view>
+    <!-- 弹线落点（v1.0.9.82）：底部红色弹性弧线从旧选中格弹向新选中格，
+         先拉伸再回弹，落点小圆点轻微弹跳震动；放在 tab-item 之前 = 天然垫底，
+         不遮文字、不拦命中（tab-item 自己 z-index:1）。
+         left/width 由 JS 按「胶囊内容宽五等分」算出，stretch/settle 两拍换速（见 index.js）。 -->
+    <view class="tab-ind {{indCls}}" style="left:{{indLeft}}rpx;width:{{indWidth}}rpx">
+      <view class="tab-elastic-line" />
+      <view class="tab-landing-dot" />
+    </view>
     <view data-pressable
       wx:for="{{list}}"
       wx:key="key"

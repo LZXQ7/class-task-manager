@@ -65,11 +65,13 @@ const T = {
 
 // 各图标的颜色变体（key 用于文件名与 icons.js 索引）
 const SPECS = [
-  ['tab-home', { off: '#C9CDD4', on: '#3370FF' }, 'home'],
-  ['tab-timetable', { off: '#C9CDD4', on: '#3370FF' }, 'timetable'],
-  ['tab-duty', { off: '#C9CDD4', on: '#3370FF' }, 'duty'],
-  ['tab-mine', { off: '#C9CDD4', on: '#3370FF' }, 'mine'],
-  ['tab-classinfo', { off: '#C9CDD4', on: '#3370FF' }, 'classinfo'],
+  /* 5 个 tab 的 on 态随「弹线落点」底栏统一改红 #F53F3F（零新增图标文件/零体积增量）；
+     nav-bar 返回首页图标同步为红色，与底栏首页选中态呼应 */
+  ['tab-home', { off: '#C9CDD4', on: '#F53F3F' }, 'home'],
+  ['tab-timetable', { off: '#C9CDD4', on: '#F53F3F' }, 'timetable'],
+  ['tab-duty', { off: '#C9CDD4', on: '#F53F3F' }, 'duty'],
+  ['tab-mine', { off: '#C9CDD4', on: '#F53F3F' }, 'mine'],
+  ['tab-classinfo', { off: '#C9CDD4', on: '#F53F3F' }, 'classinfo'],
   ['bell', { orange: '#FF7D00', brand: '#3370FF', gray: '#86909C' }, 'bell'],
   ['check-circle', { green: '#00B42A' }, 'checkCircle'],
   /* ⚠️ 变体集合必须**覆盖所有调用方写过的 variant**，否则 get() 会静默回落到

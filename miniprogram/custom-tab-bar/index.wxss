@@ -1,4 +1,7 @@
-/* ============ 悬浮式底栏（v0.7.14 重做 · 液态玻璃） ============
+/* ============ 悬浮式底栏（v1.0.9.82 · 弹线落点，胶囊沿用 v0.7.14 液态玻璃） ============
+ * 选中装饰由「蓝色液态满格遮罩块」改版为「底部红色弹性弧线 + 落点小圆点」：
+ * 切换时弧线从旧格拉伸到新格（先拉长再回弹），落点圆点轻微弹跳震动；
+ * 图标/文字同步改红与弹线协调，浅色半透明胶囊 + 线性图标保持简约干净。
  * 参考 pidanai.com 顶部导航的「液态玻璃」：悬浮胶囊 + 背景模糊 + 亮边高光 + 柔和投影。
  * · 不再是一条通底白栏 —— 容器透明、且 `pointer-events: none`，只有胶囊本身可点，
  *   胶囊四周（含上方）的空白区点击直接透传给页面内容；
@@ -73,36 +76,19 @@
   background-image: none;
   background-attachment: scroll;
 }
-/* ============ 液态 Tab 指示器（2026-09-26 / v0.7.14 重做） ============
- * 截图①（Liquid Tab Indicator）口径：
- *  · 保持标签文字、按钮位置和命中区稳定，让**独立的指示背景**在标签之间移动；
- *  · 前后边缘运动节奏不同，形成「先拉长、再收拢」的轮廓，最后轻微回弹 ——
- *    不是固定宽度背景匀速平移；
- *  · 连续点击时从**当前可见位置与形态**续接（CSS transition 天然从当前插值起播，
- *    中途改 left/width 不会跳变），最终跟随最后一次有效选择；
- *  · 内容切换不等装饰动画（switchTab 与指示器并行，互不等待）。
- *
- * v0.7.14 第 5 轮改口径：**指示器宽度 = 整格宽**，常态两侧与胶囊边缘零留白。
- * 用户第 ② 条：「蓝色的遮罩边缘和底栏的边缘不要有留白，尤其是左边『首页』和右边『我的』」。
- * 因此不再「宽度小于格子、格内居中」——常态就是 left = i×格宽、width = 格宽，
- * 首格左缘贴胶囊左缘、末格右缘贴胶囊右缘。格宽由 JS 下发（第 6 轮 = 116rpx）。
- * 「先拉长再收拢」的手感改由 **left 预冲** 承担（见 index.js OVER_RPX）：
- * stretch 拍先越过目标 OVER_RPX，settle 拍再回落到格位。首/末格预冲方向朝外时会被
- * 胶囊的 `overflow: hidden` 沿圆弧裁掉 —— 观感正是「贴着边缘流动」，不会露白。
- */
-/* ⚠️ 高度必须与底栏等高（top:0 + bottom:0 自动铺满），**不许写死 height**：
- * 写死会在胶囊高度调整时留下「上方空白」——用户 2026-09-26 反馈的就是这个现象。
- * 圆角 46rpx = 胶囊半径，四角与胶囊同心，落在第一 / 最后一格时不会顶出圆角。 */
-/* ============ v1.0.8.36 第 2 轮：竖排上浮 + 内缩胶囊 ============
- * 用户第 2 轮反馈：① 切页闪一下 ② 文字直接出来没动画 ③ 要「图标上浮、下方显示文字」。
- * 诊断回路 scripts/diag-tabbar-motion.cjs 判红后确认两处根因：
- *   · 真机每个 Tab 页是**独立 tabBar 实例**，切换 = 换实例 —— 新实例首帧 .on 就挂着，
- *     CSS transition 没有「0→1」的状态跃迁，根本不会播（预览里同实例切 class 才播）；
- *   · 上一版横排展开时，选中项文字撑宽会把整排图标左右挤动 —— 这就是「闪一下」。
- * 本节点仍由 JS 按等分格位下发 left/width —— check-tabbar-liquid 的全部几何断言
- * （零留白、预冲、跨页交接）保持有效；视觉层由 ::after 画内缩块，滑动/两拍不动。
- * 上下内缩 8→4rpx：竖排要塞「上浮图标 + 下方文字」两段，8rpx 会把文字挤到贴边。
- */
+/* ============ 「弹线落点」指示器（v1.0.9.82 改版） ============
+ *  · 底部一条红色弹性弧线 + 末端落点小圆点，替代原蓝色液态满格遮罩块（.tab-ind::after 已移除）；
+ *  · 常态弧线格内居中（LINE_W_RPX=44，由 JS 下发 lineLeft），简约干净；
+ *  · 切换时 stretch 拍把弧线从起点格拉长到目标格（width 覆盖 from→to + 双向预冲，scaleY 压平显张力），
+ *    settle 拍收拢回目标格并挂 @keyframes 播弹簧回弹 + 落点圆点弹跳震动；
+ *  · 连续点击从当前插值续接（CSS transition），内容切换不等装饰动画（switchTab 与弹线并行）。
+ * · 92rpx 胶囊内垂直坐标分层（从胶囊底 0 向上，单位 rpx，严格不重叠、不压字）：
+ *     弧线 [4,10]（回弹峰值顶沿 11.68）/ 圆点 [11,17]（弹跳峰值顶沿 18.3）
+ *     / 文字 [20,44]（bottom:20 + line-height:24）/ 选中图标 [47,85]（上浮 -20，峰值 [49,87]）。
+ *   静息弧线顶沿 10、圆点峰值顶沿 18.3 均 <= 文字下沿 20；圆点与弧线上下相离 1rpx 不叠团；
+ *   图标底沿 47 > 文字顶沿 44 留 3rpx 间隙，峰值顶沿 87 距胶囊顶 5rpx 不顶出。
+ * ⚠️ 高度必须与底栏等高（top:0 + bottom:0 自动铺满），**不许写死 height**；
+ * 圆角 46rpx = 胶囊半径，四角与胶囊同心。 */
 .tab-ind {
   position: absolute;
   top: 0;
@@ -111,36 +97,77 @@
   background: transparent;
   z-index: 0;
 }
-.tab-ind::after {
-  content: '';
+/* 弹性红色弧线：底部微拱细线 [4,10]rpx、两端渐隐，stretch 拉平、settle 弹簧回弹（顶沿峰值 11.68rpx <= 文字下沿 20rpx） */
+.tab-elastic-line {
   position: absolute;
-  left: 8rpx;
-  right: 8rpx;
-  top: 4rpx;
+  left: 0;
+  right: 0;
   bottom: 4rpx;
-  /* 30rpx 而非 42rpx（=半高正圆）：正圆在底部 6rpx 处可用宽只剩约 42rpx，
-     装不下「课程表」3 字 60rpx —— 文字会压在圆弧外（上一轮「贴边紧」的竖排版）。
-     30rpx 仍有明显圆头，但底部平直段够宽，文字完整落在高亮块内。 */
-  border-radius: 30rpx;
-  background: var(--tab-ind, rgba(51, 112, 255, .22));
-  box-shadow: inset 0 1rpx 0 var(--tab-ind-edge, rgba(255, 255, 255, .6));
+  height: 6rpx;
+  border-radius: 50% / 100%;
+  /* 单行声明：多行 linear-gradient 尾随逗号会被 check-wxss 判为漏分号 */
+  background: linear-gradient(90deg, transparent 0%, var(--tab-line, var(--danger, #F53F3F)) 20%, var(--tab-line, var(--danger, #F53F3F)) 80%, transparent 100%);
+  transform-origin: center bottom;
+  transition: transform .14s cubic-bezier(.2, 0, .2, 1);
 }
-/* 深色：选中块要比玻璃轨道「更亮」才读得出浮起（与 segmented 同一口径）。
-   tClass 挂在 .tabbar-wrap 自己身上，故组件内后代选择器能命中。 */
-.tabbar-wrap.t-dark {
-  --tab-ind: rgba(96, 150, 255, .34);
-  --tab-ind-edge: rgba(200, 215, 245, .14);
+/* 末端落点小圆点：[11,17]rpx 位于弧线上方（与弧线 [4,10] 相离 1rpx 不叠团）、弹跳峰值 18.3rpx <= 文字下沿 20rpx。
+   常态 opacity:1 —— 冷启动 / 二级页返回 / 切失败回退 / reduced-motion 下静态可见（M5）；
+   仅 stretch 拉伸期隐藏、settle 落位期随 .settle 挂类即播 @keyframes（跨页换实例也一定播，不依赖 transition 跃迁） */
+.tab-landing-dot {
+  position: absolute;
+  left: 50%;
+  bottom: 11rpx;
+  width: 6rpx;
+  height: 6rpx;
+  margin-left: -3rpx;
+  border-radius: 50%;
+  background: var(--tab-line, var(--danger, #F53F3F));
+  box-shadow: 0 0 0 2rpx var(--tab-line-glow, rgba(245, 63, 63, .18));
+  opacity: 1;
 }
+/* --tab-line / --tab-line-glow 深浅双真源在 app.wxss 的 .t-light / .t-dark，
+   tClass 挂在 .tabbar-wrap 自己身上故后代选择器继承得到（组件内不再另定义，单值真源 M1） */
 .tab-ind.stretch {
-  transition: left .14s cubic-bezier(.2, 0, .2, 1), width .12s cubic-bezier(.55, 0, .85, .4);
+  transition: left .14s cubic-bezier(.2, 0, .2, 1), width .14s cubic-bezier(.2, 0, .2, 1);
+}
+.tab-ind.stretch .tab-elastic-line {
+  transform: scaleY(.55);
+}
+.tab-ind.stretch .tab-landing-dot {
+  opacity: 0;
+  transform: scale(.4);
 }
 .tab-ind.settle {
-  transition: left .24s cubic-bezier(.32, 1.5, .64, 1), width .22s cubic-bezier(.32, 1.5, .64, 1);
+  transition: left .24s cubic-bezier(.32, 1.5, .64, 1), width .24s cubic-bezier(.32, 1.5, .64, 1);
+}
+.tab-ind.settle .tab-elastic-line {
+  animation: tabLineSpring .26s cubic-bezier(.32, 1.5, .64, 1) both;
+}
+.tab-ind.settle .tab-landing-dot {
+  animation: tabLandDot .28s cubic-bezier(.32, 1.5, .64, 1) both;
+}
+@keyframes tabLineSpring {
+  0%   { transform: scaleY(.55); }
+  55%  { transform: scaleY(1.28); }
+  100% { transform: scaleY(1); }
+}
+@keyframes tabLandDot {
+  0%   { opacity: 0; transform: translateY(2rpx) scale(.5); }
+  45%  { opacity: 1; transform: translateY(-1rpx) scale(1.1); }
+  72%  { opacity: 1; transform: translateY(1rpx) scale(.92); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
   .tab-ind.stretch,
   .tab-ind.settle {
     transition-duration: .01ms;
+  }
+  .tab-ind.settle .tab-elastic-line,
+  .tab-ind.settle .tab-landing-dot {
+    animation: none;
+  }
+  .tab-landing-dot {
+    opacity: 1;
   }
   /* 去位移：图标不上浮、文字不上滑，只留淡入（助理解状态，不制造运动） */
   .tab-item.on .tab-icon-box {
@@ -180,7 +207,7 @@
    而 switchTab 到首次访问的页面要等页面注入 + 首帧，中间有 100~300ms。
    有按下态 → 这点延迟主观上「不存在」；没有 → 用户只看到「点了没反应」。 */
 .tab-item-hover {
-  background: rgba(51,112,255,.05);
+  background: rgba(245,63,63,.06);
   border-radius: 38rpx;
 }
 .tab-item-hover .tab-icon-box {
@@ -194,9 +221,9 @@
   /* 只动 transform：上浮 / 回落走合成层，不触发布局重排 */
   transition: transform .22s cubic-bezier(.23, 1, .32, 1);
 }
-/* 选中项图标上浮，给下方文字腾出位置 */
+/* 选中项图标上浮 -20rpx（[47,85]rpx），给下方文字 [20,44] 腾出 3rpx 间隙 */
 .tab-item.on .tab-icon-box {
-  transform: translateY(-12rpx);
+  transform: translateY(-20rpx);
 }
 /* 双图层叠放（2026-09-25）：off/on 两张内联 base64 同位叠放，只切 opacity。
    变色与文字 transition 同为 .2s、同帧生效 —— 根治「文字先灰、图标后灰」；
@@ -224,7 +251,7 @@
 .tab-item.poping .tab-text.on {
   animation: tabTextReveal .2s cubic-bezier(.23, 1, .32, 1) .06s both;
 }
-/* off→on 交叉淡入：与蓝色块两拍滑动同步起播，缓解诊断回路 H2 的「首帧错位」——
+/* off→on 交叉淡入：与弹线两拍滑动同步起播，缓解诊断回路 H2 的「首帧错位」——
    否则新页实例一出生图标已是蓝色 on 态，而蓝块还在起点格，颜色像「啪」地切了一下。
    两张图全程互补（1→0 / 0→1），中间不会露出空白图标。 */
 .tab-item.poping .tab-icon-off {
@@ -243,8 +270,8 @@
 }
 @keyframes tabIconLift {
   0%   { transform: translateY(0); }
-  72%  { transform: translateY(-14rpx); }
-  100% { transform: translateY(-12rpx); }
+  72%  { transform: translateY(-22rpx); }
+  100% { transform: translateY(-20rpx); }
 }
 @keyframes tabTextReveal {
   0%   { opacity: 0; transform: translateY(8rpx); }
@@ -272,13 +299,13 @@
   display: block;
   left: 0;
   right: 0;
-  bottom: 10rpx;
+  bottom: 20rpx;
   text-align: center;
   opacity: 0;
   transform: translateY(8rpx);
   white-space: nowrap;
   font-size: 20rpx;
-  line-height: 26rpx;
+  line-height: 24rpx;
   color: var(--text-4);
   pointer-events: none;
   transition:
@@ -289,6 +316,6 @@
 .tab-text.on {
   opacity: 1;
   transform: translateY(0);
-  color: var(--brand);
+  color: var(--tab-line, var(--danger, #F53F3F));
   font-weight: 500;
 }
