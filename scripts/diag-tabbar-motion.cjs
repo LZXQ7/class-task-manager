@@ -353,10 +353,10 @@ function findChrome() {
   console.log('【H3 页面级回访淡入】（⑧ 本轮已修）');
   console.log('  onShow 会轮换 lite 类名重播的 Tab 页：' + (replayPages.join('、') || '无'));
   console.log('  两套 lite keyframes 含 opacity：' + (liteHasOpacity ? '是' : '否')
-    + '（v1.0.9.83 改为顺点击方向水平轻滑 ±6px、无错峰无淡入）');
+    + '（v1.0.9.85 顺方向明显横滑 ±40px/.22s、无错峰无淡入）');
   console.log('  判定：' + (pageFlash
     ? '🔴 红 → 每切一次 Tab 整页内容重新淡入（"闪一下"）'
-    : '🟢 绿 → 回访内容始终可见，只有极轻上浮'));
+    : '🟢 绿 → 回访内容始终可见，只有顺方向横滑'));
 
   console.log('\n【H2 落地实例首帧错位】（只报告，属弹线跨页交接既有设计）');
   console.log('  ' + firstFrameDetail);
@@ -369,12 +369,21 @@ function findChrome() {
     ? '🟢 绿 → 起点格 → stretch 拉长 → settle 收拢并播圆点弹跳，跨页全程可见'
     : '🔴 红 → 跨页换实例丢失弹线拉伸中间帧（退化成瞬移）'));
 
+  // v1.0.9.85 H6：通长底线必须是醒目红色系深浅双真源（用户明确「下方的线是红线」）
+  const lt = ((/\.t-light\s*\{[\s\S]*?--tab-track:\s*rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(appWxssSrc) || []).slice(1).map(Number));
+  const dt = ((/\.t-dark\s*\{[\s\S]*?--tab-track:\s*rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(appWxssSrc) || []).slice(1).map(Number));
+  const isRed = (c) => c.length === 3 && c[0] >= 200 && c[0] > c[1] + 100 && c[0] > c[2] + 100;
+  const h6Green = isRed(lt) && isRed(dt);
+  console.log('\n【H6 通长红线（v1.0.9.85）】');
+  console.log('  浅色 --tab-track ' + JSON.stringify(lt) + ' / 深色 ' + JSON.stringify(dt)
+    + '；判定：' + (h6Green ? '🟢 绿 → 醒目红线贯穿 5 Tab' : '🔴 红 → 底线非红色系'));
+
   const chrome = findChrome();
   if (!chrome || !fs.existsSync(PW)) {
     console.log('\n[SKIP] 无头浏览器不可用，H1/H4 未测');
     console.log('  H5 判定：' + (elastic.green
       ? '🟢 绿（离线弹线中间帧回放通过）' : '🔴 红（跨页弹线中间帧丢失）'));
-    process.exit(elastic.green ? 0 : 1);
+    process.exit(elastic.green && h6Green ? 0 : 1);
   }
   const { chromium } = require(PW);
   const browser = await chromium.launch({ executablePath: chrome, headless: true });
@@ -416,15 +425,15 @@ function findChrome() {
   console.log('  S1 最大 x 漂移 ' + s1.drift.toFixed(2) + 'px ／ S2 最大 x 漂移 ' + s2.drift.toFixed(2) + 'px');
   console.log('\n【H3b 页面级回访淡入 · 浏览器逐帧对照】');
   console.log('  改前 HEAD   .st-item opacity 中间帧 ' + headMid + ' 帧');
-  console.log('  工作区      .st-item opacity 中间帧 ' + workMid + ' 帧（恒为 1 = 回访不淡入；水平顺方向轻滑 ±6px）');
+  console.log('  工作区      .st-item opacity 中间帧 ' + workMid + ' 帧（恒为 1 = 回访不淡入；水平顺方向明显滑入 ±40px）');
   console.log('  CSS 片段提取：' + (paExtractOk ? '成功' : '⚠️ 失败，H3b 不参与判定'));
 
   const noTextAnim = (s2.mid === 0);
   const reflow = (Math.max(s1.drift, s2.drift) > 2);
   // v1.0.9.83：回访 lite 已改为顺方向水平轻滑（无 opacity 淡入），HEAD 亦为已修版本，
   // 故判据改为工作区自身契约：0 淡入中间帧 + 水平轻滑 translateX（而非依赖 HEAD 是否旧版）。
-  const h3bGreen = !paExtractOk || (workMid === 0 && /translateX\(-?6px\)/.test(liteKf));
-  const green = !noTextAnim && !reflow && !pageFlash && h3bGreen && elastic.green;
+  const h3bGreen = !paExtractOk || (workMid === 0 && /translateX\(-?40px\)/.test(liteKf));
+  const green = !noTextAnim && !reflow && !pageFlash && h3bGreen && elastic.green && h6Green;
   console.log('\n────── 结论 ──────');
   if (green) {
     console.log('  🟢 绿：跨页换实例也能播出入场动画；图标 x 恒定；回访不再整页淡入。');
@@ -437,6 +446,7 @@ function findChrome() {
   }
   console.log('  H2=' + (firstFrameMismatch ? '存在（既有跨页交接设计，已用图标交叉淡入缓解）' : '无')
     + '  H3=' + (pageFlash ? '红' : '绿')
-    + '  H5=' + (elastic.green ? '绿' : '红'));
+    + '  H5=' + (elastic.green ? '绿' : '红')
+    + '  H6=' + (h6Green ? '绿' : '红'));
   process.exit(green ? 0 : 1);
 })().catch((e) => { console.error('回路异常：' + (e && e.stack ? e.stack : e)); process.exit(2); });

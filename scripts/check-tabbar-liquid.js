@@ -189,6 +189,12 @@ has(wxss, /@keyframes\s+tabLandDot\s*\{[\s\S]*?translateY\(-1rpx\)[\s\S]*?scale\
   if (lightTrack && darkTrack && lightTrack.trim() !== darkTrack.trim()) {
     ok('通长轨线色 --tab-track 在 app.wxss 深浅双真源（' + lightTrack.trim() + ' / ' + darkTrack.trim() + '）');
   } else bad('app.wxss 缺少 --tab-track 深浅双真源（通长轨线深浅主题需各有取值）');
+  // v1.0.9.85：用户明确「底部导航栏下方的线是红线」，通长轨线深浅双真源均须红色系（防退回灰线）
+  const rgbaOf = (s) => ((/rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(s || '') || []).slice(1).map(Number));
+  const isRed = (c) => c.length === 3 && c[0] >= 200 && c[0] > c[1] + 100 && c[0] > c[2] + 100;
+  const lRgb = rgbaOf(lightTrack), dRgb = rgbaOf(darkTrack);
+  if (isRed(lRgb) && isRed(dRgb)) ok('通长轨线深浅双真源均为醒目红色系（与 --tab-line 同色系，用户明确要红线）');
+  else bad('通长轨线不是红色系（' + lightTrack + ' / ' + darkTrack + '）—— 用户明确要红线，不接受灰线');
 }
 has(wxss, /\.tab-text\.on\s*\{[^}]*color:\s*var\(--tab-line,/, '选中文字配色与红色弹线同源（--tab-line）');
 if (!/@media\s*\(prefers-color-scheme/.test(wxss)) ok('深色模式未用 @media prefers-color-scheme');
@@ -592,6 +598,13 @@ console.log('\n── ⑥ 弹线落点变异自证（改坏必红）');
     q(/class="tab-landing-dot"/);
     t(/\.tab-track\s*\{[^}]*left:\s*0[^}]*right:\s*0/);
     t(/\.tab-track\s*\{[^}]*var\(--tab-track,/);
+    // 变异信号源与防护目标同一集合（M2 第 5 条）：组件兜底红 + app.wxss 深浅双真源红
+    const fb = ((/\.tab-track\s*\{[^}]*var\(--tab-track,\s*rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(s) || []).slice(1).map(Number));
+    const appSrc = read('miniprogram/app.wxss');
+    const lt = ((/\.t-light\s*\{[\s\S]*?--tab-track:\s*rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(appSrc) || []).slice(1).map(Number));
+    const dt = ((/\.t-dark\s*\{[\s\S]*?--tab-track:\s*rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(appSrc) || []).slice(1).map(Number));
+    const isRed = (c) => c.length === 3 && c[0] >= 200 && c[0] > c[1] + 100 && c[0] > c[2] + 100;
+    if (!(isRed(fb) && isRed(lt) && isRed(dt))) n++;
     if (/\.tab-ind::after/.test(s)) n++;
     t(/\.tab-ind\.stretch \.tab-elastic-line\s*\{[^}]*scaleY\(\.55\)/);
     t(/\.tab-ind\.stretch \.tab-landing-dot\s*\{[^}]*opacity:\s*0[^}]*transform:\s*scale\(\.4\)/);
@@ -621,7 +634,8 @@ console.log('\n── ⑥ 弹线落点变异自证（改坏必红）');
   const muts = [
     ['撤掉通长轨线节点（退回仅选中格下一小段，v1.0.9.83）', () => [wxml.replace('<view class="tab-track" />', ''), wxss, js]],
     ['通长轨线不通长（left:36rpx）', () => [wxml, wxss.replace('.tab-track {\n  position: absolute;\n  left: 0;', '.tab-track {\n  position: absolute;\n  left: 36rpx;'), js]],
-    ['通长轨线丢掉 --tab-track 真源', () => [wxml, wxss.replace('var(--tab-track, rgba(120, 130, 150, 0.28))', 'rgba(120, 130, 150, 0.28)'), js]],
+    ['通长轨线丢掉 --tab-track 真源', () => [wxml, wxss.replace('var(--tab-track, rgba(245, 63, 63, 0.45))', 'rgba(245, 63, 63, 0.45)'), js]],
+    ['通长红线退回浅灰兜底（红线变灰，v1.0.9.85）', () => [wxml, wxss.replace('var(--tab-track, rgba(245, 63, 63, 0.45))', 'var(--tab-track, rgba(120, 130, 150, 0.28))'), js]],
     ['撤掉弹性弧线节点', () => [wxml.replace('<view class="tab-elastic-line" />', ''), wxss, js]],
     ['撤掉落点圆点节点', () => [wxml.replace('<view class="tab-landing-dot" />', ''), wxss, js]],
     ['恢复蓝色遮罩块 .tab-ind::after', () => [wxml, wxss + '\n.tab-ind::after { content: ""; background: var(--tab-ind); }', js]],

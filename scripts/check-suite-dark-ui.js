@@ -1065,13 +1065,13 @@ pr.setData = (o) => { Object.assign(pr.data, o); pr.sets.push(o); }; pr._animPla
 else bad('playReady 已就绪分支没轮换 class：' + JSON.stringify(pr.sets)); const need = ['FULL_MS', 'LITE_MS', 'FULL_Y', 'LITE_Y', 'LITE_X', 'ST_STEP_MS', 'LITE_STEP_MS', 'ST_CAP', 'FULL_TOTAL_MS', 'LITE_TOTAL_MS', 'READY_MS'];
 const miss = need.filter(k => typeof anim[k] !== 'number'); if (!miss.length) ok('导出强度常量：' + need.join(' / ')); else bad('缺少强度常量：' + miss.join(' / ')); if (!miss.length) {
 if (anim.FULL_Y > 0 && anim.FULL_Y <= 12) ok('首次位移 ' + anim.FULL_Y + 'px（存在且 ≤12px，不退回「整页 14px」量级）'); else bad('首次位移应在 1~12px 之间，实得 ' + anim.FULL_Y + 'px');
-if (anim.LITE_X > 0 && anim.LITE_X <= 12 && anim.LITE_X < anim.FULL_Y) ok('回访顺方向水平滑入位移更轻（' + anim.LITE_X + 'px < 首次 ' + anim.FULL_Y + 'px，v1.0.9.83）'); else bad('回访水平位移应在 1~12px 且轻于首次，实得 ' + anim.LITE_X + 'px');
-if (anim.FULL_MS > anim.LITE_MS) ok('首次单块时长大于回访（' + anim.FULL_MS + 'ms > ' + anim.LITE_MS + 'ms）'); else bad('首次单块时长应大于回访');
+if (anim.LITE_X >= 32 && anim.LITE_X <= 48) ok('回访顺方向明显横滑位移（' + anim.LITE_X + 'px，v1.0.9.85 由 6px 升级）'); else bad('回访水平位移应在 32~48px，实得 ' + anim.LITE_X + 'px');
+if (anim.LITE_MS >= 200 && anim.LITE_MS <= 240 && anim.LITE_MS > anim.FULL_MS) ok('回访横滑时长 ' + anim.LITE_MS + 'ms（200~240ms 柔和减速、长于首次 ' + anim.FULL_MS + 'ms，v1.0.9.85）'); else bad('回访横滑时长应在 200~240ms 且长于首次，实得 ' + anim.LITE_MS + 'ms');
 if (anim.LITE_STEP_MS === 0) ok('回访无档位错峰（整体顺方向平滑滑入，取代原上下错峰抖动，v1.0.9.83）'); else bad('回访错峰应为 0（整体平滑滑入），实得 ' + anim.LITE_STEP_MS + 'ms');
 if (anim.ST_CAP >= 2 && anim.ST_CAP <= 7) ok('错峰封顶第 ' + anim.ST_CAP + ' 块'); else bad('ST_CAP 应在 2~5 之间，实得 ' + anim.ST_CAP); const fTotal = anim.FULL_MS + (anim.ST_CAP - 1) * anim.ST_STEP_MS;
 const lTotal = anim.LITE_MS + (anim.ST_CAP - 1) * anim.LITE_STEP_MS; if (anim.FULL_TOTAL_MS === fTotal && anim.LITE_TOTAL_MS === lTotal) ok('总时长自洽（首次 ' + fTotal + 'ms / 回访 ' + lTotal + 'ms）');
 else bad('总时长与「单块 + 错峰×档数」不自洽：' + anim.FULL_TOTAL_MS + ' / ' + anim.LITE_TOTAL_MS); if (anim.FULL_TOTAL_MS <= 460) ok('首次总时长在 460ms 预算内（' + anim.FULL_TOTAL_MS + 'ms）');
-else bad('首次总时长 ' + anim.FULL_TOTAL_MS + 'ms 超出 460ms 预算'); if (anim.READY_MS > 0 && anim.READY_MS <= 600) ok('就绪兜底 READY_MS = ' + anim.READY_MS + 'ms（>0 且 ≤600）'); else bad('READY_MS 应在 1~600ms 之间，实得 ' + anim.READY_MS);
+else bad('首次总时长 ' + anim.FULL_TOTAL_MS + 'ms 超出 460ms 预算'); if (anim.READY_MS > 0 && anim.READY_MS <= 200) ok('就绪兜底 READY_MS = ' + anim.READY_MS + 'ms（v1.0.9.85 收敛至 ≤200ms，去首帧空白闪黑）'); else bad('READY_MS 应在 1~200ms 之间，实得 ' + anim.READY_MS);
 }
 }
 console.log('\n── ② 四个 Tab 页接线'); const css = stripComments(read('miniprogram/app.wxss')); const fixed = fixedClasses(css + '\n' + TABS.map(p => { const f = path.join(MINI, 'pages', p, 'index.wxss');

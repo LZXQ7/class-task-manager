@@ -228,12 +228,15 @@ Component({
       if (this._prefersReducedMotion()) return;
 
       const R = this._reachRadius(x, y);
+      // 2026-12-26 rework-1：揭示底色与 window/app.wxss/theme.json 三处同源
+      // （theme.WINDOW_BG），深色不再写死 #0E1116 露旧黑底（M1）。
+      const theme = require('../../utils/theme');
       this.setData({
         revealShow: true,
         revealX: x,
         revealY: y,
         revealR: 0,
-        revealColor: nextTheme === 'dark' ? '#0E1116' : '#F1F4F9'
+        revealColor: nextTheme === 'dark' ? theme.WINDOW_BG.dark : theme.WINDOW_BG.light
       });
       // 逐帧增大半径直到覆盖全屏；到顶后下一帧摘掉遮罩。
       // 用定时器分段而非 CSS transition：clip-path 逐帧插值在中低端机上更稳，

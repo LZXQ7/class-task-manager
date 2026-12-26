@@ -335,13 +335,17 @@ const revealZCovers = (wxssText) => {
 };
 /** 遮罩色判据（抽成函数：正文与 ⑧ 的变异自证必须复用同一条，否则会出现「变异说抓到、正文却是绿的」） */
 function auditMaskColor(js, darkCss, appCss) {
-  const m = /nextTheme\s*===\s*'dark'\s*\?\s*'(#[0-9a-fA-F]{3,8})'\s*:\s*'(#[0-9a-fA-F]{3,8})'/.exec(js);
+  // 2026-12-26 rework-1：揭示底色同源 utils/theme.WINDOW_BG（与 app.wxss
+  // .t-light/.t-dark 的 background-color 严格同源），不再写死 #0E1116 旧黑底。
+  const m = /revealColor:\s*nextTheme\s*===\s*'dark'\s*\?\s*theme\.WINDOW_BG\.dark\s*:\s*theme\.WINDOW_BG\.light/.exec(js);
   if (!m) return false;
-  const cssDark = /--bg-page\s*:\s*(#[0-9a-fA-F]{3,8})/.exec(darkCss);
+  const themeSrc = read('miniprogram/utils/theme.js');
+  const wt = /WINDOW_BG\s*=\s*\{[^}]*light:\s*'(#[0-9A-Fa-f]{6})'[^}]*dark:\s*'(#[0-9A-Fa-f]{6})'/.exec(themeSrc);
+  const cssDark = /\.t-dark\s*\{[\s\S]*?background-color\s*:\s*(#[0-9a-fA-F]{3,8})/.exec(appCss);
   const cssLight = /\.t-light\s*\{[\s\S]*?background-color\s*:\s*(#[0-9a-fA-F]{3,8})/.exec(appCss);
-  return !!cssDark && !!cssLight &&
-    cssDark[1].toLowerCase() === m[1].toLowerCase() &&
-    cssLight[1].toLowerCase() === m[2].toLowerCase();
+  return !!wt && !!cssDark && !!cssLight &&
+    wt[2].toLowerCase() === cssDark[1].toLowerCase() &&
+    wt[1].toLowerCase() === cssLight[1].toLowerCase();
 }
 const navJsRaw = read('miniprogram/components/nav-bar/index.js');
 const navJs = stripComments(navJsRaw);
@@ -419,21 +423,11 @@ function auditNavBar(js) {
   const playIdx = navJs.indexOf('_playReveal(');
   chk(playIdx > 0, 'nav-bar 有 _playReveal');
   chk(/revealR:\s*0/.test(navJs), '揭示从半径 0 起（先盖住，再揭开）');
-  // 遮罩颜色取**新**主题底色
-  chk(/nextTheme\s*===\s*'dark'\s*\?\s*'#/.test(navJs), '遮罩颜色按「新」主题取（取旧色会在揭开瞬间闪一次色差）');
-  //🔴 遮罩色是 app.wxss `background-color` 的**手工副本**（不能写 var()：
-  //    遮罩要的是「盖住时那个纯色」，用带渐变的层去盖会露出渐变 ⇒ 揭开会闪）。
-  //    代价是改了背景色它不会跟着变 ⇒ 这里钉死一致性。
-  const maskDark = /nextTheme\s*===\s*'dark'\s*\?\s*'(#[0-9a-fA-F]{3,8})'\s*:\s*'(#[0-9a-fA-F]{3,8})'/.exec(navJs);
-  if (maskDark) {
-    const cssDark = /--bg-page\s*:\s*(#[0-9a-fA-F]{3,8})/.exec(darkBody);
-    const cssLightBg = /\.t-light\s*\{[\s\S]*?background-color\s*:\s*(#[0-9a-fA-F]{3,8})/.exec(appWxss);
-    chk(!!cssDark && cssDark[1].toLowerCase() === maskDark[1].toLowerCase(),
-      '遮罩深色色值 = .t-dark 的 --bg-page（' + maskDark[1] + ' vs ' + (cssDark ? cssDark[1] : '?') + '）');
-    chk(!!cssLightBg && cssLightBg[1].toLowerCase() === maskDark[2].toLowerCase(),
-      '遮罩浅色色值 = .t-light 的 background-color（' + maskDark[2] + ' vs ' + (cssLightBg ? cssLightBg[1] : '?') + '）');
-  } else bad('读不出遮罩色值（nextTheme === "dark" ? "#xxx" : "#yyy"）');
-  chk(auditMaskColor(navJs, darkBody, appWxss), '遮罩色一致性判据全过（auditMaskColor）');
+  // 遮罩颜色取**新**主题底色，且同源 utils/theme.WINDOW_BG（rework-1 三处同源）
+  chk(/nextTheme\s*===\s*'dark'\s*\?\s*theme\.WINDOW_BG\.dark/.test(navJs), '遮罩颜色按「新」主题取且同源 theme.WINDOW_BG（取旧色会在揭开瞬间闪一次色差）');
+  chk(/revealColor:\s*nextTheme\s*===\s*'dark'\s*\?\s*theme\.WINDOW_BG\.dark\s*:\s*theme\.WINDOW_BG\.light/.test(navJs),
+    '遮罩深浅色值同源 theme.WINDOW_BG（不再写死 #0E1116 露旧黑底）');
+  chk(auditMaskColor(navJs, darkBody, appWxss), '遮罩色与 WINDOW_BG / .t-light / .t-dark background-color 三处同源（auditMaskColor）');
 
   // ④ 定位铁律：fixed 祖先链不能有 filter/backdrop-filter/transform
   //    ⇒ 按钮与 overlay 必须是 .nav 的兄弟节点，不能是它的子节点
@@ -817,12 +811,12 @@ console.log('\n── ⑧ 变异自证（内存副本，不落盘）');
     '变异 7：揭示层 z-index 压到全仓最高浮层之下 → 被抓住');
   chk(revealZCovers(navWxss), '好样本：源码原样盖得住所有浮层（不误报）');
 
-  // 判据八：遮罩色与 app.wxss 的底色脱钩（改了背景色它不跟着变 ⇒ 揭开时闪色差）
-  const maskRe = /nextTheme\s*===\s*'dark'\s*\?\s*'(#[0-9a-fA-F]{3,8})'\s*:\s*'(#[0-9a-fa-fA-F]{3,8})'/;
-  const drift = navJs.replace(maskRe, (m, d) => m.replace(d, '#123456'));
+  // 判据八：遮罩色退回写死 #0E1116 旧黑底（与 theme.WINDOW_BG / app.wxss 底色脱钩 ⇒ 揭开时闪色差）
+  const maskRe = /revealColor:\s*nextTheme\s*===\s*'dark'\s*\?\s*theme\.WINDOW_BG\.dark\s*:\s*theme\.WINDOW_BG\.light/;
+  const drift = navJs.replace(maskRe, "revealColor: nextTheme === 'dark' ? '#0E1116' : '#F1F4F9'");
   chk(drift !== navJs, '变异 8 的锚点命中源码（锚点漂移 ⇒ 这一组自证是假的，先修锚点）');
   chk(!auditMaskColor(drift, darkBody, appWxss),
-    '变异 8：遮罩深色色值与 --bg-page 脱钩 → 被抓住');
+    '变异 8：遮罩深色色值退回写死 #0E1116（与 WINDOW_BG 脱钩）→ 被抓住');
 }
 
 /* ============================================================

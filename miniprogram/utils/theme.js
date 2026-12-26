@@ -12,10 +12,30 @@
 const { DARK_MODE_ENABLED } = require('./config');
 
 const KEY = 'theme_mode';
+/* 窗口底层背景色（v1.0.9.85 根治 5 Tab 切换瞬间黑闪，rework-1 三处同源）：
+ * 与 app.wxss 的 .t-light{background-color:#F1F4F9} / .t-dark{background-color:#0B0E13}
+ * 及 theme.json 的 light/dark backgroundColor + navigationBarBackgroundColor 严格同源。
+ * 此前 theme.json 窗口底色是 #0E1116，且从未调用 wx.setBackgroundColor 同步当前 resolved
+ * 主题 —— 系统深色或原生 switchTab 切换 5 个独立 WebView 瞬间，窗口底层会露出 #0E1116
+ * 深黑底，与页面极光底色不一致 ⇒ 肉眼一瞬间「闪黑」。
+ * 改为静态首帧三处同源 + 每页 mount / setTabBar / 主题初始化 / 每次切换 / 回前台时
+ * 按 resolved 同步窗口底色，首帧即与页面同色。 */
+const WINDOW_BG = { light: '#F1F4F9', dark: '#0B0E13' };
 let listeners = [];
 let currentMode = 'system';
 let resolved = 'light';
 let inited = false;
+
+/** 按当前 resolved 主题同步窗口背景色（含上/下拉回弹区），不支持环境 try/catch 降级。 */
+function syncBackgroundColor() {
+  try {
+    if (!wx.setBackgroundColor) return;
+    const hex = resolved === 'dark' ? WINDOW_BG.dark : WINDOW_BG.light;
+    wx.setBackgroundColor({ backgroundColor: hex, backgroundColorTop: hex, backgroundColorBottom: hex });
+  } catch (e) {
+    console.warn('[theme] 窗口底色同步降级', e);
+  }
+}
 
 /**
  * 读手机系统当前外观（'dark' | 'light'）。
@@ -72,6 +92,7 @@ function init() {
   if (inited) return resolved;
   inited = true;
   loadMode();
+  syncBackgroundColor();
   try {
     if (wx.onThemeChange) {
       wx.onThemeChange((res) => {
@@ -81,6 +102,7 @@ function init() {
         // 仅「跟随系统」时才随系统翻转；手动覆盖不受系统影响
         if (currentMode === 'system') {
           resolved = res && res.theme === 'dark' ? 'dark' : 'light';
+          syncBackgroundColor();
           notify();
         }
       });
@@ -98,6 +120,7 @@ function setMode(mode) {
   currentMode = mode;
   try { wx.setStorageSync(KEY, mode); } catch (e) { /* ignore */ }
   resolve();
+  syncBackgroundColor();
   notify();
   return resolved;
 }
@@ -114,6 +137,7 @@ function resync() {
   if (!DARK_MODE_ENABLED || currentMode !== 'system') return resolved;
   const before = resolved;
   resolve();
+  syncBackgroundColor();
   if (resolved !== before) notify();
   return resolved;
 }
@@ -197,6 +221,10 @@ const mounted = [];   // 已挂载的页面实例（用 onUnload 摘除）
 function mount(page) {
   if (!page || !page.setData) return resolved;
   unmount(page);                       // 重复挂载（热重载 / onLoad 重入）先清一次
+  /* 2026-12-26 rework-1：wx.setBackgroundColor 是**当前页级** API，5 Tab 间 switchTab
+     不触发 App.onShow，setMode 后切新 Tab 走 mount 时必须在此同步窗口底色，
+     否则新 WebView 首帧仍露 theme.json 旧黑底（M1/M3）。 */
+  syncBackgroundColor();
   try {
     page.setData({ tClass: rootClass() });
   } catch (e) { /* ignore */ }
@@ -219,6 +247,8 @@ function unmount(page) {
 
 module.exports = {
   KEY,
+  WINDOW_BG,
+  syncBackgroundColor,
   init,
   loadMode,
   getSystemTheme,

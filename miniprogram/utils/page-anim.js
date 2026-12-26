@@ -5,18 +5,20 @@ const LITE_CLS = ['pa-lite-a', 'pa-lite-b'];
 
 /** 强度常量：app.wxss 里的数值必须与之相同（门禁比对） */
 const FULL_MS = 180;      // 首次：单块动画时长
-const LITE_MS = 140;      // 回访：单块动画时长（更短）
+const LITE_MS = 220;      // 回访：顺方向横滑时长（v1.0.9.85 由 140 升到 220ms，柔和减速更顺滑）
 const FULL_Y = 8;         // 首次：上浮位移（px）
 const LITE_Y = 5;         // 首次上浮参考量（回访已改顺方向水平滑入，见 LITE_X）
-const LITE_X = 6;         // 回访：顺点击方向轻幅水平滑入位移（px，与 app.wxss translateX 一致）
+const LITE_X = 40;        // 回访：顺点击方向明显横滑位移（px，约 375px 屏宽 10.7%，与 app.wxss translateX 一致）
 const ST_STEP_MS = 36;    // 首次：相邻块错峰（ms）
 const LITE_STEP_MS = 0;   // 回访：无档位错峰（整体顺方向平滑滑入，v1.0.9.83）
 const ST_CAP = 7;         // 错峰封顶块数：第 8 块及以后与第 7 块同拍
 const FULL_TOTAL_MS = FULL_MS + (ST_CAP - 1) * ST_STEP_MS;   // 396
-const LITE_TOTAL_MS = LITE_MS + (ST_CAP - 1) * LITE_STEP_MS; // 296
+const LITE_TOTAL_MS = LITE_MS + (ST_CAP - 1) * LITE_STEP_MS; // 220
 
-/** 「就绪」最长等待（ms）：到点无论如何都播，绝不把页面留在 pa-hold（空白）里 */
-const READY_MS = 400;
+/** 「就绪」最长等待（ms）：到点无论如何都播，绝不把页面留在 pa-hold（空白）里。
+ *  v1.0.9.85 由 400 收敛到 160ms：窗口底色已与页面同源（theme.syncBackgroundColor），
+ *  首帧骨架可见，缩短 pa-hold 空白窗口，消除首次切入瞬间的闪黑/空白再弹出。 */
+const READY_MS = 160;
 
 /** 旧立即播（保留给单测）：首次只标记不 setData，回访轮换 animSeq 重播。 */
 function play(page) {

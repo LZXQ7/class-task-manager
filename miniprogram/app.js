@@ -255,6 +255,9 @@ App({
     // 🔴 2026-11-11：系统在后台被切了深浅色时，微信未必补发 wx.onThemeChange，
     //    回前台重核一次，否则「自动」档会卡在旧主题（resync 只在真变了才通知页面）。
     try { theme.resync(); } catch (e) { /* 主题不可用不该拖垮回前台 */ }
+    // 窗口底层底色同步（v1.0.9.85）：回前台/切页后按当前 resolved 主题对齐窗口背景，
+    // 根治原生 switchTab 切换 5 个 WebView 瞬间露出 theme.json 深色 #0E1116 黑底（M1 单一真源在 theme.js）。
+    try { theme.syncBackgroundColor(); } catch (e) { console.warn('[app] 窗口底色同步跳过', e); }
   },
 
   /** 节流式身份重校（唯一实现）：App.onShow 与四 tab 页 onShow 都调（要返回值）。
@@ -599,6 +602,10 @@ App({
    */
   setTabBar(index) {
     this.globalData.tabIndex = index;
+    /* 2026-12-26 rework-1：wx.setBackgroundColor 为当前页级 API，switchTab 不触发
+       App.onShow，切 Tab 时在此同步一次窗口底色（theme.js mount 同源兜底），
+       保证 5 Tab 每次切换后窗口底色对齐当前 resolved 主题（M1/M3）。 */
+    try { theme.syncBackgroundColor(); } catch (e) { console.warn('[app] 切页窗口底色同步跳过', e); }
     const pages = (typeof getCurrentPages === 'function' && getCurrentPages()) || [];
     const cur = pages.length ? pages[pages.length - 1] : null;
     if (!cur || typeof cur.getTabBar !== 'function') return;
