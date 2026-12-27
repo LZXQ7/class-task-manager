@@ -52,7 +52,7 @@ need('gateLeaveNav', /\/pkg-affairs\/leave\/index\?tab=approve/.test(methods.lea
 need('gateSwapNav', /globalData\.openApps = true/.test(methods.swapNav) && /wx\.switchTab/.test(methods.swapNav) && /globalData\.openApps = false/.test(methods.swapNav) && /wx\.showToast/.test(methods.swapNav));
 need('gateWxmlCard', /wx:if="\{\{showActionCard\}\}"/.test(S.wxml)); need('gateWxmlRows', /bindtap="onActionLeave"/.test(S.wxml) && /bindtap="onActionSwap"/.test(S.wxml));
 need('gateWxmlRefresh', /bindtap="onActionRefresh"/.test(S.wxml) && /失败·重试/.test(S.wxml)); need('gateWxss', /\.act-card\s*\{/.test(S.wxss) && /\.act-row\s*\{/.test(S.wxss) && /\.act-num\s*\{/.test(S.wxss));
-const doc = fs.readFileSync(path.join(ROOT, 'DECISIONS.md'), 'utf8'); need('gateDecision', doc.indexOf('## 2026-11-30 · 首页班委行动卡') >= 0
+const doc = fs.readFileSync(path.join(ROOT, 'DECISIONS.md'), 'utf8') + '\n' + (() => { try { return fs.readFileSync(path.join(ROOT, 'docs/archive/DECISIONS-2026-11-30-to-12-20.md'), 'utf8'); } catch (e) { return ''; } })(); need('gateDecision', doc.indexOf('## 2026-11-30 · 首页班委行动卡') >= 0
     && doc.indexOf('`miniprogram/pages/home/index.wxml`') >= 0);
 return bad; }
 const problems = audit(SRC); if (!problems.length) console.log('  ✓ 班委行动卡门禁：数字来源 / 门控 / 并发 / 失败保留 / 直达入口 / 0 待办隐藏 全部在位'); else { console.log('  ✗ 班委行动卡门禁未通过（' + problems.length + ' 项）：');

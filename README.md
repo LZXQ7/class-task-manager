@@ -34,11 +34,12 @@
 
 ```
 .
-├── miniprogram/              # 小程序前端源码（Stage 4B 起：1 主包 + 3 分包，见 app.json）
+├── miniprogram/              # 小程序前端源码（1 主包 + 4 分包，见 app.json）
 │   ├── pages/                # 主包 6 页：home, timetable, duty, mine, classinfo, bind
 │   ├── pkg-manage/           # 分包：roster, attendance, attendance-history, classes, manual, speech
 │   ├── pkg-affairs/          # 分包：notice, leave, fee, doc, webview
 │   ├── pkg-tools/            # 分包：tool-lottery, tool-shuffle, tool-aa
+│   ├── pkg-review/           # 分包（1.0.9.86 起）：自习室（习概期末复习助手 12 模块）
 │   ├── components/           # 自定义组件（avatar-tag 等）
 │   ├── utils/                # config.js（APP_VERSION 常量）、各类工具
 │   └── data/                 # 静态数据（timetable.js 等）
@@ -142,7 +143,7 @@ node scripts/deploy-admin-web.js
 | `bash scripts/check_closeout.sh` | 发版收尾复核（D1–D7 七项：版本常量 / 文档 / 门禁 / 深色 / 审核后关闭等） |
 | `node scripts/check-<xxx>.js` | 单门口禁（批跑红时**必须单跑复核**） |
 
-门禁覆盖 201 个检查脚本（`scripts/check-*.js`，由 `run_all_gates.sh` 自动发现，Stage 3 套件合并后实数）：页面注册、wxss 官方 wcsc 真编译、
+门禁覆盖 228 个检查脚本（`scripts/check-*.js`，由 `run_all_gates.sh` 自动发现，2026-12-27 实测）：页面注册、wxss 官方 wcsc 真编译、
 云函数触发器覆盖、班级数据隔离、权限委托、AI 预算、admin-web 网关前缀 / 导入 DDL、HTML 课表解析器、
 代码铁律（`check-code-iron-rules`）等。
 
@@ -235,7 +236,7 @@ git status -sb && git add <改动文件> && git commit -m "..." && git tag vx.y.
 | `docs/用户协议与隐私政策.md` / `docs/隐私保护指引-填写说明.md` | 合规 |
 | `docs/备案-服务内容备注文案.md` | ICP 备案 |
 | `docs/AI 一键生成值日表-提示词与配置说明.md` | AI 排班提示词 |
-| `docs/archive/` | 冷归档：MVP 产品/需求/设计稿、历史 HANDOFF/DECISIONS/RELEASE-STATUS、脱敏更新日志（仅供查史，非现役口径） |
+| `docs/archive/` | 冷归档：MVP 产品/需求/设计稿、历史 HANDOFF/DECISIONS/RELEASE-STATUS、早期动效审计稿 `animation-audit-v0.7.14.md`、脱敏更新日志（仅供查史，非现役口径） |
 
 版本细节见根目录 `CHANGELOG.md`；交接状态见 `HANDOFF.md`。
 

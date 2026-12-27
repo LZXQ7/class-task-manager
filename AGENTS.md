@@ -1,5 +1,5 @@
 # AGENTS.md · 本仓库唯一热入口（≤80 行）
-> 状态真源 `HANDOFF.md`【主线状态】；复发规则 `RULES-RECURRENCE.md`（M1~M6 六节齐全，严禁删节）；逐条口径 `DECISIONS.md`（需求原话/我理解的口径/触发文件/确认结果）；过程细节 `.workbuddy/memory/DETAILS.md`、`.workbuddy/memory/MEMORY-DETAIL.md`。换会话先读本文件 + `PROGRESS.md` 续做。
+> 状态真源 `HANDOFF.md`【主线状态】；复发规则 `RULES-RECURRENCE.md`（M1~M6 六节齐全，严禁删节）；逐条口径 `DECISIONS.md`（需求原话/我理解的口径/触发文件/确认结果）；过程细节 `.workbuddy/memory/DETAILS.md`、`.workbuddy/memory/MEMORY-DETAIL.md`。换会话先读本文件，再按 `HANDOFF.md`【主线状态】续做（`PROGRESS.md` 已归档至 `docs/archive/`）。
 > 冷备份 `.workbuddy/archive-ai-templates-20261213/`（旧编辑器模板、旧 CODEBUDDY.md 等 648 文件 + 4 空目录，含 MANIFEST；git 忽略，禁当真源）。本文件取代旧 CODEBUDDY.md 的导航职能。
 
 ## 场景路由（仅本小程序+CloudBase；多余模板不铺）
@@ -17,7 +17,7 @@
 - 登录：先 auth-tool 配 provider，再平台 auth；Web 登录证据 = `auth.getSession()` 的 `data.session`，禁用 getLoginState/getUser；管理登录 ≠ 应用登录；平台 auth 不混用（Web SDK / 小程序 OPENID / Node 验票各归各）。
 - 后端资源先于前端；优先 MCP，缺失则用 tcb CLI 并下次配 MCP；禁建根 `package.json`，禁 `any`/`ts-ignore` 绕过类型；禁空 catch、禁删失败测试换绿；自证静态 + 运行时，跑不了的层明说。
 - 云函数 `common/` 是唯一真源且源码树 0 副本（Stage 4C）：部署前 `node scripts/sync-common.js --for <fn>` 物化、部署后 `--clean` 清理、`--check` 校验零残留，`core` 由 `build-core.js` 装配；部署只 `tcb fn code update`，严禁 `tcb deploy --only functions`（清空 DB_* 凭据）。
-- 首批 10 条代码铁律真源 `scripts/lint-config/` + `scripts/check-code-iron-rules.js`（内存变异自证）：组件属性禁 `id/class/style/slot`；数组默认禁 `()=>[]`；禁空 catch；禁对象重复键；WXSS 禁 `@media prefers-color-scheme`；`var(--*)` 须有真源定义；禁恢复小程序更新日志入口；脚本禁 `tcb deploy --only functions`/`git add -A`；`currentWeek` 下划线入参契约；本文件 ≤80 行且无模板回流。
+- 13 条代码铁律真源 `scripts/lint-config/` + `scripts/check-code-iron-rules.js`（内存变异自证）：组件属性（含分包组件）禁 `id/class/style/slot`；数组默认禁 `()=>[]`；禁空 catch；禁对象重复键；WXSS 禁 `@media prefers-color-scheme`；`var(--*)` 须有真源定义；禁恢复小程序更新日志入口；脚本禁 `tcb deploy --only functions`/`git add -A`；`currentWeek` 下划线入参契约；本文件 ≤80 行且无模板回流；WXML 禁非法 HTML 标签与模板方法调用；HANDOFF 体积/主线版本对齐 config.js，DECISIONS 说明头置顶。
 - 呈现类改动（wxml/wxss、admin-web public、含导航 API 的页面 js）动手前必须在 `DECISIONS.md` 记当日四要素；部署云函数/上传体验版/线上发版/改线上库/删数据/改权限一律先问本人。
 
 ## 版本、门禁与收尾

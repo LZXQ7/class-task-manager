@@ -1,5 +1,8 @@
 {
   "R02": {},
+  "R11": {
+    "miniprogram/pages/duty/index.wxml": 3
+  },
   "R03": {
     "cloudfunctions/adjust/index.js": 3,
     "cloudfunctions/admin-web/lib/mod-config.js": 1,

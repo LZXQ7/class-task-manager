@@ -11,9 +11,9 @@
 module.exports = {
   id: 'code-iron-rules',
   version: 1,
-  ruleIds: ['R01', 'R02', 'R03', 'R04', 'R05', 'R06', 'R07', 'R08', 'R09', 'R10'],
+  ruleIds: ['R01', 'R02', 'R03', 'R04', 'R05', 'R06', 'R07', 'R08', 'R09', 'R10', 'R11', 'R12', 'R13'],
   titles: {
-    R01: '组件 properties 禁 id/class/style/slot',
+    R01: '组件 properties 禁 id/class/style/slot（含分包组件）',
     R02: '数组默认禁 () => []',
     R03: '禁空 catch（存量按文件计数棘轮）',
     R04: '禁对象重复键',
@@ -22,9 +22,18 @@ module.exports = {
     R07: '禁恢复小程序更新日志入口/页/数据',
     R08: '脚本禁全量部署函数与 -A 全量暂存',
     R09: 'admin-web currentWeek 下划线入参契约',
-    R10: 'AGENTS.md ≤80 行且无模板回流'
+    R10: 'AGENTS.md ≤80 行且无模板回流',
+    R11: 'WXML 禁非法 HTML 标签（存量按文件计数棘轮）',
+    R12: 'WXML 模板 {{}} 禁方法调用',
+    R13: '文档结构守卫（HANDOFF 体积/版本对齐、DECISIONS 说明头置顶）'
   },
   forbiddenComponentProps: ['id', 'class', 'style', 'slot'],
+  // R11 非法 HTML 标签（小程序 WXML 只认原生组件，禁 HTML 语义标签）
+  forbiddenWxmlTags: ['span', 'div', 'b', 'p', 'i', 'a', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'tr', 'td', 'th', 'img', 'section', 'article', 'header', 'footer', 'nav', 'main'],
+  // R12 模板内禁调用的方法（WXML 表达式不支持）
+  forbiddenWxmlMethods: ['join', 'map', 'filter', 'reduce', 'forEach', 'slice', 'splice', 'split', 'replace', 'indexOf', 'toFixed', 'toString', 'substring', 'substr', 'charAt', 'concat', 'sort', 'reverse', 'push', 'pop', 'shift', 'unshift', 'some', 'every', 'find'],
+  // R13 文档结构阈值（与 check-neat-text-rules.js N05 同源）
+  handoffMaxBytes: 100 * 1024,
   forbiddenChangelogPaths: [
     'miniprogram/data/changelog.js',
     'scripts/check-changelog-sync.js'
