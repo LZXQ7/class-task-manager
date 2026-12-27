@@ -4,7 +4,7 @@
  * ==============================================================================
  * 真源码加载 data/index.js 与 utils/{core,gen,quiz,blitz,mock,extras,views}.js，
  * 校验 12 板块 / 全量题库 / 考前自适应 SRS / 客观判分与主观采分点 / 模拟组卷 /
- * 类似题生成 / 入口跳转，并跑 7 组内存变异自证（改坏必红，M2）。
+ * 类似题生成 / 入口跳转 / 4 项每日巡检缺陷 Page 交互回放，并跑 26 组内存变异自证（改坏必红，M2）。
  * 用法：node scripts/check-review-algorithms.js
  */
 'use strict';
@@ -259,6 +259,107 @@ function audit(overrides) {
   // 采分点文本字段单一真源 + 答题卡空选判错
   chk(typeof rubric.hitKeywordsText === 'string' && rubric.hitKeywordsText === rubric.hitKeywords.join('、')
     && rubric.missKeywordsText === rubric.missKeywords.join('、'), 'analyzeRubric 预拼 hit/missKeywordsText 单真源');
+  // ⑩ 每日巡检 4 项缺陷真实 Page 交互回放（计时器生命周期 / 防重入 / 概念卡复位 / 展开全部解析）
+  // 缺陷1：闪电战结算态回前台不起表 + 越界 pickBlitz 不崩不脏记账 + 切页/回前台按剩余续计
+  page._switch('blitz');
+  tap('bzStart', { count: '10' });
+  const totalBefore = (page.S.blitz && page.S.blitz.total) || 0;
+  page.uiBlitz.idx = page.uiBlitz.list.length;
+  page.uiBlitz.picked = null;
+  page.onHide();
+  chk(page._blitzTimer === null, '闪电战 onHide 清计时器');
+  page.onShow();
+  chk(page._blitzTimer === null, '闪电战结算态回前台不重启计时器（防 TypeError 崩溃）');
+  chk(B.pickBlitz(page.S, page.uiBlitz, '__TIMEOUT__', NOW) === null
+    && (page.S.blitz && page.S.blitz.total || 0) === totalBefore, 'pickBlitz 越界返回 null 不脏写 S.blitz.total');
+  page._switch('blitz');
+  tap('bzStart', { count: '10' });
+  page.uiBlitz.leftMs = 6200;
+  page.onHide();
+  page.onShow();
+  chk(page._blitzTimer !== null && page.uiBlitz.leftMs === 6200
+    && page.uiBlitz.startAt === NOW - (15000 - 6200), '闪电战回前台按剩余 leftMs 续计（不白嫖重置 15 秒）');
+  page._switch('home');
+  chk(page._blitzTimer === null, '切离 blitz 清计时器');
+  page._switch('blitz');
+  chk(page._blitzTimer !== null && page.uiBlitz.leftMs === 6200, '切回 blitz 恢复计时器且保留剩余时间');
+  page._switch('mock');
+  tap('mockStart');
+  page.uiMock.leftSec = 1200;
+  page._switch('home');
+  chk(page._mockTimer === null, '切离 mock 清计时器');
+  page._switch('mock');
+  chk(page._mockTimer !== null && page.uiMock.leftSec === 1200, '切回 mock 恢复计时器且保留剩余秒数');
+  page.onHide();
+  page.onShow();
+  chk(page._mockTimer !== null, 'mock 回前台恢复计时器');
+  // 缺陷2：客观题空选 toast 拦截 + 提交/自评防重入
+  const objQ = D.QUESTIONS.find((q) => q.type === 'single' || q.type === 'multi');
+  let lastToast = '';
+  page._toast = (m) => { lastToast = String(m || ''); };
+  page.ui.qList = [objQ.id]; page.ui.qIndex = 0; page.ui.submitted = false; page.ui.grading = false; page.ui.selection = [];
+  const objAttemptBefore = (page.S.qStats[objQ.id] && page.S.qStats[objQ.id].attempts) || 0;
+  tap('quizSubmit');
+  chk(page.ui.submitted === false && lastToast.indexOf('请先选择答案') >= 0
+    && ((page.S.qStats[objQ.id] && page.S.qStats[objQ.id].attempts) || 0) === objAttemptBefore,
+  '练习场客观题空选 toast 拦截、不静默判错入错题本');
+  page.ui.selection = objQ.answer.slice();
+  tap('quizSubmit');
+  chk(page.ui.submitted === true && ((page.S.qStats[objQ.id] && page.S.qStats[objQ.id].attempts) || 0) === objAttemptBefore + 1,
+  '练习场客观题选中后正常提交判分');
+  tap('quizSubmit');
+  chk(((page.S.qStats[objQ.id] && page.S.qStats[objQ.id].attempts) || 0) === objAttemptBefore + 1,
+  'quizSubmit 防重入：重复提交不重复记账');
+  const essayQ = D.QUESTIONS.find((q) => q.type === 'essay' || q.type === 'case');
+  page.ui.qList = [essayQ.id]; page.ui.qIndex = 0; page.ui.submitted = false; page.ui.grading = true; page.ui.shortPoints = [];
+  const essayAttemptBefore = (page.S.qStats[essayQ.id] && page.S.qStats[essayQ.id].attempts) || 0;
+  tap('quizGradeShort');
+  chk(page.ui.grading === false && ((page.S.qStats[essayQ.id] && page.S.qStats[essayQ.id].attempts) || 0) === essayAttemptBefore + 1,
+  'quizGradeShort 首次自评正常记账');
+  tap('quizGradeShort');
+  chk(((page.S.qStats[essayQ.id] && page.S.qStats[essayQ.id].attempts) || 0) === essayAttemptBefore + 1,
+  'quizGradeShort 防重入：双击不重复累加 attempts');
+  // 缺陷3：三处跨入口跳概念卡统一复位筛选态
+  const dirtyCards = () => { page.ui.cardCh = 'C99'; page.ui.cardLevel = '3'; page.ui.cardKnown = '2'; page.ui.cardKw = '旧词'; };
+  dirtyCards(); tap('chCards', { id: 'D0' });
+  chk(page.ui.view === 'cards' && page.ui.cardCh === 'D0' && page.ui.cardLevel === 'ALL'
+    && page.ui.cardKnown === 'ALL' && page.ui.cardKw === '', 'chCards 入口复位层级/掌握/关键词筛选');
+  dirtyCards(); tap('quizToCard');
+  const qForCard = C.findAnyQuestion(page.ui.qList[page.ui.qIndex]);
+  chk(page.ui.view === 'cards' && page.ui.cardCh === qForCard.ch && page.ui.cardLevel === 'ALL'
+    && page.ui.cardKnown === 'ALL' && page.ui.cardKw === '', 'quizToCard 入口复位筛选态');
+  dirtyCards();
+  page.data.searchResults = [{ action: { view: 'cards', cardCh: 'ALL', cardKw: '两个结合' } }];
+  tap('searchHit', { i: 0 });
+  chk(page.ui.view === 'cards' && page.ui.cardCh === 'ALL' && page.ui.cardLevel === 'ALL'
+    && page.ui.cardKnown === 'ALL' && page.ui.cardKw === '两个结合', 'searchHit 概念卡命中复位旧筛选并带命中词');
+  // 缺陷4：展开全部清 fold + 未答单选不误标 graded + 展开后可逐题收起
+  page.uiGen = G.defaultUiGen(); page._switch('gen'); tap('gen', { op: 'generate' });
+  const gb = G.gcurrentBatch(page.S, page.uiGen);
+  const anySingle = gb.items.find((s) => G.gqById(s.id).type === 'single');
+  const anyObj = gb.items.find((s) => {
+    const t = G.gqById(s.id).type; return t === 'single' || t === 'multi';
+  });
+  const singleQ = G.gqById(anySingle.id), snapS = G.gMakeSnap(singleQ, page.uiGen);
+  chk(G.gRenderCard(page.S, page.uiGen, singleQ, snapS, 1).graded === false, 'gen.js 未答单选默认不标 graded');
+  page.uiGen.revealed[singleQ.id] = true;
+  chk(G.gRenderCard(page.S, page.uiGen, singleQ, snapS, 1).graded === false
+    && G.gRenderCard(page.S, page.uiGen, singleQ, snapS, 1).showAns === true,
+  'gen.js 未答单选展开解析不误标 graded（picked.length>0 守卫）');
+  page.uiGen.fold[anySingle.id] = true;
+  tap('gen', { op: 'revealAll' });
+  chk(page.uiGen.fold[anySingle.id] === false
+    && gb.items.every((s) => page.uiGen.revealed[s.id] === true), 'revealAll 同步清 fold 并展全部题解析');
+  tap('gen', { op: 'fold', id: anyObj.id });
+  chk(page.uiGen.revealed[anyObj.id] === false
+    && !page.data.gen.cards.find((c) => c.id === anyObj.id).showAns, '展开全部后未提交客观题点收起可收起解析');
+  tap('gen', { op: 'revealAll' });
+  page.uiGen.pick[singleQ.id] = [snapS.answer];
+  tap('gen', { op: 'fold', id: singleQ.id });
+  chk(page.uiGen.fold[singleQ.id] === true, '已答单选用 fold 收起解析');
+  page.uiGen.fold[singleQ.id] = true;
+  tap('gen', { op: 'revealAll' });
+  chk(page.uiGen.fold[singleQ.id] === false, '单题收起后再点展开全部生效');
   const emptyMock = { items: M.startMockItems(C.defaultState()), cur: 0, pick: {}, text: {}, flags: {}, submitted: true, leftSec: 0, paused: false, report: null };
   const emptySheet = M.mockQuestionData(C.defaultState(), emptyMock, 0).sheet[0];
   chk(emptySheet.cls.indexOf('bad') >= 0 && emptySheet.cls.indexOf(' ok') < 0, '答题卡空选交卷判 bad（pk!==\'\' 守卫）');
@@ -266,7 +367,7 @@ function audit(overrides) {
   return { bad, detail: { pool: C.allActivePool().length, nxtInterval: nxt.interval, mockTotal: um.length, batchNo: batch.no } };
 }
 
-console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 17 组内存变异自证）=====');
+console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 26 组内存变异自证）=====');
 const R = audit();
 let pass = 0, fail = 0;
 function report(bad, label) {
@@ -302,7 +403,19 @@ const MUTANTS = [
   ['变异14：analyzeRubric 去掉预拼文本字段', () => mut('utils/core.js', "hitKeywordsText: hitKeywords.join('、'), missKeywordsText: missKeywords.join('、'),", '')],
   ['变异15：views.js blitz 类名退回裸名', () => mut('utils/views.js', "let cls = 'rv-blitz-btn';", "let cls = 'blitz-btn';")],
   ['变异16：mock.js 选项/答题卡类名退回裸名', () => mut('utils/mock.js', "let cls = 'rv-gq-opt';", "let cls = 'gq-opt';")],
-  ['变异17：gen.js 选项类名退回裸名', () => mut('utils/gen.js', "let cls = 'rv-gq-opt';", "let cls = 'gq-opt';")]
+  ['变异17：gen.js 选项类名退回裸名', () => mut('utils/gen.js', "let cls = 'rv-gq-opt';", "let cls = 'gq-opt';")],
+
+  ['变异18：blitz.js 去掉越界守卫', () => mut('utils/blitz.js', '  const q = uiBlitz.list[uiBlitz.idx];\n  if (!q) return null;', '  const q = uiBlitz.list[uiBlitz.idx];')],
+  ['变异19：_syncTimers 去掉 idx<list.length 守卫', () => mut('index.js', 'ub.picked === null && ub.idx < ub.list.length', 'ub.picked === null')],
+  ['变异20：_startBlitzClock(false) 恢复改重置 15 秒', () => mut('index.js', 'this._startBlitzClock(false);', 'this._startBlitzClock(true);')],
+  ['变异21：quizSubmit 去掉防重入', () => mut('index.js', "case 'quizSubmit': {\n        if (this.ui.submitted) return;", "case 'quizSubmit': {")],
+  ['变异22：quizGradeShort 去掉防重入', () => mut('index.js', "case 'quizGradeShort': {\n        if (!this.ui.grading) return;", "case 'quizGradeShort': {")],
+  ['变异23：_openCards 漏清 cardLevel/cardKw', () => mut('index.js', "    this.ui.cardLevel = 'ALL';\n    this.ui.cardKnown = 'ALL';\n    this.ui.cardKw = kw || '';", "    this.ui.cardKnown = 'ALL';")],
+  ['变异24：revealAll 漏清 fold', () => mut('index.js', 'g.revealed[s.id] = true; g.fold[s.id] = false;', 'g.revealed[s.id] = true;')],
+  ['变异25：gen.js 单选 graded 退回仅看 revealed', () => mut('utils/gen.js', 'picked.length > 0 && !!f.revealed[q.id]', '!!f.revealed[q.id]')],
+  ['变异26：case fold 退回只切 fold', () => mut('index.js',
+    "      case 'fold': {\n        const q = G.gqById(ds.id);\n        const isObj = !!q && (q.type === 'single' || q.type === 'multi');\n        const graded = g.mode === 'practice' && isObj && (q.type === 'multi'\n          ? !!g.checked[q.id] : (g.pick[q.id] || []).length > 0 && !!g.revealed[q.id]);\n        if (g.mode === 'practice' && isObj && !graded) g.revealed[ds.id] = !g.revealed[ds.id];\n        else g.fold[ds.id] = !g.fold[ds.id];\n        this._render();\n        return;\n      }",
+    "      case 'fold': g.fold[ds.id] = !g.fold[ds.id]; this._render(); return;")]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {

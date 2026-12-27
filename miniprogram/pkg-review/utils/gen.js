@@ -195,7 +195,7 @@ function gRenderCard(S, uiGen, q, snap, no) {
   const opts = snap.options || q.options || [];
   const picked = f.pick[q.id] || [];
   const isPractice = f.mode === 'practice';
-  const graded = isPractice && isObj && (isMulti ? !!f.checked[q.id] : !!f.revealed[q.id]);
+  const graded = isPractice && isObj && (isMulti ? !!f.checked[q.id] : picked.length > 0 && !!f.revealed[q.id]);
   const showAns = f.mode === 'recite' ? !f.fold[q.id] : (graded ? !f.fold[q.id] : !!f.revealed[q.id]);
   const judge = graded ? gJudge(q, snap, picked) : null;
   const cardOpts = opts.map(function (o, i) {

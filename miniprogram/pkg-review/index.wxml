@@ -425,7 +425,7 @@
           <block wx:if="{{item.isPractice}}">
             <block wx:if="{{item.isObj}}">
               <view wx:if="{{item.graded}}" class="rv-btn-sm" data-act="gen" data-op="redo" data-id="{{item.id}}" catchtap="onTap">↺ 重做本题</view>
-              <view wx:if="{{item.graded}}" class="rv-btn-sm" data-act="gen" data-op="fold" data-id="{{item.id}}" catchtap="onTap">{{item.showAns ? '收起解析' : '展开解析'}}</view>
+              <view wx:if="{{item.graded || item.showAns}}" class="rv-btn-sm" data-act="gen" data-op="fold" data-id="{{item.id}}" catchtap="onTap">{{item.showAns ? '收起解析' : '展开解析'}}</view>
               <view wx:if="{{!item.graded && item.isMulti}}" class="rv-btn-sm" data-act="gen" data-op="submitone" data-id="{{item.id}}" catchtap="onTap">✓ 提交本题</view>
             </block>
             <view wx:else class="rv-btn-sm" data-act="gen" data-op="reveal" data-id="{{item.id}}" catchtap="onTap">{{item.showAns ? '收起参考答案' : '查看参考答案与解析'}}</view>

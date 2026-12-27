@@ -55,18 +55,22 @@ Page({
   onHide() { this._clearTimers(); },
   onShow() {
     if (!this.ui) return;
-    if (this.ui.view === 'blitz' && this.uiBlitz && this.uiBlitz.active && this.uiBlitz.picked === null) {
-      this._startBlitzClock();
-    }
-    if (this.ui.view === 'mock' && this.uiMock && this.uiMock.active && !this.uiMock.submitted && !this.uiMock.paused) {
-      this._startMockClock();
-    }
+    this._syncTimers();
   },
   onUnload() { this._clearTimers(); theme.unmount(this); },
   onBack() { wx.navigateBack(); },
   _clearTimers() {
     if (this._blitzTimer) { clearInterval(this._blitzTimer); this._blitzTimer = null; }
     if (this._mockTimer) { clearInterval(this._mockTimer); this._mockTimer = null; }
+  },
+  _syncTimers() {
+    const ub = this.uiBlitz, um = this.uiMock;
+    if (this.ui.view === 'blitz' && ub && ub.active && ub.picked === null && ub.idx < ub.list.length) {
+      this._startBlitzClock(false);
+    }
+    if (this.ui.view === 'mock' && um && um.active && !um.submitted && !um.paused && um.leftSec > 0) {
+      this._startMockClock();
+    }
   },
 
   _toast(msg) { wx.showToast({ title: String(msg || ''), icon: 'none' }); },
@@ -87,7 +91,15 @@ Page({
     if (v !== 'blitz') { if (this._blitzTimer) { clearInterval(this._blitzTimer); this._blitzTimer = null; } }
     if (v !== 'mock') { if (this._mockTimer) { clearInterval(this._mockTimer); this._mockTimer = null; } }
     this.ui.view = v;
+    this._syncTimers();
     this._render();
+  },
+  _openCards(ch, kw) {
+    this.ui.cardCh = ch || 'ALL';
+    this.ui.cardLevel = 'ALL';
+    this.ui.cardKnown = 'ALL';
+    this.ui.cardKw = kw || '';
+    this._switch('cards');
   },
   _startSession(mode, ch, type, level) {
     const res = Q.startSessionPool(this.S, mode, ch, type, level);
@@ -127,6 +139,8 @@ Page({
           this.ui.qList = [a.singleId]; this.ui.qIndex = 0; this.ui.submitted = false; this.ui.grading = false;
           this.ui.selection = []; this.ui.shortPoints = []; this.ui.shortInput = ''; this.ui.rubricResult = null;
           this.ui.qCorrect = null; this.ui.quizModeLabel = '秒搜直达单题'; this._switch('quiz');
+        } else if (a.view === 'cards') {
+          this._openCards(a.cardCh || 'ALL', a.cardKw || '');
         } else {
           if (a.detailCh) this.ui.detailCh = a.detailCh;
           if (a.cardCh) this.ui.cardCh = a.cardCh;
@@ -157,7 +171,7 @@ Page({
       case 'homeWeak': this.ui.detailCh = ds.id || null; this._switch('map'); return;
       case 'chPick': this.ui.detailCh = ds.id || null; this._render(); return;
       case 'chPractice': this._startSession('chapter', ds.id); return;
-      case 'chCards': this.ui.cardCh = ds.id || 'ALL'; this.ui.cardKnown = 'ALL'; this._switch('cards'); return;
+      case 'chCards': this._openCards(ds.id || 'ALL'); return;
       case 'chSeen': {
         const id = ds.id || this.ui.detailCh;
         if (!id) return;
@@ -226,8 +240,12 @@ Page({
         return;
       }
       case 'quizSubmit': {
+        if (this.ui.submitted) return;
         const q = C.findAnyQuestion(this.ui.qList[this.ui.qIndex]);
         if (!q) return;
+        if ((q.type === 'single' || q.type === 'multi') && !this.ui.selection.length) {
+          this._toast('请先选择答案再提交'); return;
+        }
         const r = Q.submitQuiz(this.S, q, this.ui);
         C.saveState(this.S, wx);
         this._render();
@@ -243,6 +261,7 @@ Page({
         return;
       }
       case 'quizGradeShort': {
+        if (!this.ui.grading) return;
         const q = C.findAnyQuestion(this.ui.qList[this.ui.qIndex]);
         if (!q) return;
         const ok = Q.finalizeQuiz(this.S, q, this.ui.shortPoints.length >= Math.ceil((q.answerText || []).length * 0.6), this.ui);
@@ -259,7 +278,7 @@ Page({
       }
       case 'quizToCard': {
         const q = C.findAnyQuestion(this.ui.qList[this.ui.qIndex]);
-        if (q) { this.ui.cardCh = q.ch; this.ui.cardKnown = 'ALL'; this._switch('cards'); }
+        if (q) this._openCards(q.ch);
         return;
       }
       case 'quizAgain': this._startSession(this.ui.quizMode, this.ui.quizCh, this.ui.quizType, this.ui.quizLevel); return;
@@ -287,7 +306,7 @@ Page({
       case 'bzCh': this._pickBlitz(ds.id || '__TIMEOUT__'); return;
       case 'bzNext': {
         this.uiBlitz.idx++; this.uiBlitz.picked = null;
-        if (this.uiBlitz.idx < this.uiBlitz.list.length) this._startBlitzClock();
+        if (this.uiBlitz.idx < this.uiBlitz.list.length) this._startBlitzClock(true);
         else { if (this._blitzTimer) { clearInterval(this._blitzTimer); this._blitzTimer = null; } }
         this._render();
         return;
@@ -423,14 +442,15 @@ Page({
       active: true, list: r.list, idx: 0, combo: 0, maxCombo: 0, right: 0,
       times: [], picked: null, startAt: Date.now(), leftMs: 15000
     };
-    this._startBlitzClock();
+    this._startBlitzClock(true);
     this._render();
   },
-  _startBlitzClock() {
+  _startBlitzClock(reset) {
     if (this._blitzTimer) { clearInterval(this._blitzTimer); this._blitzTimer = null; }
-    this.uiBlitz.startAt = Date.now(); this.uiBlitz.leftMs = 15000;
+    if (reset !== false) this.uiBlitz.leftMs = 15000;
+    this.uiBlitz.startAt = Date.now() - (15000 - this.uiBlitz.leftMs);
     this._blitzTimer = setInterval(() => {
-      if (!this.uiBlitz.active || this.uiBlitz.picked !== null || this.ui.view !== 'blitz') {
+      if (!this.uiBlitz.active || this.uiBlitz.picked !== null || this.ui.view !== 'blitz' || this.uiBlitz.idx >= this.uiBlitz.list.length) {
         clearInterval(this._blitzTimer); this._blitzTimer = null; return;
       }
       this.uiBlitz.leftMs = Math.max(0, 15000 - (Date.now() - this.uiBlitz.startAt));
@@ -503,7 +523,7 @@ Page({
         this._toast('已提交的客观题 ' + st.done + ' / ' + st.total + '，答对 ' + st.right + ' 题');
         return;
       }
-      case 'revealAll': { const b = G.gcurrentBatch(S, g); if (b) b.items.forEach((s) => { g.revealed[s.id] = true; }); this._render(); return; }
+      case 'revealAll': { const b = G.gcurrentBatch(S, g); if (b) b.items.forEach((s) => { g.revealed[s.id] = true; g.fold[s.id] = false; }); this._render(); return; }
       case 'retry': this._clearGenAnswer(); this._render(); return;
       case 'toggleAll': {
         const b = G.gcurrentBatch(S, g); if (!b) return;
@@ -558,7 +578,16 @@ Page({
         this._render(); return;
       }
       case 'reveal': g.revealed[ds.id] = !g.revealed[ds.id]; this._render(); return;
-      case 'fold': g.fold[ds.id] = !g.fold[ds.id]; this._render(); return;
+      case 'fold': {
+        const q = G.gqById(ds.id);
+        const isObj = !!q && (q.type === 'single' || q.type === 'multi');
+        const graded = g.mode === 'practice' && isObj && (q.type === 'multi'
+          ? !!g.checked[q.id] : (g.pick[q.id] || []).length > 0 && !!g.revealed[q.id]);
+        if (g.mode === 'practice' && isObj && !graded) g.revealed[ds.id] = !g.revealed[ds.id];
+        else g.fold[ds.id] = !g.fold[ds.id];
+        this._render();
+        return;
+      }
       case 'mem': {
         G.gensure(S); S.gen.memorized[ds.id] = !S.gen.memorized[ds.id];
         C.saveState(S, wx); this._render(); return;

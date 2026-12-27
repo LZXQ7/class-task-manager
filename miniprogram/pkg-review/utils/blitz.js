@@ -13,6 +13,7 @@ function pickBlitz(S, uiBlitz, chId, nowMs) {
   const now = nowMs == null ? Date.now() : nowMs;
   if (uiBlitz.picked !== null) return null;
   const q = uiBlitz.list[uiBlitz.idx];
+  if (!q) return null;
   const cost = Math.min(15, (now - uiBlitz.startAt) / 1000);
   uiBlitz.times.push(cost);
   uiBlitz.picked = chId;

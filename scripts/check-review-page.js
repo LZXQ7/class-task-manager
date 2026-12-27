@@ -5,7 +5,8 @@
  * 校验 nav-bar/tClass 深浅双真源、page-meta 完整锁滚、禁 @media prefers-color-scheme 与 ~、
  * 纵向 scroll-view 显式 height、12 板块视图覆盖、setData 仅传当前视图、信息页 2×2「自习室」入口；
  * rework-1 追加 WXML 禁 .join(/<b>/缺 %、16 picker 绑 value+data-opt、rv- 类名一致、
- * 错题跳 chCards、摘抄本唯一 key、JS onShow/claimsCh/clozeAll 与 mock pk 守卫静态契约。
+ * 错题跳 chCards、摘抄本唯一 key、JS onShow/claimsCh/clozeAll 与 mock pk 守卫静态契约；
+ * 1.0.9.87 追加 _syncTimers 单一真源、防重入、_openCards、revealAll/fold 与 blitz/gen 守卫静态契约。
  * 用法：node scripts/check-review-page.js
  */
 'use strict';
@@ -21,17 +22,18 @@ const VIEWS_JS = 'pkg-review/utils/views.js';
 const CORE_JS = 'pkg-review/utils/core.js';
 const MOCK_JS = 'pkg-review/utils/mock.js';
 const GEN_JS = 'pkg-review/utils/gen.js';
+const BLITZ_JS = 'pkg-review/utils/blitz.js';
 const CI_WXML = 'pages/classinfo/index.wxml';
 const CI_WXSS = 'pages/classinfo/index.wxss';
 const CI_JS = 'pages/classinfo/index.js';
-const FILES = [WXML, WXSS, JS, VIEWS_JS, CORE_JS, MOCK_JS, GEN_JS, CI_WXML, CI_WXSS, CI_JS];
+const FILES = [WXML, WXSS, JS, VIEWS_JS, CORE_JS, MOCK_JS, GEN_JS, BLITZ_JS, CI_WXML, CI_WXSS, CI_JS];
 const stripCss = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
 
 function audit(F) {
   const bad = [];
   const chk = (cond, name) => { if (!cond) bad.push(name); };
   const wxml = F[WXML] || '', wxss = F[WXSS] || '', js = F[JS] || '';
-  const viewsJs = F[VIEWS_JS] || '', coreJs = F[CORE_JS] || '', mockJs = F[MOCK_JS] || '', genJs = F[GEN_JS] || '';
+  const viewsJs = F[VIEWS_JS] || '', coreJs = F[CORE_JS] || '', mockJs = F[MOCK_JS] || '', genJs = F[GEN_JS] || '', blitzJs = F[BLITZ_JS] || '';
   const ciWxml = F[CI_WXML] || '', ciWxss = F[CI_WXSS] || '', ciJs = F[CI_JS] || '';
   const css = stripCss(wxss);
 
@@ -96,7 +98,26 @@ function audit(F) {
   chk(/wx:for="\{\{tpl\.claims\}\}" wx:key="idx"/.test(wxml) && /data-key="claim_\{\{item\.idx\}\}_\{\{index\}\}"/.test(wxml), '摘抄本 wx:key 与 cloze key 用唯一 idx');
 
   // ⑧ rework-1 JS 生命周期、状态语义与类名真源静态契约
-  chk(/onShow\(\)\s*\{/.test(js) && /_startMockClock\(\)/.test(js), 'index.js 含 onShow 计时器恢复并复用 _startMockClock');
+  chk(/onShow\(\)\s*\{[\s\S]*?_syncTimers\(\);/.test(js) && /_switch\(v\) \{[\s\S]*?_syncTimers\(\);/.test(js)
+    && /_syncTimers\(\) \{[\s\S]*?_startBlitzClock\(false\)/.test(js) && /_syncTimers\(\) \{[\s\S]*?_startMockClock\(\)/.test(js),
+  'index.js onShow/_switch 共用 _syncTimers 单一真源（blitz false 续计 + mock 恢复）');
+  chk(/ub\.picked === null && ub\.idx < ub\.list\.length/.test(js), '_syncTimers 闪电战续计含 idx<list.length 结算态守卫');
+  chk(/if \(!q\) return null;/.test(blitzJs), 'blitz.js pickBlitz 越界守卫 if (!q) return null');
+  chk(/if \(reset !== false\) this\.uiBlitz\.leftMs = 15000;/.test(js)
+    && /this\.uiBlitz\.startAt = Date\.now\(\) - \(15000 - this\.uiBlitz\.leftMs\);/.test(js),
+  '_startBlitzClock(reset) 参数化且续计按剩余 leftMs 反推 startAt');
+  chk(/case 'quizSubmit': \{\s*if \(this\.ui\.submitted\) return;/.test(js)
+    && /case 'quizGradeShort': \{\s*if \(!this\.ui\.grading\) return;/.test(js),
+  '练习场 quizSubmit/quizGradeShort 防重入守卫');
+  chk(/_openCards\(ch, kw\) \{[\s\S]*?cardLevel = 'ALL';[\s\S]*?cardKnown = 'ALL';[\s\S]*?cardKw = kw \|\| '';/.test(js)
+    && (js.match(/this\._openCards\(/g) || []).length >= 3,
+  '_openCards 单一真源复位筛选并收口三处入口');
+  chk(/g\.revealed\[s\.id\] = true; g\.fold\[s\.id\] = false;/.test(js), 'revealAll 同步清 fold');
+  chk(/picked\.length > 0 && !!f\.revealed\[q\.id\]/.test(genJs), 'gen.js 单选 graded 含 picked.length>0 守卫');
+  chk(/wx:if="\{\{item\.graded \|\| item\.showAns\}\}"[^>]*data-op="fold"/.test(wxml),
+  '练习模式客观题在 item.graded || item.showAns 显示收起/展开解析按钮');
+  chk(/if \(g\.mode === 'practice' && isObj && !graded\) g\.revealed\[ds\.id\] = !g\.revealed\[ds\.id\];/.test(js),
+  'case fold 对未 graded 客观题切换 revealed 保证收起按钮生效');
   chk(/claimsCh: 'ALL'/.test(js) && /'claim_' \+ c\.idx/.test(js), 'defaultUi claimsCh=ALL 且 clozeAll 同步 claim 唯一序号');
   chk(!/return fn\(S, ui, uiGen, uiBlitz, uiMock, nowMs\);/.test(viewsJs) && /case 'blitz': return buildBlitz\(S, ui, uiBlitz\);/.test(viewsJs), 'buildView 显式分发各视图参数（禁 6 参透传）');
   chk(/hitKeywordsText:\s*hitKeywords\.join\('、'\)/.test(coreJs), 'analyzeRubric 预拼 hit/missKeywordsText 单真源');
@@ -106,7 +127,7 @@ function audit(F) {
   return bad;
 }
 
-console.log('===== 门禁 check-review-page（自习室呈现契约 + 18 组内存变异自证）=====');
+console.log('===== 门禁 check-review-page（自习室呈现契约 + 28 组内存变异自证）=====');
 function load() {
   const F = {};
   FILES.forEach((rel) => { F[rel] = read(rel); });
@@ -139,7 +160,18 @@ const MUTANTS = [
   ['变异15：buildView 退回 6 参一律透传', (f) => { f[VIEWS_JS] = f[VIEWS_JS].replace("case 'blitz': return buildBlitz(S, ui, uiBlitz);", "case 'blitz': return buildBlitz(S, ui, uiGen);"); }],
   ['变异16：analyzeRubric 去掉预拼文本字段', (f) => { f[CORE_JS] = f[CORE_JS].replace("hitKeywordsText: hitKeywords.join('、'), missKeywordsText: missKeywords.join('、'),", ''); }],
   ['变异17：mock.js 答题卡去掉 pk 守卫', (f) => { f[MOCK_JS] = f[MOCK_JS].replace("const ok = pk !== '' && (s.answer || qq.answer || '')", "const ok = (s.answer || qq.answer || '')"); }],
-  ['变异18：rv-bold 动态三元退回裸色类名', (f) => { f[WXML] = f[WXML].replace("? 'rv-green' : (item.color === 'gold' ? 'rv-gold' : 'rv-red')", "? 'green' : (item.color === 'gold' ? 'gold' : 'red')"); }]
+  ['变异18：rv-bold 动态三元退回裸色类名', (f) => { f[WXML] = f[WXML].replace("? 'rv-green' : (item.color === 'gold' ? 'rv-gold' : 'rv-red')", "? 'green' : (item.color === 'gold' ? 'gold' : 'red')"); }],
+
+  ['变异19：WXML 收起解析按钮退回仅 graded', (f) => { f[WXML] = f[WXML].replace('wx:if="{{item.graded || item.showAns}}"', 'wx:if="{{item.graded}}"'); }],
+  ['变异20：blitz.js 去掉越界守卫', (f) => { f[BLITZ_JS] = f[BLITZ_JS].replace('  if (!q) return null;\n', ''); }],
+  ['变异21：_syncTimers 去掉 idx<list.length', (f) => { f[JS] = f[JS].replace('ub.picked === null && ub.idx < ub.list.length', 'ub.picked === null'); }],
+  ['变异22：_startBlitzClock(false) 改重置', (f) => { f[JS] = f[JS].replace('this._startBlitzClock(false);', 'this._startBlitzClock(true);'); }],
+  ['变异23：quizSubmit 去掉防重入', (f) => { f[JS] = f[JS].replace("case 'quizSubmit': {\n        if (this.ui.submitted) return;", 'case \'quizSubmit\': {'); }],
+  ['变异24：quizGradeShort 去掉防重入', (f) => { f[JS] = f[JS].replace("case 'quizGradeShort': {\n        if (!this.ui.grading) return;", 'case \'quizGradeShort\': {'); }],
+  ['变异25：_openCards 漏清 cardLevel/cardKw', (f) => { f[JS] = f[JS].replace("    this.ui.cardLevel = 'ALL';\n    this.ui.cardKnown = 'ALL';\n    this.ui.cardKw = kw || '';", "    this.ui.cardKnown = 'ALL';"); }],
+  ['变异26：revealAll 漏清 fold', (f) => { f[JS] = f[JS].replace('g.revealed[s.id] = true; g.fold[s.id] = false;', 'g.revealed[s.id] = true;'); }],
+  ['变异27：gen.js 单选 graded 退回仅 revealed', (f) => { f[GEN_JS] = f[GEN_JS].replace('picked.length > 0 && !!f.revealed[q.id]', '!!f.revealed[q.id]'); }],
+  ['变异28：case fold 退回只切 fold', (f) => { f[JS] = f[JS].replace("if (g.mode === 'practice' && isObj && !graded) g.revealed[ds.id] = !g.revealed[ds.id];", ''); }]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {
