@@ -3,10 +3,12 @@
  * 门禁：自习室（pkg-review）呈现契约、WXML 兼容与 setData 最小载荷守卫 + 内存变异自证（2026-12-27 · card#1217 / rework-1）
  * ==============================================================================
  * 校验 nav-bar/tClass 深浅双真源、page-meta 完整锁滚、禁 @media prefers-color-scheme 与 ~、
- * 纵向 scroll-view 显式 height、12 板块视图覆盖、setData 仅传当前视图、信息页 2×2「自习室」入口；
+ * 纵向 scroll-view 显式 height、12 板块视图覆盖、setData 仅传当前视图；
  * rework-1 追加 WXML 禁 .join(/<b>/缺 %、16 picker 绑 value+data-opt、rv- 类名一致、
  * 错题跳 chCards、摘抄本唯一 key、JS onShow/claimsCh/clozeAll 与 mock pk 守卫静态契约；
- * 1.0.9.87 追加 _syncTimers 单一真源、防重入、_openCards、revealAll/fold 与 blitz/gen 守卫静态契约。
+ * 1.0.9.87 追加 _syncTimers 单一真源、防重入、_openCards、revealAll/fold 与 blitz/gen 守卫静态契约；
+ * 1.0.9.89 校准为信息页 3 格单排缩小布局且已移除 review 入口、「我的」页仅本人真实超管可见
+ * 「自习室」入口与跳转、pkg-review onLoad 同口径守卫。
  * 用法：node scripts/check-review-page.js
  */
 'use strict';
@@ -26,8 +28,23 @@ const BLITZ_JS = 'pkg-review/utils/blitz.js';
 const CI_WXML = 'pages/classinfo/index.wxml';
 const CI_WXSS = 'pages/classinfo/index.wxss';
 const CI_JS = 'pages/classinfo/index.js';
-const FILES = [WXML, WXSS, JS, VIEWS_JS, CORE_JS, MOCK_JS, GEN_JS, BLITZ_JS, CI_WXML, CI_WXSS, CI_JS];
+const MINE_WXML = 'pages/mine/index.wxml';
+const MINE_JS = 'pages/mine/index.js';
+const FILES = [WXML, WXSS, JS, VIEWS_JS, CORE_JS, MOCK_JS, GEN_JS, BLITZ_JS, CI_WXML, CI_WXSS, CI_JS, MINE_WXML, MINE_JS];
 const stripCss = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+/** 按选择器精确抽 CSS 块（锚点含选择器本身，防宽泛词代理假绿 M2） */
+function blockOf(src, sel) {
+  const m = new RegExp('(?:^|\\n)[ \\t]*' + sel.replace(/\./g, '\\.') + '\\s*\\{').exec(src);
+  if (!m) return '';
+  const open = src.indexOf('{', m.index + m[0].length - 1);
+  if (open < 0) return '';
+  let d = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') d++;
+    else if (src[i] === '}' && --d === 0) return src.slice(open, i + 1);
+  }
+  return '';
+}
 
 function audit(F) {
   const bad = [];
@@ -35,6 +52,7 @@ function audit(F) {
   const wxml = F[WXML] || '', wxss = F[WXSS] || '', js = F[JS] || '';
   const viewsJs = F[VIEWS_JS] || '', coreJs = F[CORE_JS] || '', mockJs = F[MOCK_JS] || '', genJs = F[GEN_JS] || '', blitzJs = F[BLITZ_JS] || '';
   const ciWxml = F[CI_WXML] || '', ciWxss = F[CI_WXSS] || '', ciJs = F[CI_JS] || '';
+  const mineWxml = F[MINE_WXML] || '', mineJs = F[MINE_JS] || '';
   const css = stripCss(wxss);
 
   // ① 全站统一 nav-bar 与 tClass 深浅双真源
@@ -78,13 +96,34 @@ function audit(F) {
   chk(/patch\[v\] = V\.buildView\(v,/.test(js) && /this\.setData\(patch\)/.test(js), '_render 仅 setData 当前视图字段');
   chk(/this\.ui\.view = v;/.test(js) && /_switch\(v\)/.test(js), '单页 view 切换编排');
 
-  // ⑥ 信息页第 4 格「自习室」入口 + 2×2 网格
-  chk(/data-key="review"/.test(ciWxml) && /<text class="ci-tool-name">自习室<\/text>/.test(ciWxml), '信息页新增第 4 格「自习室」');
-  chk(/习概 · 期末复习/.test(ciWxml), '「自习室」副标题为「习概 · 期末复习」');
-  chk(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(stripCss(ciWxss)), '小工具网格适配为 2×2');
-  chk(/key === 'review'/.test(ciJs) && /\/pkg-review\/index/.test(ciJs), 'onToolTap 跳转 /pkg-review/index');
+  // ⑥ 信息页小工具 3 格单排缩小布局 + 已移除「自习室」入口（1.0.9.89 card#1241）
+  chk(!/data-key="review"/.test(ciWxml) && !/<text class="ci-tool-name">自习室<\/text>/.test(ciWxml), '信息页已移除「自习室」入口');
+  chk((ciWxml.match(/class="ci-tool"/g) || []).length === 3
+    && /data-key="lottery"/.test(ciWxml) && /data-key="shuffle"/.test(ciWxml) && /data-key="aa"/.test(ciWxml),
+  '信息页小工具保留抽奖/排序/AA 三格');
+  chk((ciWxml.match(/<view class="ci-tool-ic"><app-icon[^>]*size="\{\{32\}\}" \/>/g) || []).length === 3, '小工具三格图标均缩小为 32');
+  const ciCss = stripCss(ciWxss);
+  chk(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(blockOf(ciCss, '.ci-tools-grid'))
+    && /gap:\s*12rpx/.test(blockOf(ciCss, '.ci-tools-grid')), '小工具网格一行三列且间距 12rpx');
+  chk(/padding:\s*18rpx 8rpx/.test(blockOf(ciCss, '.ci-tool'))
+    && /border-radius:\s*18rpx/.test(blockOf(ciCss, '.ci-tool')), '小工具卡片缩小内边距与圆角');
+  chk(/width:\s*52rpx/.test(blockOf(ciCss, '.ci-tool-ic'))
+    && /height:\s*52rpx/.test(blockOf(ciCss, '.ci-tool-ic')), '小工具图标容器缩小为 52rpx');
+  chk(/font-size:\s*24rpx/.test(blockOf(ciCss, '.ci-tool-name'))
+    && /font-size:\s*20rpx/.test(blockOf(ciCss, '.ci-tool-sub')), '小工具主副标题字号缩小');
+  chk(!/key === 'review'/.test(ciJs) && !/\/pkg-review\/index/.test(ciJs)
+    && /\?classId='/.test(ciJs), 'onToolTap 移除 review 跳转且三工具仍带 classId');
 
-  // ⑦ rework-1 WXML 兼容性、picker 真值绑定与 rv- 类名一致
+  // ⑦ 「我的」页仅本人真实超管可见入口 + 跳转 + pkg-review 同口径守卫
+  chk(/wx:if="\{\{isSuper && realIsSuper && !demo\}\}"[^>]*bindtap="openReview"/.test(mineWxml)
+    && /<text class="mn-row-text">自习室<\/text>/.test(mineWxml),
+  '「我的」页管理卡「自习室」入口按 isSuper && realIsSuper && !demo 显隐');
+  chk(/openReview\(\) \{[\s\S]*?app\.globalData\.demo[\s\S]*?app\.isSuper\(\)[\s\S]*?app\.isRealSuper\(\)[\s\S]*?\/pkg-review\/index/.test(mineJs),
+  'mine openReview 运行时三重身份校验后跳转 /pkg-review/index');
+  chk(/onLoad\(\) \{[\s\S]*?app\.isSuper && app\.isSuper\(\) && app\.isRealSuper && app\.isRealSuper\(\) && !g\.demo[\s\S]*?wx\.showToast[\s\S]*?wx\.navigateBack\(\{ fail: \(\) => wx\.switchTab\(\{ url: '\/pages\/home\/index' \}\) \}\)[\s\S]*?return;/.test(js),
+  'pkg-review onLoad 同口径守卫 + 友好提示 + navigateBack 失败回首页');
+
+  // ⑧ rework-1 WXML 兼容性、picker 真值绑定与 rv- 类名一致
   chk(!/\.join\s*\(/.test(wxml), 'WXML 禁 .join( 方法调用（采分点用预拼文本字段）');
   chk(/hitKeywordsText/.test(wxml) && /missKeywordsText/.test(wxml), '采分点直显 hit/missKeywordsText 预拼字段');
   chk(!/<b>|<\/b>/.test(wxml), 'WXML 禁非法 HTML <b> 标签');
@@ -97,7 +136,7 @@ function audit(F) {
   chk(/data-act="chCards"[^>]*>回看本章概念卡/.test(wxml), '错题「回看本章概念卡」绑 chCards（非 cardPracticeCh）');
   chk(/wx:for="\{\{tpl\.claims\}\}" wx:key="idx"/.test(wxml) && /data-key="claim_\{\{item\.idx\}\}_\{\{index\}\}"/.test(wxml), '摘抄本 wx:key 与 cloze key 用唯一 idx');
 
-  // ⑧ rework-1 JS 生命周期、状态语义与类名真源静态契约
+  // ⑨ rework-1 JS 生命周期、状态语义与类名真源静态契约
   chk(/onShow\(\)\s*\{[\s\S]*?_syncTimers\(\);/.test(js) && /_switch\(v\) \{[\s\S]*?_syncTimers\(\);/.test(js)
     && /_syncTimers\(\) \{[\s\S]*?_startBlitzClock\(false\)/.test(js) && /_syncTimers\(\) \{[\s\S]*?_startMockClock\(\)/.test(js),
   'index.js onShow/_switch 共用 _syncTimers 单一真源（blitz false 续计 + mock 恢复）');
@@ -124,7 +163,7 @@ function audit(F) {
   chk(!/let cls = '(?:blitz-btn|gq-opt|sheet-num)'/.test(viewsJs + mockJs + genJs), 'JS 侧禁裸用 blitz-btn/gq-opt/sheet-num');
   chk(/const ok = pk !== '' && \(s\.answer \|\| qq\.answer \|\| ''\)/.test(mockJs), 'mock.js 答题卡交卷判对含 pk!==\'\' 空选守卫');
 
-  // ⑨ 1.0.9.88 模考断点续答草稿 + 错题快筛静态契约
+  // ⑩ 1.0.9.88 模考断点续答草稿 + 错题快筛静态契约
   chk(/const DRAFT_KEY = 'xigai_mock_draft_v1';/.test(mockJs)
     && /function isValidDraft\(d\)/.test(mockJs) && /function serializeDraft\(uiMock, savedAt\)/.test(mockJs)
     && /function restoreMockFromDraft\(d\)/.test(mockJs),
@@ -163,7 +202,7 @@ function audit(F) {
   return bad;
 }
 
-console.log('===== 门禁 check-review-page（自习室呈现契约 + 36 组内存变异自证）=====');
+console.log('===== 门禁 check-review-page（自习室呈现契约 + 45 组内存变异自证）=====');
 function load() {
   const F = {};
   FILES.forEach((rel) => { F[rel] = read(rel); });
@@ -182,7 +221,7 @@ const MUTANTS = [
   ['变异2：根节点去掉 {{tClass}}', (f) => { f[WXML] = f[WXML].replace('{{tClass}} rv-page', 'rv-page'); }],
   ['变异3：WXSS 塞回 @media prefers-color-scheme', (f) => { f[WXSS] += '\n@media (prefers-color-scheme: dark) { .rv-page { color: #fff; } }\n'; }],
   ['变异4：page-meta 漏掉搜索锁滚', (f) => { f[WXML] = f[WXML].replace('(searchShow || cheatShow)', '(cheatShow)'); }],
-  ['变异5：小工具网格退回 3 列', (f) => { f[CI_WXSS] = f[CI_WXSS].replace('repeat(2, minmax(0, 1fr))', 'repeat(3, minmax(0, 1fr))'); }],
+  ['变异5：小工具网格退回 2 列', (f) => { f[CI_WXSS] = f[CI_WXSS].replace('repeat(3, minmax(0, 1fr))', 'repeat(2, minmax(0, 1fr))'); }],
 
   ['变异6：WXML 塞回 .join(', (f) => { f[WXML] = f[WXML].replace('hitKeywordsText}}', "hitKeywords.join('、')}}"); }],
   ['变异7：WXML 塞回非法 <b> 标签', (f) => { f[WXML] = f[WXML].replace('<text class="rv-bold">考点解析：</text>', '<b>考点解析：</b>'); }],
@@ -218,7 +257,18 @@ const MUTANTS = [
   // 1.0.9.88-rework-1 新增 3 组变异
   ['变异34：onUnload 去掉草稿冲刷', (f) => { f[JS] = f[JS].replace('onUnload() { this._saveMockDraft(false); this._clearTimers();', 'onUnload() { this._clearTimers();'); }],
   ['变异35：_startMock 开考未即时落盘', (f) => { f[JS] = f[JS].replace('this._startMockClock();\n    this._saveMockDraft(false);\n    this._render();', 'this._startMockClock();\n    this._render();'); }],
-  ['变异36：isValidDraft 去掉深层类型校验', (f) => { f[MOCK_JS] = f[MOCK_JS].replace('if (!pickOk || !textOk || !flagsOk) return false;', ''); }]
+  ['变异36：isValidDraft 去掉深层类型校验', (f) => { f[MOCK_JS] = f[MOCK_JS].replace('if (!pickOk || !textOk || !flagsOk) return false;', ''); }],
+
+  // 1.0.9.89 信息页 3 格 + 「我的」页入口 + pkg-review 守卫新增 9 组变异
+  ['变异37：信息页塞回 review 入口', (f) => { f[CI_WXML] = f[CI_WXML].replace('        <view data-pressable data-key="aa"', '        <view data-pressable data-key="review" class="ci-tool"></view>\n        <view data-pressable data-key="aa"'); }],
+  ['变异38：小工具图标退回 40', (f) => { f[CI_WXML] = f[CI_WXML].replace('size="{{32}}"', 'size="{{40}}"'); }],
+  ['变异39：小工具网格间距退回 16rpx', (f) => { f[CI_WXSS] = f[CI_WXSS].replace('gap: 12rpx;\n  margin-top: 18rpx;', 'gap: 16rpx;\n  margin-top: 18rpx;'); }],
+  ['变异40：小工具主标题字号退回 28rpx', (f) => { f[CI_WXSS] = f[CI_WXSS].replace('font-size: 24rpx;\n  line-height: 34rpx;\n  font-weight: 600;\n  color: var(--text-1);\n  white-space: nowrap;', 'font-size: 28rpx;\n  line-height: 40rpx;\n  font-weight: 600;\n  color: var(--text-1);\n  white-space: nowrap;'); }],
+  ['变异41：「我的」页入口去掉 realIsSuper', (f) => { f[MINE_WXML] = f[MINE_WXML].replace('isSuper && realIsSuper && !demo', 'isSuper && !demo'); }],
+  ['变异42：「我的」页入口去掉 !demo', (f) => { f[MINE_WXML] = f[MINE_WXML].replace('isSuper && realIsSuper && !demo', 'isSuper && realIsSuper'); }],
+  ['变异43：mine openReview 去掉 isRealSuper 校验', (f) => { f[MINE_JS] = f[MINE_JS].replace('if (!(app.isSuper && app.isSuper() && app.isRealSuper && app.isRealSuper())) return;', 'if (!(app.isSuper && app.isSuper())) return;'); }],
+  ['变异44：pkg-review onLoad 去掉守卫', (f) => { f[JS] = f[JS].replace('if (!(app && app.isSuper && app.isSuper() && app.isRealSuper && app.isRealSuper() && !g.demo)) {', 'if (false) {'); }],
+  ['变异45：pkg-review 守卫 navigateBack 失败不回首页', (f) => { f[JS] = f[JS].replace("wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });", 'wx.navigateBack({});'); }]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {

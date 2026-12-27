@@ -41,8 +41,17 @@ Page({
   },
 
   onLoad() {
-    theme.mount(this);
     const app = getApp();
+    const g = (app && app.globalData) || {};
+    /* 2026-12-27 card#1241：仅本人真实超管可见，与「我的」页入口显隐同口径。
+       非本人账号经深链或异常路径直跳时友好提示并安全返回，navigateBack 失败回首页。 */
+    if (!(app && app.isSuper && app.isSuper() && app.isRealSuper && app.isRealSuper() && !g.demo)) {
+      this._denied = true;
+      wx.showToast({ title: '仅本人账号可进入自习室', icon: 'none' });
+      wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });
+      return;
+    }
+    theme.mount(this);
     this.S = C.loadState(wx);
     this.ui = defaultUi();
     this.uiGen = G.defaultUiGen();

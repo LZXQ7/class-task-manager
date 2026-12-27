@@ -62,7 +62,8 @@
     <!-- 层级连线（纯视觉，提示框架图的「根 → 子节点」层级） -->
     <view class="ci-connector"></view>
 
-    <!-- 小工具（2026-12-03）：原倒数日卡整体替换，左右并排两个独立工具入口。
+    <!-- 小工具（2026-12-03）：原倒数日卡整体替换，一行三列缩小排布。
+         2026-12-27 card#1241：自习室迁至「我的」页且仅本人超管可见，本卡只保留 3 个通用工具。
          后端倒数日接口与 countdown_event 表保持原样（历史数据零损），只是小程序端入口下线。 -->
     <view class="ci-tools card st-item st-2">
       <view class="ci-tools-head">
@@ -70,26 +71,20 @@
       </view>
       <view class="ci-tools-grid">
         <view data-pressable data-key="lottery" class="ci-tool" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onToolTap">
-          <view class="ci-tool-ic"><app-icon name="crown" variant="orange" size="{{40}}" /></view>
+          <view class="ci-tool-ic"><app-icon name="crown" variant="orange" size="{{32}}" /></view>
           <text class="ci-tool-name">随机抽奖</text>
           <text class="ci-tool-sub">点名 · 抽签</text>
         </view>
         <view data-pressable data-key="shuffle" class="ci-tool" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onToolTap">
-          <view class="ci-tool-ic"><app-icon name="swap" variant="brand" size="{{40}}" /></view>
+          <view class="ci-tool-ic"><app-icon name="swap" variant="brand" size="{{32}}" /></view>
           <text class="ci-tool-name">随机排序</text>
           <text class="ci-tool-sub">顺序 · 分组</text>
         </view>
         <!-- 2026-12-20 方案2：AA 分账计算器（整数分均摊，纯本地零请求） -->
         <view data-pressable data-key="aa" class="ci-tool" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onToolTap">
-          <view class="ci-tool-ic"><app-icon name="tag" variant="brand" size="{{40}}" /></view>
+          <view class="ci-tool-ic"><app-icon name="tag" variant="brand" size="{{32}}" /></view>
           <text class="ci-tool-name">AA 分账</text>
           <text class="ci-tool-sub">均摊 · 复制</text>
-        </view>
-        <!-- 2026-12-27 card#1217：自习室（习概期末复习助手完整复刻，按需独立分包 pkg-review） -->
-        <view data-pressable data-key="review" class="ci-tool" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onToolTap">
-          <view class="ci-tool-ic"><app-icon name="grid" variant="brand" size="{{40}}" /></view>
-          <text class="ci-tool-name">自习室</text>
-          <text class="ci-tool-sub">习概 · 期末复习</text>
         </view>
       </view>
     </view>

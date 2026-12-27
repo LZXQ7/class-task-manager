@@ -220,11 +220,12 @@
  * 切班统一走 hero 卡内的 class-picker 下拉，.cs-list / .cs-row / .cs-name 随之删除。
  * 留空段说明「这里曾经有什么」，避免下一个人按旧门禁去找不存在的类。 */
 
-/* ---------------- 小工具（2026-12-03）：倒数日卡整体替换为双工具入口 ----------------
- * 保留玻璃拟态与深浅色令牌；grid 两列等宽，窄屏不溢出。 */
+/* ---------------- 小工具（2026-12-03）：倒数日卡整体替换为工具入口 ----------------
+ * 2026-12-27 card#1241：一行三列缩小排布，保留玻璃拟态与深浅色令牌；
+ * 375px 及更窄屏下三项单排整齐、不换行、不溢出、文字不挤压。 */
 .ci-tools {
   margin: 16rpx 32rpx 0;
-  padding: 28rpx 32rpx;
+  padding: 24rpx 24rpx;
   background: var(--glass-bg);
   border: 1rpx solid var(--glass-edge);
   border-radius: 32rpx;
@@ -239,20 +240,20 @@
   .ci-tools { background: var(--bg-card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 .ci-tools-head {
-  padding-bottom: 20rpx;
+  padding-bottom: 16rpx;
   border-bottom: 2rpx solid var(--line-1);
 }
 .ci-tools-title {
-  font-size: 30rpx;
-  line-height: 42rpx;
+  font-size: 28rpx;
+  line-height: 40rpx;
   font-weight: 600;
   color: var(--text-1);
 }
 .ci-tools-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16rpx;
-  margin-top: 22rpx;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12rpx;
+  margin-top: 18rpx;
 }
 .ci-tool {
   display: flex;
@@ -260,32 +261,34 @@
   align-items: center;
   justify-content: center;
   min-width: 0;
-  padding: 26rpx 12rpx;
+  padding: 18rpx 8rpx;
   background: var(--fill-soft);
   border: 1rpx solid var(--line-1);
-  border-radius: 24rpx;
+  border-radius: 18rpx;
 }
 .ci-tool-ic {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 68rpx;
-  height: 68rpx;
+  width: 52rpx;
+  height: 52rpx;
   background: var(--brand-light);
-  border-radius: 22rpx;
+  border-radius: 16rpx;
 }
 .ci-tool-name {
-  margin-top: 14rpx;
-  font-size: 28rpx;
-  line-height: 40rpx;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 34rpx;
   font-weight: 600;
   color: var(--text-1);
+  white-space: nowrap;
 }
 .ci-tool-sub {
   margin-top: 2rpx;
-  font-size: 22rpx;
-  line-height: 32rpx;
+  font-size: 20rpx;
+  line-height: 28rpx;
   color: var(--text-3);
+  white-space: nowrap;
 }
 
 /* ---------------- 倒数日（2026-12-07 方案一）：临近高亮 + 过期沉底折叠 ---------------- */

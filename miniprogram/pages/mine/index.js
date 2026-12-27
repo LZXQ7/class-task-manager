@@ -679,6 +679,15 @@ Page({
   },
   onAppClose() { this.setData({ appShow: false }); },
 
+  /* ---------------- 自习室（2026-12-27 card#1241，仅本人真实超管） ---------------- */
+  /** 与入口显隐、pkg-review onLoad 守卫同口径：isSuper && isRealSuper && !demo */
+  openReview() {
+    const app = getApp();
+    if (!app || !app.globalData || app.globalData.demo) return;
+    if (!(app.isSuper && app.isSuper() && app.isRealSuper && app.isRealSuper())) return;
+    wx.navigateTo({ url: '/pkg-review/index', fail: () => {} });
+  },
+
   /* ---------------- 发送更新公告（v0.7.25→改，仅超管） ---------------- */
   /* 版本号自动取 APP_VERSION、标题固定「版本更新公告」，超管只需填更新内容 */
   openAnnc() {

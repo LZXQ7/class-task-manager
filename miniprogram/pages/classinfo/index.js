@@ -500,16 +500,16 @@ Page({
   },
 
   /**
-   * 小工具入口：各独立工具页都带当前查看班级，保证教职工切班后名单一致。
+   * 小工具入口：三个独立工具页都带当前查看班级，保证教职工切班后名单一致。
+   * 2026-12-27 card#1241：自习室已迁至「我的」页（仅本人真实超管可见），本页不再持有 review 分支。
    */
   onToolTap(e) {
     const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '';
     const url = key === 'lottery' ? '/pkg-tools/tool-lottery/index'
       : (key === 'shuffle' ? '/pkg-tools/tool-shuffle/index'
-        : (key === 'aa' ? '/pkg-tools/tool-aa/index'
-          : (key === 'review' ? '/pkg-review/index' : '')));
+        : (key === 'aa' ? '/pkg-tools/tool-aa/index' : ''));
     if (!url) return;
-    wx.navigateTo({ url: url === '/pkg-review/index' ? url : (url + '?classId=' + (Number(this.data.viewClassId) || 0)), fail: () => {} });
+    wx.navigateTo({ url: url + '?classId=' + (Number(this.data.viewClassId) || 0), fail: () => {} });
   },
 
   /**

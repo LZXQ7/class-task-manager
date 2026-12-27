@@ -158,9 +158,16 @@ function audit(overrides) {
 
   // ⑧ 入口跳转与分包声明（读真实文件，不走内存覆盖）
   const ciJs = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/classinfo/index.js'), 'utf8');
+  const ciWxml = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/classinfo/index.wxml'), 'utf8');
+  const mineJs = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/mine/index.js'), 'utf8');
+  const mineWxml = fs.readFileSync(path.join(ROOT, 'miniprogram/pages/mine/index.wxml'), 'utf8');
   const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'miniprogram/app.json'), 'utf8'));
   const mpPaths = fs.readFileSync(path.join(__dirname, 'lib/mp-paths.js'), 'utf8');
-  chk(/key === 'review'/.test(ciJs) && /\/pkg-review\/index/.test(ciJs), '信息页第 4 格「自习室」跳转 /pkg-review/index');
+  chk(!/data-key="review"/.test(ciWxml) && !/key === 'review'/.test(ciJs), '信息页已移除「自习室」入口与 review 跳转');
+  chk(/wx:if="\{\{isSuper && realIsSuper && !demo\}\}"[^>]*bindtap="openReview"/.test(mineWxml)
+    && /<text class="mn-row-text">自习室<\/text>/.test(mineWxml)
+    && /openReview\(\) \{[\s\S]*?app\.isSuper\(\)[\s\S]*?app\.isRealSuper\(\)[\s\S]*?\/pkg-review\/index/.test(mineJs),
+  '「我的」页仅本人真实超管可见「自习室」入口并跳 /pkg-review/index');
   chk((appJson.subpackages || []).some((s) => s.root === 'pkg-review' && s.pages.indexOf('index') >= 0), 'app.json 声明 pkg-review 分包');
   chk(!Object.values(appJson.preloadRule || {}).some((r) => (r.packages || []).indexOf('pkg-review') >= 0), 'pkg-review 不在 preloadRule');
   chk(/review:\s*'pkg-review'/.test(mpPaths), 'mp-paths.js 登记 review 页面');
@@ -176,18 +183,21 @@ function audit(overrides) {
   };
   const pageSrc = Object.prototype.hasOwnProperty.call(overrides, 'index.js')
     ? overrides['index.js'] : fs.readFileSync(path.join(PKG, 'index.js'), 'utf8');
+  chk(/app\.isSuper && app\.isSuper\(\) && app\.isRealSuper && app\.isRealSuper\(\) && !g\.demo/.test(pageSrc)
+    && /wx\.navigateBack\(\{ fail: \(\) => wx\.switchTab\(\{ url: '\/pages\/home\/index' \}\) \}\)/.test(pageSrc),
+  'pkg-review onLoad 仅本人真实超管守卫 + navigateBack 失败回首页');
   let pageDef = null;
   const pageStore = {};
   const wxStub = {
     getStorageSync: (k) => (k in pageStore ? pageStore[k] : ''),
     setStorageSync: (k, v) => { pageStore[k] = v; },
     removeStorageSync: (k) => { delete pageStore[k]; },
-    showToast: () => {}, showModal: () => {}, navigateBack: () => {}, setClipboardData: () => {}
+    showToast: () => {}, showModal: () => {}, navigateBack: () => {}, setClipboardData: () => {}, switchTab: () => {}
   };
   new Function('require', 'Page', 'getApp', 'wx', 'Date', 'setInterval', 'clearInterval', 'console', pageSrc)(
     (spec) => reqMap[spec] || require(spec), (o) => { pageDef = o; },
-    () => ({ globalData: { statusBarHeight: 20 } }), wxStub, FakeDate,
-    () => 1, () => {}, console
+    () => ({ globalData: { statusBarHeight: 20, realIsSuper: true, demo: false }, isSuper: () => true, isRealSuper: () => true }),
+    wxStub, FakeDate, () => 1, () => {}, console
   );
   chk(!!pageDef && typeof pageDef.onLoad === 'function' && typeof pageDef.onShow === 'function'
     && typeof pageDef.onPicker === 'function', 'Page 含 onLoad/onShow/onPicker 生命周期');
@@ -422,8 +432,8 @@ function audit(overrides) {
   let pageDef2 = null;
   new Function('require', 'Page', 'getApp', 'wx', 'Date', 'setInterval', 'clearInterval', 'console', pageSrc)(
     (spec) => reqMap[spec] || require(spec), (o) => { pageDef2 = o; },
-    () => ({ globalData: { statusBarHeight: 20 } }), wxStub, FakeDate,
-    () => 1, () => {}, console
+    () => ({ globalData: { statusBarHeight: 20, realIsSuper: true, demo: false }, isSuper: () => true, isRealSuper: () => true }),
+    wxStub, FakeDate, () => 1, () => {}, console
   );
   const page2 = Object.assign({}, pageDef2);
   page2.data = Object.assign({}, pageDef2.data);
@@ -491,10 +501,36 @@ function audit(overrides) {
   chk(page.ui.view === 'quiz' && page.ui.qList.length === 1 && page.ui.qList[0] === redoId
     && page.ui.quizModeLabel === '错题单题重做', '错题卡片「单题重做」直达练习场单题模式');
 
+  // 守卫回放：非本人账号 / 演示态访客深链直跳被拒 + 友好提示 + navigateBack 失败回首页
+  const guardCases = [
+    ['非本人账号', () => ({ globalData: { statusBarHeight: 20, demo: false }, isSuper: () => true, isRealSuper: () => false })],
+    ['演示态访客', () => ({ globalData: { statusBarHeight: 20, demo: true }, isSuper: () => true, isRealSuper: () => true })],
+    ['普通成员', () => ({ globalData: { statusBarHeight: 20, demo: false }, isSuper: () => false, isRealSuper: () => false })]
+  ];
+  guardCases.forEach(([label, makeApp]) => {
+    let toastMsg = '', backCalls = 0, switchCalls = 0;
+    const guardWx = Object.assign({}, wxStub, {
+      showToast: (o) => { toastMsg = (o && o.title) || ''; },
+      navigateBack: (o) => { backCalls++; if (o && o.fail) o.fail(); },
+      switchTab: () => { switchCalls++; }
+    });
+    let deniedDef = null;
+    new Function('require', 'Page', 'getApp', 'wx', 'Date', 'setInterval', 'clearInterval', 'console', pageSrc)(
+      (spec) => reqMap[spec] || require(spec), (o) => { deniedDef = o; },
+      makeApp, guardWx, FakeDate, () => 1, () => {}, console
+    );
+    const denied = Object.assign({}, deniedDef);
+    denied.data = Object.assign({}, deniedDef.data);
+    denied.setData = function (patch) { Object.assign(this.data, patch); };
+    denied.onLoad();
+    chk(denied._denied === true && !denied.ui && /自习室/.test(toastMsg) && backCalls === 1 && switchCalls === 1,
+      'pkg-review 守卫拒绝（' + label + '）：友好提示 + navigateBack 失败回首页');
+  });
+
   return { bad, detail: { pool: C.allActivePool().length, nxtInterval: nxt.interval, mockTotal: um.length, batchNo: batch.no } };
 }
 
-console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 35 组内存变异自证）=====');
+console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 38 组内存变异自证）=====');
 const R = audit();
 let pass = 0, fail = 0;
 function report(bad, label) {
@@ -555,7 +591,12 @@ const MUTANTS = [
   // 1.0.9.88-rework-1 退出丢草稿与深层校验新增 3 组变异
   ['变异33：onUnload 去掉草稿冲刷', () => mut('index.js', 'onUnload() { this._saveMockDraft(false); this._clearTimers(); theme.unmount(this); },', 'onUnload() { this._clearTimers(); theme.unmount(this); },')],
   ['变异34：_startMock 开考未即时落盘', () => mut('index.js', 'this._startMockClock();\n    this._saveMockDraft(false);\n    this._render();', 'this._startMockClock();\n    this._render();')],
-  ['变异35：isValidDraft 去掉深层类型校验', () => mut('utils/mock.js', 'if (!pickOk || !textOk || !flagsOk) return false;', '')]
+  ['变异35：isValidDraft 去掉深层类型校验', () => mut('utils/mock.js', 'if (!pickOk || !textOk || !flagsOk) return false;', '')],
+
+  // 1.0.9.89 入口权限守卫新增 3 组变异
+  ['变异36：onLoad 去掉 isRealSuper 校验', () => mut('index.js', 'app.isRealSuper && app.isRealSuper()', 'true')],
+  ['变异37：onLoad 去掉 !g.demo 门控', () => mut('index.js', '&& !g.demo)', ')')],
+  ['变异38：onLoad 守卫 navigateBack 失败不回首页', () => mut('index.js', "wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });", 'wx.navigateBack({});')]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {
