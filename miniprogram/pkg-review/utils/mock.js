@@ -104,4 +104,95 @@ function mockQuestionData(S, uiMock, idx) {
   };
 }
 
-module.exports = { PLAN, startMockItems, fmtClock, gradeMockExam, mockQuestionData };
+/* ---------------- 模考草稿（独立 storage 键，fail-closed 结构校验） ---------------- */
+const DRAFT_KEY = 'xigai_mock_draft_v1';
+const DRAFT_VERSION = 1;
+const MOCK_TOTAL = PLAN.reduce(function (a, p) { return a + p[1]; }, 0);
+
+function serializeDraft(uiMock, savedAt) {
+  if (!uiMock || !uiMock.active || uiMock.submitted || !Array.isArray(uiMock.items)) return null;
+  return {
+    v: DRAFT_VERSION,
+    items: uiMock.items.map(function (s) {
+      return {
+        id: String((s && s.id) || ''),
+        answer: String((s && s.answer) || ''),
+        options: Array.isArray(s && s.options) ? s.options.slice() : []
+      };
+    }),
+    cur: Number(uiMock.cur) || 0,
+    pick: Object.assign({}, uiMock.pick),
+    text: Object.assign({}, uiMock.text),
+    flags: Object.assign({}, uiMock.flags),
+    leftSec: Math.max(0, Number(uiMock.leftSec) || 0),
+    paused: !!uiMock.paused,
+    savedAt: Number(savedAt) || 0
+  };
+}
+function isPlainObj(o) { return !!o && typeof o === 'object' && !Array.isArray(o); }
+function isValidDraft(d) {
+  if (!isPlainObj(d) || d.v !== DRAFT_VERSION) return false;
+  if (!Array.isArray(d.items) || d.items.length !== MOCK_TOTAL) return false;
+  for (let i = 0; i < d.items.length; i++) {
+    const it = d.items[i];
+    if (!isPlainObj(it) || typeof it.id !== 'string' || !it.id
+      || !Array.isArray(it.options) || typeof it.answer !== 'string' || !G.gqById(it.id)) return false;
+  }
+  if (!Number.isInteger(d.cur) || d.cur < 0 || d.cur >= MOCK_TOTAL) return false;
+  if (!isPlainObj(d.pick) || !isPlainObj(d.text) || !isPlainObj(d.flags)) return false;
+  // 深层类型 fail-closed：pick 各项须字符串数组、text 各项须字符串、flags 各项须布尔值，防 gradeMockExam 崩页
+  const pickOk = Object.keys(d.pick).every(function (k) {
+    return Array.isArray(d.pick[k]) && d.pick[k].every(function (x) { return typeof x === 'string'; });
+  });
+  const textOk = Object.keys(d.text).every(function (k) { return typeof d.text[k] === 'string'; });
+  const flagsOk = Object.keys(d.flags).every(function (k) { return typeof d.flags[k] === 'boolean'; });
+  if (!pickOk || !textOk || !flagsOk) return false;
+  if (!Number.isFinite(d.leftSec) || d.leftSec < 0 || d.leftSec > 5400) return false;
+  return typeof d.paused === 'boolean' && Number.isFinite(d.savedAt);
+}
+function draftSummary(d) {
+  if (!isValidDraft(d)) return null;
+  const answered = d.items.filter(function (s) {
+    const q = G.gqById(s.id);
+    if (!q) return false;
+    return (q.type === 'single' || q.type === 'multi')
+      ? (d.pick[q.id] || []).length > 0 : !!(String(d.text[q.id] || '').trim());
+  }).length;
+  return { answered: answered, total: d.items.length, clock: fmtClock(d.leftSec) };
+}
+function restoreMockFromDraft(d) {
+  if (!isValidDraft(d)) return null;
+  return {
+    active: true, submitted: false,
+    items: d.items.map(function (s) { return { id: s.id, answer: s.answer, options: s.options.slice() }; }),
+    cur: d.cur, pick: Object.assign({}, d.pick), text: Object.assign({}, d.text),
+    flags: Object.assign({}, d.flags), leftSec: d.leftSec, paused: d.paused, report: null
+  };
+}
+function saveDraft(wx, uiMock, savedAt) {
+  try {
+    const d = serializeDraft(uiMock, savedAt);
+    if (!d || !wx || !wx.setStorageSync) return null;
+    wx.setStorageSync(DRAFT_KEY, JSON.stringify(d));
+    return d;
+  } catch (e) { console.error('[自习室] 保存模考草稿失败', e && e.message ? e.message : e); return null; }
+}
+function loadDraft(wx) {
+  try {
+    if (!wx || !wx.getStorageSync) return null;
+    const raw = wx.getStorageSync(DRAFT_KEY);
+    if (!raw) return null;
+    const d = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return isValidDraft(d) ? d : null;
+  } catch (e) { console.error('[自习室] 读取模考草稿失败，已忽略', e && e.message ? e.message : e); return null; }
+}
+function clearDraft(wx) {
+  try { if (wx && wx.removeStorageSync) wx.removeStorageSync(DRAFT_KEY); }
+  catch (e) { console.error('[自习室] 清理模考草稿失败', e && e.message ? e.message : e); }
+}
+
+module.exports = {
+  PLAN, startMockItems, fmtClock, gradeMockExam, mockQuestionData,
+  DRAFT_KEY, DRAFT_VERSION, MOCK_TOTAL, serializeDraft, isValidDraft,
+  draftSummary, restoreMockFromDraft, saveDraft, loadDraft, clearDraft
+};

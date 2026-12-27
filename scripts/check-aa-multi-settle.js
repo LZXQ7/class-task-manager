@@ -108,6 +108,11 @@ function judge(S) {
   p(itemAdd.indexOf('(this.data.multiMembers || []).length < 2') >= 0, 'onMultiItemAdd 缺人数下限守卫');
   p(js.indexOf("this.data.mode === 'multi' ? '请先填写至少 2 位成员' : '请先输入金额'") >= 0,
   'multi 模式无文案复制提示未区分口径');
+  // 1.0.9.88-rework-1：逐字加人自动并入分摊人 + 删成员归零回落全员（M1 同源）
+  p(namesInput.indexOf('prevIds[m.id] = true;') >= 0 && namesInput.indexOf('!prevIds[id] || keptPart.indexOf(id) >= 0') >= 0,
+  'onMultiNamesInput 未让新增成员默认参与并保留旧成员手动取消态');
+  p(delMember.indexOf('partIds = members.map((m) => m.id)') >= 0,
+  'onMultiMemberDel 归零未与 onMultiNamesInput 同源回落全员');
 
   // ④ 行为回放：纯函数不变量
   const m = loadFn(S.fn);
@@ -248,6 +253,100 @@ function judge(S) {
   p(page.data.multiItems.length === 0 && page.data.multiErr === '请先填写至少 2 位成员简称',
   '不足 2 人时 onMultiItemAdd 仍可记账（与 onMultiNamesInput 行为漂移）');
 
+  // ⑥ 1.0.9.88 按笔勾选参与人（部分分摊）静态契约 + 纯函数/页面态回放
+  p(S.fn.indexOf('function validParticipants(') >= 0 && S.fn.indexOf('validParticipants(it.participants, paid)') >= 0,
+  'settleMulti 未接入每笔参与人名单归一（缺省/归零回落全员）');
+  p(js.indexOf('onMultiPartTap(') >= 0 && js.indexOf('onMultiPartAll(') >= 0 && js.indexOf('_pruneItems(') >= 0
+    && js.indexOf('participantIds: partIds.slice()') >= 0, 'AA 页缺分摊人胶囊/一键全选/参与人剔除单一真源');
+  p(wxml.indexOf('catchtap="onMultiPartTap"') >= 0 && wxml.indexOf('catchtap="onMultiPartAll"') >= 0
+    && wxml.indexOf('{{item.partText}}') >= 0, 'WXML 缺分摊人胶囊或局部参与标注');
+  p(S.wxss.indexOf('.aa-part-bar') >= 0 && S.wxss.indexOf('.aa-part-tag') >= 0, 'WXSS 缺按笔分摊样式令牌');
+  const pItems = [
+    { payer: '甲', cents: 3000, reason: '晚餐', participants: ['甲', '乙', '丙'] },
+    { payer: '乙', cents: 1000, reason: '奶茶', participants: ['甲', '乙'] }
+  ];
+  const rp = m.settleMulti(names, pItems);
+  const pNet = rp.shares.reduce((a, b) => a + b.netCents, 0);
+  const pPaid = rp.shares.reduce((a, b) => a + b.paidCents, 0);
+  const pFair = rp.shares.reduce((a, b) => a + b.fairCents, 0);
+  const pPos = rp.shares.reduce((a, b) => a + Math.max(0, b.netCents), 0);
+  p(rp.totalCents === 4000 && pPaid === 4000 && pFair === 4000 && pNet === 0
+    && rp.transferSumCents === pPos && rp.transferCount <= 2, '部分分摊守恒破坏');
+  p(rp.shares.map((s) => s.fairCents).join(',') === '1500,1500,1000'
+    && rp.shares.map((s) => s.netCents).join(',') === '1500,-500,-1000',
+  '部分分摊应担/净额计算错误（应担 1500/1500/1000，净额 +1500/-500/-1000）');
+  const rPartOdd = m.settleMulti(names, [{ payer: '甲', cents: 1001, participants: ['乙', '丙'] }]);
+  p(rPartOdd.shares.map((s) => s.fairCents).join(',') === '0,501,500',
+  '按笔均摊余数未分给该笔参与顺序前 R 人');
+  const rBadPart = m.settleMulti(names, [
+    { payer: '甲', cents: 900, participants: [] },
+    { payer: '乙', cents: 300, participants: ['不存在', '甲', '甲'] }
+  ]);
+  p(rBadPart.shares.map((s) => s.fairCents).join(',') === '600,300,300',
+  '参与人归零/全非法未回落全员（除零或孤儿风险）');
+  const ptxt = m.buildMultiCopyText(rp);
+  p(ptxt.indexOf('按笔分摊') >= 0 && ptxt.indexOf('仅 甲、乙 分摊') >= 0, '复制文案未标出局部参与人');
+  const fulltxt = m.buildMultiCopyText(m.settleMulti(names, pItems.map((it) => Object.assign({}, it, { participants: names }))));
+  p(fulltxt.indexOf('人均：') >= 0 && fulltxt.indexOf('仅 ') < 0, '全员消费复制文案应保持简洁人均口径');
+  // 页面态：分摊人胶囊多选 / 至少 1 人 / 全选 / 明细参与标注 / 删成员同步剔除与归零清理
+  page.setData({
+    mode: 'multi', multiMembers: [{ id: 'm0', name: '甲' }, { id: 'm1', name: '乙' }, { id: 'm2', name: '丙' }],
+    multiNamesInput: '甲、乙、丙', multiPayerId: 'm0', multiPartIds: ['m0', 'm1', 'm2'], multiItems: []
+  });
+  def.onMultiPartTap.call(page, { currentTarget: { dataset: { id: 'm2' } } });
+  p(page.data.multiPartIds.join(',') === 'm0,m1'
+    && page.data.multiPartChips.every((c) => c.on === (c.id !== 'm2')), '分摊人胶囊取消参与失败');
+  page.setData({ multiAmountInput: '10.00', multiReasonInput: '奶茶' });
+  def.onMultiItemAdd.call(page);
+  p(page.data.multiItems.length === 1 && page.data.multiItems[0].participantIds.join(',') === 'm0,m1'
+    && page.data.multiItems[0].partText === '仅 甲、乙 分摊', '记一笔未记录参与人或明细未标部分分摊');
+  p(page.data.multiPartial === true && page.data.multiCopyText.indexOf('仅 甲、乙 分摊') >= 0
+    && page.data.multiShares.find((s) => s.name === '丙').fairText === '0.00', '页面部分分摊结算或复制文案错误');
+  def.onMultiPartTap.call(page, { currentTarget: { dataset: { id: 'm1' } } });
+  def.onMultiPartTap.call(page, { currentTarget: { dataset: { id: 'm0' } } });
+  p(page.data.multiPartIds.join(',') === 'm0' && page.data.multiErr === '每笔至少保留 1 位分摊人',
+  '分摊人取消至 0 未拦截（防除零）');
+  def.onMultiPartAll.call(page);
+  p(page.data.multiPartIds.length === 3 && page.data.multiPartChips.every((c) => c.on), '一键全选失败');
+  page.setData({ multiItems: [], multiPayerId: 'm1', multiPartIds: ['m0', 'm1'], multiAmountInput: '6.00', multiReasonInput: 'A' });
+  def.onMultiItemAdd.call(page);
+  page.setData({ multiPayerId: 'm2', multiPartIds: ['m0'], multiAmountInput: '4.00', multiReasonInput: 'B' });
+  def.onMultiItemAdd.call(page);
+  p(page.data.multiItems.length === 2, '构造部分分摊明细失败');
+  def.onMultiMemberDel.call(page, { currentTarget: { dataset: { id: 'm0' } } });
+  p(page.data.multiItems.length === 1 && page.data.multiItems[0].participantIds.join(',') === 'm1'
+    && page.data.multiItems[0].partText === '仅 乙 分摊' && page.data.multiCopyText.indexOf('NaN') < 0,
+  '删成员未同步剔除参与人、归零笔未清理或出现 NaN');
+
+  // ⑦ 1.0.9.88-rework-1 逐字加人全员默认选中回放（「甲、乙」→「甲、乙、丙」→「甲、乙、丙、丁」记 40 元）
+  page.setData({
+    mode: 'multi', multiNamesInput: '', multiMembers: [], multiItems: [],
+    multiPayerId: '', multiPartIds: [], multiAmountInput: '40.00', multiReasonInput: ''
+  });
+  def.onMultiNamesInput.call(page, { detail: { value: '甲、乙' } });
+  p(page.data.multiPartIds.join(',') === 'm0_甲,m1_乙', '逐字输入「甲、乙」未全员默认参与');
+  def.onMultiNamesInput.call(page, { detail: { value: '甲、乙、丙' } });
+  p(page.data.multiPartIds.join(',') === 'm0_甲,m1_乙,m2_丙', '逐字加「丙」未自动并入分摊人（漏分摊）');
+  def.onMultiNamesInput.call(page, { detail: { value: '甲、乙、丙、丁' } });
+  p(page.data.multiPartIds.join(',') === 'm0_甲,m1_乙,m2_丙,m3_丁', '逐字加「丁」未自动并入分摊人（漏分摊）');
+  def.onMultiItemAdd.call(page);
+  const four = page.data.multiShares.find((s) => s.name === '丁');
+  p(!!four && four.fairText === '10.00' && four.netText === '10.00' && four.netSign === '应付',
+  '40 元四人分摊后丁应担 10.00 元（实 ' + (four && four.fairText) + '/' + (four && four.netSign) + '）');
+  // 旧成员手动取消态保留 + 再新增成员仍默认参与
+  def.onMultiPartTap.call(page, { currentTarget: { dataset: { id: 'm3_丁' } } });
+  def.onMultiNamesInput.call(page, { detail: { value: '甲、乙、丙、丁、戊' } });
+  p(page.data.multiPartIds.join(',') === 'm0_甲,m1_乙,m2_丙,m4_戊',
+  '逐字加「戊」未保留旧成员手动取消态或新成员未默认参与');
+  // onMultiMemberDel 剔除后 partIds 归零回落全员（与 onMultiNamesInput 同源）
+  page.setData({
+    mode: 'multi', multiNamesInput: '甲、乙、丙',
+    multiMembers: [{ id: 'm0_甲', name: '甲' }, { id: 'm1_乙', name: '乙' }, { id: 'm2_丙', name: '丙' }],
+    multiPayerId: 'm0_甲', multiPartIds: ['m1_乙'], multiItems: []
+  });
+  def.onMultiMemberDel.call(page, { currentTarget: { dataset: { id: 'm1_乙' } } });
+  p(page.data.multiPartIds.join(',') === 'm0_甲,m2_丙', '删成员致 partIds 归零未回落全员');
+
   return out;
 }
 
@@ -284,5 +383,21 @@ mutate('清空漏清 multiTransferSumText', (S) => { S.js = S.js.replace(/multiT
 mutate('贪心撮合不再降序排序', (S) => { S.fn = S.fn.replace('creditors.sort((a, b) => b.left - a.left);', ''); });
 mutate('删至 1 人 fail-closed 被去掉', (S) => { S.js = S.js.replace('if (members.length < 2) {', 'if (false) {'); });
 mutate('onMultiItemAdd 人数守卫被去掉', (S) => { S.js = S.js.replace("if ((this.data.multiMembers || []).length < 2) { this.setData({ multiErr: '请先填写至少 2 位成员简称' }); return; }", ''); });
+// 1.0.9.88 部分分摊新增 6 组变异
+mutate('settleMulti 忽略每笔参与人名单', (S) => { S.fn = S.fn.replace('validParticipants(it.participants, paid)', 'validParticipants(null, paid)'); });
+mutate('复制文案去掉局部参与标注', (S) => { S.fn = S.fn.replace("? '（仅 ' + it.participants.join('、') + ' 分摊）' : ''", "? '' : ''"); });
+mutate('分摊人至少 1 人守卫被去掉', (S) => { S.js = S.js.replace("if (!next.length) { this.setData({ multiErr: '每笔至少保留 1 位分摊人' }); return; }", ''); });
+mutate('删成员未从其余明细剔除参与人', (S) => { S.js = S.js.replace('const parts = it.participantIds.filter((pid) => !!validIds[pid]);', 'const parts = it.participantIds;'); });
+mutate('记一笔未写入 participantIds', (S) => { S.js = S.js.replace('participantIds: partIds.slice()', 'participantIds: []'); });
+mutate('WXML 分摊人胶囊改 bindtap', (S) => { S.wxml = S.wxml.replace('catchtap="onMultiPartTap"', 'bindtap="onMultiPartTap"'); });
+// 1.0.9.88-rework-1 逐字加人漏分摊 2 组变异
+mutate('逐字加人未并入新成员（退回旧 prevPart 口径）', (S) => {
+  S.js = S.js.replace('const partIds = members.map((m) => m.id)\n      .filter((id) => !prevIds[id] || keptPart.indexOf(id) >= 0);',
+    'const partIds = keptPart.length ? keptPart : members.map((m) => m.id);');
+});
+mutate('删成员归零回落单人而非全员', (S) => {
+  S.js = S.js.replace('if (!partIds.length && members.length) partIds = members.map((m) => m.id);',
+    'if (!partIds.length && members.length) partIds = [members[0].id];');
+});
 
-console.log('[check-aa-multi-settle] PASS — 静态断言 + 行为回放 + 20 组变异自证全绿');
+console.log('[check-aa-multi-settle] PASS — 静态断言 + 行为回放 + 28 组变异自证全绿');

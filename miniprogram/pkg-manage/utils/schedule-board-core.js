@@ -26,6 +26,8 @@ function initData(extra) {
     daysRaw: [], unfilledCount: 0, onlyUnfilled: false,
     // 按人查排（方案3）：展示层筛选态，双页同源、切周复位，绝不写回 daysRaw
     personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0,
+    // 2026-12-27 方案3：请假/同日连排冲突预警与发布前体检（双页同源、只读展示态）
+    onlyConflict: false, conflictCount: 0, leaveConflictPeople: 0, sameDayConflictCount: 0,
     // 2026-12-23 方案2：本周负荷分布与未排人员速查抽屉（双页同源、只读展示，切周/改排班复位）
     workloadShow: false, workloadGroup: 'ALL',
     workloadGroups: [{ key: 'ALL', text: '全部' }, { key: 'A', text: 'A 组' }, { key: 'B', text: 'B 组' }],
@@ -218,10 +220,39 @@ function switchWorkloadGroup(page, e) {
 function pickWorkloadMember(page, e) {
   const name = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.name) || '');
   if (!name) return;
-  page.setData({ workloadShow: false, personKw: name, onlyUnfilled: false }, () => page._applyView());
+  page.setData({ workloadShow: false, personKw: name, onlyUnfilled: false, onlyConflict: false }, () => page._applyView());
+}
+
+/** 2026-12-27 方案3：「仅看冲突」与「只看未满」「按人查排」严格互斥，切周由页面复位 */
+function toggleOnlyConflict(page) {
+  const on = !page.data.onlyConflict;
+  page.setData(on
+    ? { onlyConflict: true, onlyUnfilled: false, personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0 }
+    : { onlyConflict: false }, () => page._applyView());
+}
+
+/**
+ * 2026-12-27 方案3：发布前软确认体检（双页同源单一真源）。
+ * 零异常保持一键直发不增弹窗；有请假冲突/同日连排/空缺任一项时弹一次 confirm，
+ * 允许取消返回调整或确认后执行 action。
+ */
+function publishWithCheck(page, action) {
+  if (page.data.busy) return;
+  const unfilled = page.data.unfilledCount || 0;
+  const leave = page.data.leaveConflictPeople || 0;
+  const same = page.data.sameDayConflictCount || 0;
+  const go = () => { page.setData({ busy: true }); action(); };
+  if (!unfilled && !leave && !same) { go(); return; }
+  util.confirm(
+    '发现 ' + leave + ' 人请假冲突、' + same + ' 处同日连排、' + unfilled + ' 处空缺，仍要发布给全班吗？',
+    '发布前体检'
+  ).then((ok) => {
+    if (ok) { go(); return; }
+    page.setData({ busy: false });
+  });
 }
 
 module.exports = {
   errText, initData, paintBoard, openPicker, filterPicker, pickMember, runSubmit, runBusyAction,
-  refreshWorkload, openWorkload, switchWorkloadGroup, pickWorkloadMember
+  refreshWorkload, openWorkload, switchWorkloadGroup, pickWorkloadMember, toggleOnlyConflict, publishWithCheck
 };

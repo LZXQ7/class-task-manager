@@ -301,28 +301,53 @@ function buildGen(S, ui, uiGen) {
 function buildWrong(S, ui, nowMs) {
   const ids = Object.keys(S.wrong);
   const due = ids.filter(function (id) { return C.isDue(S.qStats[id], nowMs); });
+  const all = ids.map(function (id) {
+    const q = C.findAnyQuestion(id);
+    if (!q) return null;
+    const w = S.wrong[id], st = S.qStats[id] || {};
+    const isSubj = q.type === 'essay' || q.type === 'case';
+    return {
+      id: id, ch: q.ch, chShort: C.chShort(q.ch), typeText: D.TYPE_LABEL[q.type] || q.type,
+      fromGen: !!q.fromGen, wrongTimes: st.wrong || 1,
+      nextAtText: st.nextAt ? new Date(st.nextAt).toLocaleDateString('zh-CN') : '立即',
+      q: q.q, answerLabel: isSubj ? '参考要点' : '正确答案',
+      ans: isSubj ? (q.answerText || []).join('；') : q.answer.map(function (i) { return C.letterOf(i) + '. ' + q.options[i]; }).join('；'),
+      explain: q.explain || '', src: C.srcList(q.src),
+      reasons: [
+        { ri: 0, placeholder: '① 这道题考哪一章/哪个点？', value: (w.reasons || [])[0] || '' },
+        { ri: 1, placeholder: '② 我原来错在哪一步？', value: (w.reasons || [])[1] || '' },
+        { ri: 2, placeholder: '③ 正确判断依据是什么？', value: (w.reasons || [])[2] || '' }
+      ]
+    };
+  }).filter(Boolean);
+  const chOptions = [{ value: 'ALL', label: '全部章节' }].concat(D.CHAPTERS.filter(function (c) {
+    return all.some(function (it) { return it.ch === c.id; });
+  }).map(function (c) { return { value: c.id, label: c.num + ' ' + c.short }; }));
+  const fromOptions = [
+    { value: 'ALL', label: '全部来源' }, { value: 'practice', label: '仅练习场' }, { value: 'gen', label: '仅类似题库' }
+  ];
+  const ch = chOptions.some(function (o) { return o.value === ui.wrongCh; }) ? ui.wrongCh : 'ALL';
+  const from = fromOptions.some(function (o) { return o.value === ui.wrongFrom; }) ? ui.wrongFrom : 'ALL';
+  const unattr = !!ui.wrongUnattributed;
+  const list = all.filter(function (it) {
+    if (ch !== 'ALL' && it.ch !== ch) return false;
+    if (from === 'practice' && it.fromGen) return false;
+    if (from === 'gen' && !it.fromGen) return false;
+    if (unattr) {
+      const rs = (S.wrong[it.id] && S.wrong[it.id].reasons) || [];
+      if (rs.some(function (r) { return !!String(r || '').trim(); })) return false;
+    }
+    return true;
+  });
   return {
     total: ids.length, due: due.length,
     srsLabel: C.getAdaptiveIntervals(nowMs).label,
-    items: ids.map(function (id) {
-      const q = C.findAnyQuestion(id);
-      if (!q) return null;
-      const w = S.wrong[id], st = S.qStats[id] || {};
-      const isSubj = q.type === 'essay' || q.type === 'case';
-      return {
-        id: id, ch: q.ch, chShort: C.chShort(q.ch), typeText: D.TYPE_LABEL[q.type] || q.type,
-        fromGen: !!q.fromGen, wrongTimes: st.wrong || 1,
-        nextAtText: st.nextAt ? new Date(st.nextAt).toLocaleDateString('zh-CN') : '立即',
-        q: q.q, answerLabel: isSubj ? '参考要点' : '正确答案',
-        ans: isSubj ? (q.answerText || []).join('；') : q.answer.map(function (i) { return C.letterOf(i) + '. ' + q.options[i]; }).join('；'),
-        explain: q.explain || '', src: C.srcList(q.src),
-        reasons: [
-          { ri: 0, placeholder: '① 这道题考哪一章/哪个点？', value: (w.reasons || [])[0] || '' },
-          { ri: 1, placeholder: '② 我原来错在哪一步？', value: (w.reasons || [])[1] || '' },
-          { ri: 2, placeholder: '③ 正确判断依据是什么？', value: (w.reasons || [])[2] || '' }
-        ]
-      };
-    }).filter(Boolean)
+    wrongCh: ch, wrongFrom: from, wrongUnattributed: unattr,
+    chText: labelOf(chOptions, ch), fromText: labelOf(fromOptions, from),
+    chIdx: idxOf(chOptions, ch), fromIdx: idxOf(fromOptions, from),
+    chOptions: chOptions, fromOptions: fromOptions,
+    filteredCount: list.length,
+    items: list
   };
 }
 function buildProgress(S, ui, nowMs) {

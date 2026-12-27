@@ -4,7 +4,7 @@
  * ==============================================================================
  * 真源码加载 data/index.js 与 utils/{core,gen,quiz,blitz,mock,extras,views}.js，
  * 校验 12 板块 / 全量题库 / 考前自适应 SRS / 客观判分与主观采分点 / 模拟组卷 /
- * 类似题生成 / 入口跳转 / 4 项每日巡检缺陷 Page 交互回放，并跑 26 组内存变异自证（改坏必红，M2）。
+ * 类似题生成 / 入口跳转 / 4 项每日巡检缺陷 Page 交互回放，并跑 35 组内存变异自证（改坏必红，M2）。
  * 用法：node scripts/check-review-algorithms.js
  */
 'use strict';
@@ -177,9 +177,12 @@ function audit(overrides) {
   const pageSrc = Object.prototype.hasOwnProperty.call(overrides, 'index.js')
     ? overrides['index.js'] : fs.readFileSync(path.join(PKG, 'index.js'), 'utf8');
   let pageDef = null;
+  const pageStore = {};
   const wxStub = {
-    getStorageSync: () => '', setStorageSync: () => {}, showToast: () => {},
-    showModal: () => {}, navigateBack: () => {}, setClipboardData: () => {}
+    getStorageSync: (k) => (k in pageStore ? pageStore[k] : ''),
+    setStorageSync: (k, v) => { pageStore[k] = v; },
+    removeStorageSync: (k) => { delete pageStore[k]; },
+    showToast: () => {}, showModal: () => {}, navigateBack: () => {}, setClipboardData: () => {}
   };
   new Function('require', 'Page', 'getApp', 'wx', 'Date', 'setInterval', 'clearInterval', 'console', pageSrc)(
     (spec) => reqMap[spec] || require(spec), (o) => { pageDef = o; },
@@ -364,10 +367,134 @@ function audit(overrides) {
   const emptySheet = M.mockQuestionData(C.defaultState(), emptyMock, 0).sheet[0];
   chk(emptySheet.cls.indexOf('bad') >= 0 && emptySheet.cls.indexOf(' ok') < 0, '答题卡空选交卷判 bad（pk!==\'\' 守卫）');
 
+  // ⑪ 1.0.9.88 模考断点续答草稿 + 错题快筛真跑回放（草稿纯函数 fail-closed + Page 交互）
+  const uDraft = { active: true, submitted: false, items: um, cur: 4,
+    pick: {}, text: {}, flags: {}, leftSec: 4321, paused: false, report: null };
+  uDraft.pick[um[0].id] = ['A'];
+  uDraft.text[um[20].id] = '第一，坚持党的领导；第二，以人民为中心。';
+  uDraft.flags[um[3].id] = true;
+  const ser = M.serializeDraft(uDraft, NOW);
+  chk(ser && M.isValidDraft(ser) && M.DRAFT_KEY === 'xigai_mock_draft_v1'
+    && ser.items.length === 23 && ser.cur === 4, '草稿序列化独立键 xigai_mock_draft_v1 与 23 题结构合法');
+  const sum = M.draftSummary(ser);
+  chk(sum && sum.answered === 2 && sum.total === 23 && sum.clock === '72:01', '草稿摘要 answered/total/clock 准确');
+  const restored = M.restoreMockFromDraft(ser);
+  chk(restored && restored.active && !restored.submitted && restored.cur === 4
+    && restored.leftSec === 4321 && restored.pick[um[0].id][0] === 'A'
+    && restored.text[um[20].id] === uDraft.text[um[20].id]
+    && restored.flags[um[3].id] === true && restored.items[0].options.join('|') === um[0].options.join('|'),
+  '草稿恢复完整还原题号/选项/文字/标旗/倒计时');
+  const realErr = console.error; console.error = () => {};
+  pageStore[M.DRAFT_KEY] = '{bad json';
+  chk(M.loadDraft(wxStub) === null, '草稿 JSON 损坏 fail-closed 忽略');
+  pageStore[M.DRAFT_KEY] = JSON.stringify(Object.assign({}, ser, { items: [] }));
+  chk(M.loadDraft(wxStub) === null, '草稿结构非法 fail-closed 忽略');
+  // rework-1：深层类型 fail-closed，pick 非字符串数组 / text 非字符串 / flags 非布尔一律忽略（防 gradeMockExam 崩页）
+  const badPick = JSON.parse(JSON.stringify(ser));
+  badPick.pick[um[0].id] = 'A';
+  pageStore[M.DRAFT_KEY] = JSON.stringify(badPick);
+  chk(M.loadDraft(wxStub) === null && M.isValidDraft(badPick) === false,
+    '草稿 pick[id] 非字符串数组 fail-closed 忽略（防 gradeMockExam 崩页）');
+  const badText = JSON.parse(JSON.stringify(ser));
+  badText.text[um[20].id] = 123;
+  pageStore[M.DRAFT_KEY] = JSON.stringify(badText);
+  chk(M.loadDraft(wxStub) === null, '草稿 text 项非字符串 fail-closed 忽略');
+  const badFlags = JSON.parse(JSON.stringify(ser));
+  badFlags.flags[um[3].id] = 'true';
+  pageStore[M.DRAFT_KEY] = JSON.stringify(badFlags);
+  chk(M.loadDraft(wxStub) === null, '草稿 flags 项非布尔 fail-closed 忽略');
+  console.error = realErr;
+  delete pageStore[M.DRAFT_KEY];
+  page.mockDraft = null;
+  page._switch('mock');
+  tap('mockStart');
+  chk(!!pageStore[M.DRAFT_KEY] && JSON.parse(pageStore[M.DRAFT_KEY]).leftSec === 5400,
+    '_startMock 开考即时落盘草稿（leftSec=5400）');
+  tap('mockOpt', { ch: 'A' });
+  tap('mockJump', { i: 4 });
+  tap('mockFlag');
+  page._draftTextAt = 0;
+  page.onInput({ currentTarget: { dataset: { act: 'mockText' } }, detail: { value: '主观题文字' } });
+  chk(!!pageStore[M.DRAFT_KEY] && !!page.mockDraft, '模考选选项/切题/标旗/文本输入自动落盘');
+  const savedCur = page.uiMock.cur, savedLeft = page.uiMock.leftSec;
+  page.onHide();
+  chk(!!pageStore[M.DRAFT_KEY] && page._mockTimer === null, 'onHide 冲刷草稿并清计时器');
+  let pageDef2 = null;
+  new Function('require', 'Page', 'getApp', 'wx', 'Date', 'setInterval', 'clearInterval', 'console', pageSrc)(
+    (spec) => reqMap[spec] || require(spec), (o) => { pageDef2 = o; },
+    () => ({ globalData: { statusBarHeight: 20 } }), wxStub, FakeDate,
+    () => 1, () => {}, console
+  );
+  const page2 = Object.assign({}, pageDef2);
+  page2.data = Object.assign({}, pageDef2.data);
+  page2.setData = page.setData;
+  page2.onLoad();
+  page2._switch('mock');
+  chk(page2.data.mock.phase === 'intro' && page2.data.mock.draft
+    && page2.data.mock.draft.answered >= 1 && page2.data.mock.draft.clock === M.fmtClock(savedLeft),
+  '重进模考 intro 显示「继续上次模考」草稿摘要');
+  const tap2 = (act, extra) => page2.onTap({ currentTarget: { dataset: Object.assign({ act: act }, extra || {}) } });
+  tap2('mockResume');
+  chk(page2.uiMock.active && page2.uiMock.cur === savedCur && page2.uiMock.leftSec === savedLeft
+    && page2._mockTimer !== null && !!pageStore[M.DRAFT_KEY], '继续上次模考完整恢复并起表、草稿同步续存');
+  tap2('mockDiscard');
+  chk(!pageStore[M.DRAFT_KEY] && page2.mockDraft === null, '放弃草稿重新组卷清理草稿');
+  tap2('mockStart'); tap2('mockOpt', { ch: 'A' });
+  chk(!!pageStore[M.DRAFT_KEY], '新开模考落盘草稿');
+  tap2('mockExit');
+  chk(!page2.uiMock.active && !pageStore[M.DRAFT_KEY], '主动退出模考清理草稿');
+  tap('mockStart'); tap('mockOpt', { ch: 'A' });
+  chk(!!pageStore[M.DRAFT_KEY], '交卷前存在草稿');
+  page._gradeMock();
+  chk(!pageStore[M.DRAFT_KEY] && page.mockDraft === null, '交卷评分后自动清理草稿');
+  // rework-1：onUnload（点返回销毁）在清定时器前强制冲刷草稿，400ms 节流窗内主观题文字与倒计时均不丢
+  delete pageStore[M.DRAFT_KEY];
+  page.mockDraft = null;
+  page._switch('mock');
+  tap('mockStart');
+  page.uiMock.leftSec = 4200;
+  page.uiMock.cur = 20;
+  page._draftTextAt = NOW;
+  page.onInput({ currentTarget: { dataset: { act: 'mockText' } }, detail: { value: '节流窗内新文字' } });
+  const beforeUnload = pageStore[M.DRAFT_KEY] ? JSON.parse(pageStore[M.DRAFT_KEY]) : null;
+  chk(!!beforeUnload && beforeUnload.text[page.uiMock.items[20].id] !== '节流窗内新文字',
+    '400ms 节流窗内文本输入被节流跳过（前置条件）');
+  page.onUnload();
+  const afterUnload = pageStore[M.DRAFT_KEY] ? JSON.parse(pageStore[M.DRAFT_KEY]) : null;
+  chk(!!afterUnload && afterUnload.leftSec === 4200
+    && afterUnload.text[page.uiMock.items[20].id] === '节流窗内新文字' && page._mockTimer === null,
+  'onUnload 清定时器前强制冲刷草稿（节流窗内文字与倒计时均不丢）');
+  const Sx = page.S;
+  C.recordOutcome(Sx, 'q001', false, {}, NOW);
+  const genWrong = D.GEN_QUESTIONS.find((q) => q.fromGen);
+  if (genWrong) C.recordOutcome(Sx, genWrong.id, false, { fromGen: true }, NOW);
+  Sx.wrong.q001.reasons = ['考第一章', '', ''];
+  page._switch('wrong');
+  const wAll = page.data.wrong;
+  chk(wAll.total === Object.keys(Sx.wrong).length && wAll.filteredCount === wAll.items.length && wAll.total >= 2,
+  '错题全量统计与展示同源');
+  const chIdx = Math.max(1, wAll.chIdx);
+  pick('wrong.chOptions', chIdx, 'wrongCh');
+  const wCh = page.data.wrong;
+  chk(wCh.items.every((it) => it.ch === wCh.wrongCh) && wCh.total === wAll.total, '按章快筛只过滤展示、保留全量统计');
+  pick('wrong.chOptions', 0, 'wrongCh');
+  pick('wrong.fromOptions', 2, 'wrongFrom');
+  const wGen = page.data.wrong;
+  chk(wGen.items.every((it) => it.fromGen) && wGen.total === wAll.total, '来源快筛「仅类似题库」准确且保留全量');
+  pick('wrong.fromOptions', 0, 'wrongFrom');
+  tap('wrongFilterToggle');
+  const wUn = page.data.wrong;
+  chk(wUn.wrongUnattributed === true && wUn.items.every((it) => !(Sx.wrong[it.id].reasons || []).some((r) => !!String(r || '').trim())),
+  '「仅看未写三问归因」筛选准确');
+  const redoId = wUn.items[0] && wUn.items[0].id;
+  tap('wrongRedoOne', { id: redoId });
+  chk(page.ui.view === 'quiz' && page.ui.qList.length === 1 && page.ui.qList[0] === redoId
+    && page.ui.quizModeLabel === '错题单题重做', '错题卡片「单题重做」直达练习场单题模式');
+
   return { bad, detail: { pool: C.allActivePool().length, nxtInterval: nxt.interval, mockTotal: um.length, batchNo: batch.no } };
 }
 
-console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 26 组内存变异自证）=====');
+console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 35 组内存变异自证）=====');
 const R = audit();
 let pass = 0, fail = 0;
 function report(bad, label) {
@@ -415,7 +542,20 @@ const MUTANTS = [
   ['变异25：gen.js 单选 graded 退回仅看 revealed', () => mut('utils/gen.js', 'picked.length > 0 && !!f.revealed[q.id]', '!!f.revealed[q.id]')],
   ['变异26：case fold 退回只切 fold', () => mut('index.js',
     "      case 'fold': {\n        const q = G.gqById(ds.id);\n        const isObj = !!q && (q.type === 'single' || q.type === 'multi');\n        const graded = g.mode === 'practice' && isObj && (q.type === 'multi'\n          ? !!g.checked[q.id] : (g.pick[q.id] || []).length > 0 && !!g.revealed[q.id]);\n        if (g.mode === 'practice' && isObj && !graded) g.revealed[ds.id] = !g.revealed[ds.id];\n        else g.fold[ds.id] = !g.fold[ds.id];\n        this._render();\n        return;\n      }",
-    "      case 'fold': g.fold[ds.id] = !g.fold[ds.id]; this._render(); return;")]
+    "      case 'fold': g.fold[ds.id] = !g.fold[ds.id]; this._render(); return;")],
+
+  // 1.0.9.88 模考草稿 + 错题快筛新增 6 组变异
+  ['变异27：草稿键退回 xigai_review_v1（破坏独立键）', () => mut('utils/mock.js', "const DRAFT_KEY = 'xigai_mock_draft_v1';", "const DRAFT_KEY = 'xigai_review_v1';")],
+  ['变异28：loadDraft 去掉 fail-closed 结构校验', () => mut('utils/mock.js', 'return isValidDraft(d) ? d : null;', 'return d;')],
+  ['变异29：_gradeMock 交卷漏清草稿', () => mut('index.js', 'M.gradeMockExam(this.S, this.uiMock);\n    this._clearMockDraft();', 'M.gradeMockExam(this.S, this.uiMock);')],
+  ['变异30：buildWrong total 退回筛选后计数', () => mut('utils/views.js', 'total: ids.length, due: due.length,', 'total: list.length, due: due.length,')],
+  ['变异31：错题单题重做退回全量模式', () => mut('index.js', "this.ui.quizModeLabel = '错题单题重做';", "this.ui.quizModeLabel = '练习';")],
+  ['变异32：仅看未归因开关失效', () => mut('index.js', "case 'wrongFilterToggle': this.ui.wrongUnattributed = !this.ui.wrongUnattributed; this._render(); return;", "case 'wrongFilterToggle': this._render(); return;")],
+
+  // 1.0.9.88-rework-1 退出丢草稿与深层校验新增 3 组变异
+  ['变异33：onUnload 去掉草稿冲刷', () => mut('index.js', 'onUnload() { this._saveMockDraft(false); this._clearTimers(); theme.unmount(this); },', 'onUnload() { this._clearTimers(); theme.unmount(this); },')],
+  ['变异34：_startMock 开考未即时落盘', () => mut('index.js', 'this._startMockClock();\n    this._saveMockDraft(false);\n    this._render();', 'this._startMockClock();\n    this._render();')],
+  ['变异35：isValidDraft 去掉深层类型校验', () => mut('utils/mock.js', 'if (!pickOk || !textOk || !flagsOk) return false;', '')]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {

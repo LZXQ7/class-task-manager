@@ -40,7 +40,11 @@ Page({
     multiTransferSumCents: 0,
     multiTransferSumText: '0.00',
     multiCopyText: '',
-    multiErr: ''
+    multiErr: '',
+    /* 2026-12-27 方案2：按笔勾选参与人（默认全员，至少保留 1 人防除零） */
+    multiPartIds: [],
+    multiPartChips: [],
+    multiPartial: false
   },
 
   onLoad(options) {
@@ -82,7 +86,8 @@ Page({
       multiNamesInput: '', multiMembers: [], multiItems: [], multiPayerId: '', multiAmountInput: '', multiReasonInput: '',
       multiTotalCents: 0, multiTotalText: '0.00', multiPerCents: 0, multiPerText: '0.00', multiRemainder: 0,
       multiShares: [], multiTransfers: [], multiTransferCount: 0, multiTransferSumCents: 0,
-      multiTransferSumText: '0.00', multiCopyText: '', multiErr: ''
+      multiTransferSumText: '0.00', multiCopyText: '', multiErr: '',
+      multiPartIds: [], multiPartChips: [], multiPartial: false
     });
   },
 
@@ -102,18 +107,39 @@ Page({
     // 分隔符走单一真源 aa.normalizeNames（含 \s 与首次出现去重），不在页面另写 split
     const names = aa.normalizeNames(raw);
     const prev = this.data.multiMembers || [];
+    const prevIds = {};
+    prev.forEach((m) => { prevIds[m.id] = true; });
     const members = names.map((name, i) => {
       const old = prev.find((m) => m.name === name);
       return { id: old ? old.id : ('m' + i + '_' + name), name: name };
     });
     const validIds = {};
     members.forEach((m) => { validIds[m.id] = true; });
-    // 先清掉绑定已删成员的明细，绝不留下孤儿 payerId
-    const items = (this.data.multiItems || []).filter((it) => !!validIds[it.payerId]);
+    // 单一真源：清孤儿 payerId + 从其余明细参与人中剔除已删成员，归零笔直接清理防孤儿/NaN
+    const items = this._pruneItems(
+      (this.data.multiItems || []).filter((it) => !!validIds[it.payerId]),
+      validIds
+    );
+    // 新增成员（不在旧名册 prevIds 中）默认自动参与，仅保留对旧成员的手动取消态
+    const keptPart = (this.data.multiPartIds || []).filter((pid) => !!validIds[pid]);
+    const partIds = members.map((m) => m.id)
+      .filter((id) => !prevIds[id] || keptPart.indexOf(id) >= 0);
     // 字符串口径：成员 id 形如 'm1_乙'，Number() 强转会成 NaN→0 致每次编辑重置垫付人
     let payerId = String(this.data.multiPayerId || '');
     if (!validIds[payerId]) payerId = members.length ? members[0].id : '';
-    this.setData({ multiNamesInput: raw, multiMembers: members, multiItems: items, multiPayerId: payerId }, () => this._recomputeMulti());
+    this.setData({
+      multiNamesInput: raw, multiMembers: members, multiItems: items,
+      multiPayerId: payerId, multiPartIds: partIds
+    }, () => this._recomputeMulti());
+  },
+
+  /** 成员变更后的明细同步单一真源（M1）：清孤儿垫付人 + 参与人剔除，归零笔清理 */
+  _pruneItems(items, validIds) {
+    return (items || []).filter((it) => !!validIds[it.payerId]).map((it) => {
+      if (!Array.isArray(it.participantIds)) return it;
+      const parts = it.participantIds.filter((pid) => !!validIds[pid]);
+      return parts.length ? Object.assign({}, it, { participantIds: parts }) : null;
+    }).filter(Boolean);
   },
 
   /** 选择垫付人（轻量胶囊，catchtap 防误触） */
@@ -121,6 +147,24 @@ Page({
     const id = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '');
     if (!id) return;
     this.setData({ multiPayerId: id });
+  },
+
+  /** 记一笔「分摊人」胶囊多选：默认全选、至少保留 1 人防除零 */
+  onMultiPartTap(e) {
+    const id = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '');
+    const members = this.data.multiMembers || [];
+    if (!id || !members.some((m) => m.id === id)) return;
+    const cur = this.data.multiPartIds || [];
+    const next = cur.indexOf(id) >= 0 ? cur.filter((x) => x !== id) : cur.concat([id]);
+    if (!next.length) { this.setData({ multiErr: '每笔至少保留 1 位分摊人' }); return; }
+    this.setData({ multiPartIds: next, multiErr: '' }, () => this._recomputeMulti());
+  },
+
+  /** 一键全选当前成员参与本笔 */
+  onMultiPartAll() {
+    const members = this.data.multiMembers || [];
+    if (!members.length) return;
+    this.setData({ multiPartIds: members.map((m) => m.id), multiErr: '' }, () => this._recomputeMulti());
   },
 
   /** 单笔消费金额输入 */
@@ -142,13 +186,18 @@ Page({
     const cents = aa.toCents(this.data.multiAmountInput);
     if (cents === null || cents <= 0) { this.setData({ multiErr: '请输入大于 0 的消费金额' }); return; }
     if ((this.data.multiItems || []).length >= 30) { this.setData({ multiErr: '最多记录 30 笔消费' }); return; }
+    const validIds = {};
+    (this.data.multiMembers || []).forEach((m) => { validIds[m.id] = true; });
+    const chosen = (this.data.multiPartIds || []).filter((pid) => !!validIds[pid]);
+    const partIds = chosen.length ? chosen : (this.data.multiMembers || []).map((m) => m.id);
     const item = {
       id: 'i' + Date.now() + '_' + Math.floor(Math.random() * 100000),
       payerId: payerId,
       payer: member.name,
       cents: cents,
       amountText: aa.formatCents(cents),
-      reason: String(this.data.multiReasonInput || '').trim().slice(0, 24)
+      reason: String(this.data.multiReasonInput || '').trim().slice(0, 24),
+      participantIds: partIds.slice()
     };
     this.setData({
       multiItems: (this.data.multiItems || []).concat([item]),
@@ -170,9 +219,15 @@ Page({
     const id = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '');
     if (!id) return;
     const members = (this.data.multiMembers || []).filter((m) => m.id !== id);
-    const items = (this.data.multiItems || []).filter((it) => it.payerId !== id);
+    const validIds = {};
+    members.forEach((m) => { validIds[m.id] = true; });
+    // 先清其绑定明细，再从其余明细参与人中剔除该成员，参与人归零的笔直接清理（防孤儿/NaN）
+    const items = this._pruneItems((this.data.multiItems || []).filter((it) => it.payerId !== id), validIds);
     let payerId = this.data.multiPayerId;
     if (payerId === id) payerId = members.length ? members[0].id : '';
+    let partIds = (this.data.multiPartIds || []).filter((pid) => !!validIds[pid]);
+    // 归零时与 onMultiNamesInput 同源回落全员，杜绝仅剩单人分摊的静默漏算
+    if (!partIds.length && members.length) partIds = members.map((m) => m.id);
     // 删至不足 2 人时与 onMultiNamesInput 同源 fail-closed：保留剩余姓名到输入框便于继续补人，
     // 清空成员/明细/垫付人再重算，杜绝「消费明细 1 笔 / 总花费 0.00 元」状态撕裂（M1/M5）。
     if (members.length < 2) {
@@ -181,6 +236,7 @@ Page({
         multiMembers: [],
         multiItems: [],
         multiPayerId: '',
+        multiPartIds: [],
         multiErr: ''
       }, () => this._recomputeMulti());
       return;
@@ -190,6 +246,7 @@ Page({
       multiNamesInput: members.map((m) => m.name).join('、'),
       multiItems: items,
       multiPayerId: payerId,
+      multiPartIds: partIds,
       multiErr: ''
     }, () => this._recomputeMulti());
   },
@@ -197,15 +254,30 @@ Page({
   /** 多笔结算：只派生展示副本，绝不写持久层 */
   _recomputeMulti() {
     const members = this.data.multiMembers || [];
-    const items = (this.data.multiItems || []).map((it) => ({
-      payer: it.payer, cents: it.cents, reason: it.reason
-    }));
-    const res = aa.settleMulti(members.map((m) => m.name), items);
+    const allNames = members.map((m) => m.name);
+    const nameById = {};
+    members.forEach((m) => { nameById[m.id] = m.name; });
+    const partIds = (this.data.multiPartIds || []).filter((pid) => !!nameById[pid]);
+    const chips = members.map((m) => ({ id: m.id, name: m.name, on: !partIds.length || partIds.indexOf(m.id) >= 0 }));
+    // 每笔参与人按当前成员名册映射（与 payerId 同源），归零/失效回落全员防孤儿/NaN
+    const items = (this.data.multiItems || []).map((it) => {
+      const ps = (Array.isArray(it.participantIds) ? it.participantIds : [])
+        .map((pid) => nameById[pid]).filter(Boolean);
+      const uniq = ps.filter((x, i) => ps.indexOf(x) === i);
+      const participants = uniq.length === allNames.length ? allNames : (uniq.length ? uniq : allNames);
+      return Object.assign({}, it, {
+        participants: participants,
+        partText: participants.length < allNames.length ? ('仅 ' + participants.join('、') + ' 分摊') : ''
+      });
+    });
+    const res = aa.settleMulti(allNames, items);
+    const partial = items.some((it) => !!it.partText);
     if (!res) {
       this.setData({
         multiErr: '',       multiTotalCents: 0, multiTotalText: '0.00', multiPerCents: 0, multiPerText: '0.00', multiRemainder: 0,
       multiShares: [], multiTransfers: [], multiTransferCount: 0, multiTransferSumCents: 0,
-      multiTransferSumText: '0.00', multiCopyText: ''
+      multiTransferSumText: '0.00', multiCopyText: '',
+      multiPartChips: chips, multiPartial: false, multiItems: items
       });
       return;
     }
@@ -222,7 +294,8 @@ Page({
       multiPerCents: res.perCents, multiPerText: aa.formatCents(res.perCents), multiRemainder: res.remainder,
       multiShares: shares, multiTransfers: transfers, multiTransferCount: res.transferCount,
       multiTransferSumCents: res.transferSumCents, multiTransferSumText: aa.formatCents(res.transferSumCents),
-      multiCopyText: aa.buildMultiCopyText(res)
+      multiCopyText: aa.buildMultiCopyText(res),
+      multiPartChips: chips, multiPartial: partial, multiItems: items
     });
   },
 

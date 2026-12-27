@@ -80,3 +80,13 @@
 .aa-item-r { display: flex; flex-direction: row; align-items: center; }
 .aa-del { margin-left: 16rpx; font-size: 24rpx; color: var(--text-3); }
 .aa-net { font-size: 26rpx; }
+/* 按笔勾选分摊人（2026-12-27 方案2） */
+.aa-part-bar { display: flex; flex-direction: row; align-items: center; flex: 1; min-width: 0; }
+.aa-part-all {
+  flex: none; margin-left: 12rpx; padding: 8rpx 16rpx; border-radius: 999rpx;
+  border: 1rpx solid var(--brand); color: var(--brand); font-size: 22rpx; white-space: nowrap;
+}
+.aa-part-tag {
+  margin-left: 12rpx; padding: 4rpx 12rpx; border-radius: 8rpx;
+  background: var(--fill-soft); color: var(--text-3); font-size: 20rpx; white-space: nowrap;
+}

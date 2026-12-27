@@ -180,6 +180,76 @@ function deriveWorkload(daysRaw, roster, group) {
   };
 }
 
+/**
+ * 2026-12-27 方案3：请假与同日连排冲突预警（双页同源只读展示层）
+ * ------------------------------------------------------------
+ * 对标团队排班系统「行内冲突徽章 + 互斥冲突快筛 + 发布前软确认体检」。
+ * 基于已下发 day.leaveIds（演讲页缺省 [] 自动降级）与当日各课次 members，
+ * 识别「先排后批假（memberId 命中 day.leaveIds）」与「同日连排（同一人当日出现 ≥2 场）」，
+ * 只在展示副本给成员挂 conflictBadge/conflictCls 与课次挂 hasConflict，
+ * 绝不改 daysRaw 与 openPicker 全量对调候选，不阻断特殊连排场景。
+ * 返回 { activeDays, leaveConflictPeople, sameDayPairs, conflictSessions,
+ *        leaveMemberIds, sameDayMemberIds }。
+ * sameDayPairs 按「日期 + 人」计处数（对齐文案「N 处同日连排」），
+ * sameDayMemberIds 仍按人跨全周去重（供按人统计口径）。
+ */
+function deriveBoardConflicts(daysRaw, kind) {
+  const list = Array.isArray(daysRaw) ? daysRaw : [];
+  const leaveSetAll = {};
+  const sameDayAll = {};
+  const sameDayPairSeen = {};
+  let conflictSessions = 0;
+  const memberIdOf = (m) => Number(m && (m.memberId != null ? m.memberId : m.id)) || 0;
+  const activeDays = list.map((d) => {
+    const leaveIds = Array.isArray(d.leaveIds) ? d.leaveIds : [];
+    const leaveSet = {};
+    leaveIds.forEach((id) => { const n = Number(id); if (n) leaveSet[n] = true; });
+    const dayCount = {};
+    (d.sessions || []).forEach((s) => {
+      (s.members || []).forEach((m) => {
+        const id = memberIdOf(m);
+        if (id) dayCount[id] = (dayCount[id] || 0) + 1;
+      });
+    });
+    const sessions = (d.sessions || []).map((s) => {
+      let hasConflict = false;
+      const members = (s.members || []).map((m) => {
+        const id = memberIdOf(m);
+        const onLeave = !!id && !!leaveSet[id];
+        const dayN = id ? (dayCount[id] || 0) : 0;
+        const sameDay = dayN >= 2;
+        let conflictBadge = '';
+        let conflictCls = '';
+        if (onLeave) { conflictBadge = '请假'; conflictCls = 'red'; }
+        else if (sameDay) { conflictBadge = '同日×' + dayN; conflictCls = 'orange'; }
+        if (conflictBadge) {
+          hasConflict = true;
+          if (onLeave) leaveSetAll[id] = true;
+          if (sameDay) {
+            sameDayAll[id] = true;
+            sameDayPairSeen[d.date + ':' + id] = true;
+          }
+        }
+        return Object.assign({}, m, {
+          conflictBadge: conflictBadge, conflictCls: conflictCls,
+          conflictOnLeave: onLeave, conflictSameDay: sameDay
+        });
+      });
+      if (hasConflict) conflictSessions += 1;
+      return Object.assign({}, s, { members: members, hasConflict: hasConflict });
+    });
+    return Object.assign({}, d, { sessions: sessions, dayHasConflict: sessions.some((s) => s.hasConflict) });
+  });
+  return {
+    activeDays: activeDays,
+    leaveConflictPeople: Object.keys(leaveSetAll).length,
+    sameDayPairs: Object.keys(sameDayPairSeen).length,
+    conflictSessions: conflictSessions,
+    leaveMemberIds: Object.keys(leaveSetAll).map(Number),
+    sameDayMemberIds: Object.keys(sameDayAll).map(Number)
+  };
+}
+
 module.exports = {
-  slotNeed, deriveGaps, loadHints, hintSub, sortByLoad, filterBoardByPerson, deriveWorkload
+  slotNeed, deriveGaps, loadHints, hintSub, sortByLoad, filterBoardByPerson, deriveWorkload, deriveBoardConflicts
 };

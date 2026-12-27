@@ -320,6 +320,14 @@
       <view class="rv-h1">🎯 全真考场模拟：按 12-25 最新卷面结构限时演练</view>
       <block wx:if="{{mock.phase === 'intro'}}">
         <view class="rv-sub">严格遵循真实卷面顺序：单选题（12 题）→ 多选题（8 题）→ 论述题（1 题）→ 资料分析（1 题，无选项）→ 作文题（1 题）；优先抽取未做过的新题，90 分钟倒计时 + 答题卡 + 存疑标旗。</view>
+        <view wx:if="{{mock.draft}}" class="rv-card rv-alert gold">
+          <view class="rv-bold">📝 发现上次未交卷的模考草稿</view>
+          <view class="rv-small">继续上次模考（已答 {{mock.draft.answered}}/{{mock.draft.total}} · 剩 {{mock.draft.clock}}）</view>
+          <view class="rv-btn-row">
+            <view class="rv-btn primary" data-act="mockResume" catchtap="onTap">继续上次模考</view>
+            <view class="rv-btn" data-act="mockDiscard" catchtap="onTap">放弃草稿重新组卷</view>
+          </view>
+        </view>
         <view class="rv-card"><view class="rv-h2">考前全真演练规则</view>
           <view class="rv-li"><text class="rv-li-n">1.</text><text>作答过程完全隐藏答案与解析，支持「⚑ 存疑标旗」稍后回头检查。</text></view>
           <view class="rv-li"><text class="rv-li-n">2.</text><text>交卷后自动判定单选/多选得分，对主观题做采分点关键词命中率检测。</text></view>
@@ -450,13 +458,21 @@
       <view class="rv-h1">错题回顾：双库统一闭环，只对答案不算复盘</view>
       <view class="rv-sub">四步闭环：① 归因 → ② 闭卷重做 → ③ 转成自测卡 → ④ 按考前自适应曲线（{{wrong.srsLabel}}）回访。</view>
       <view class="rv-alert blue">当前错题 <text class="rv-bold">{{wrong.total}}</text> 道，其中到期应复习 <text class="rv-bold">{{wrong.due}}</text> 道。<view wx:if="{{wrong.total}}" class="rv-btn primary" data-act="wrongPractice" catchtap="onTap">立即重做全部错题</view></view>
+      <view wx:if="{{wrong.total}}" class="rv-card">
+        <view class="rv-row"><text class="rv-bold">按章 / 来源快筛</text><text class="rv-small">显示 {{wrong.filteredCount}}/{{wrong.total}} 道（统计与「立即重做全部错题」始终按全量）</text></view>
+        <view class="rv-filters">
+          <picker mode="selector" range="{{wrong.chOptions}}" range-key="label" value="{{wrong.chIdx}}" data-act="wrongCh" data-opt="wrong.chOptions" bindchange="onPicker"><view class="rv-pick">章节：{{wrong.chText}} ▾</view></picker>
+          <picker mode="selector" range="{{wrong.fromOptions}}" range-key="label" value="{{wrong.fromIdx}}" data-act="wrongFrom" data-opt="wrong.fromOptions" bindchange="onPicker"><view class="rv-pick">来源：{{wrong.fromText}} ▾</view></picker>
+          <view class="rv-pick" data-act="wrongFilterToggle" catchtap="onTap">{{wrong.wrongUnattributed ? '✓ 仅看未写三问归因' : '仅看未写三问归因'}}</view>
+        </view>
+      </view>
       <view wx:for="{{wrong.items}}" wx:key="id" class="rv-card">
         <view class="rv-chips"><text class="rv-tag red">{{item.chShort}}</text><text class="rv-tag">{{item.typeText}}</text><text wx:if="{{item.fromGen}}" class="rv-tag purple">类似题库</text><text class="rv-tag gold">错 {{item.wrongTimes}} 次</text><text class="rv-tag">下次复习：{{item.nextAtText}}</text></view>
         <view class="rv-bold">{{item.q}}</view>
         <view class="rv-small"><text class="rv-bold">{{item.answerLabel}}：</text>{{item.ans}}</view>
         <view class="rv-small"><text class="rv-bold">解析：</text>{{item.explain}}</view>
         <input wx:for="{{item.reasons}}" wx:for-item="r" wx:key="ri" class="rv-input" value="{{r.value}}" placeholder="{{r.placeholder}}" data-act="wrongReason" data-id="{{item.id}}" data-ri="{{r.ri}}" bindinput="onInput" />
-        <view class="rv-btn-row"><view class="rv-btn blue" data-act="chCards" data-id="{{item.ch}}" catchtap="onTap">回看本章概念卡</view><view class="rv-btn" data-act="wrongRemove" data-id="{{item.id}}" catchtap="onTap">已彻底掌握，移出错题本</view></view>
+        <view class="rv-btn-row"><view class="rv-btn primary" data-act="wrongRedoOne" data-id="{{item.id}}" catchtap="onTap">单题重做</view><view class="rv-btn blue" data-act="chCards" data-id="{{item.ch}}" catchtap="onTap">回看本章概念卡</view><view class="rv-btn" data-act="wrongRemove" data-id="{{item.id}}" catchtap="onTap">已彻底掌握，移出错题本</view></view>
       </view>
       <view wx:if="{{!wrong.total}}" class="rv-card rv-center"><view class="rv-kpi-num">✦</view><view class="rv-bold">暂时没有错题</view><view class="rv-btn primary" data-act="go" data-to="quiz" catchtap="onTap">去练习场</view></view>
     </block>

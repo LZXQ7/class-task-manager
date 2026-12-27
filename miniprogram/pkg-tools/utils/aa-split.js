@@ -81,6 +81,22 @@ function normalizeNames(names) {
   return out.length >= 2 ? out : [];
 }
 
+/** 每笔参与人名单归一：仅保留合法成员、按首次出现去重；缺省或全非法回落全员（防除零/孤儿） */
+function validParticipants(raw, paid) {
+  const all = Object.keys(paid);
+  if (!Array.isArray(raw)) return all;
+  const seen = {};
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const p = String(raw[i] == null ? '' : raw[i]).trim();
+    if (Object.prototype.hasOwnProperty.call(paid, p) && !seen[p]) {
+      seen[p] = true;
+      out.push(p);
+    }
+  }
+  return out.length ? out : all;
+}
+
 /**
  * 多笔垫付 + 最少转账结算（2026-12-24 card#1122 方案1）
  * ------------------------------------------------------------
@@ -90,7 +106,7 @@ function normalizeNames(names) {
  * 只读纯函数，零 wx/storage/请求。
  *
  * @param {string[]} names 2~20 位成员简称
- * @param {Array<{payer:string,cents:number,reason?:string}>} items 最多 30 笔消费
+ * @param {Array<{payer:string,cents:number,reason?:string,participants?:string[]}>} items 最多 30 笔消费（participants 缺省即全员）
  * @returns {null|{names:string[],items:Array,totalCents:number,perCents:number,remainder:number,
  *   shares:Array<{name:string,paidCents:number,fairCents:number,netCents:number}>,
  *   transfers:Array<{from:string,to:string,cents:number}>,transferCount:number,transferSumCents:number}}
@@ -101,7 +117,8 @@ function settleMulti(names, items) {
   const list = Array.isArray(items) ? items.slice(0, 30) : [];
   const valid = [];
   const paid = {};
-  ns.forEach((n) => { paid[n] = 0; });
+  const fair = {};
+  ns.forEach((n) => { paid[n] = 0; fair[n] = 0; });
   let total = 0;
   for (let i = 0; i < list.length; i++) {
     const it = list[i] || {};
@@ -109,17 +126,29 @@ function settleMulti(names, items) {
     const cents = Math.floor(Number(it.cents) || 0);
     if (!Object.prototype.hasOwnProperty.call(paid, payer) || cents <= 0) continue;
     const reason = String(it.reason == null ? '' : it.reason).trim().slice(0, 24);
-    valid.push({ payer: payer, cents: cents, reason: reason });
+    // 每笔可选参与人名单：缺省或全员与旧行为 100% 兼容；非法/归零回落全员防除零与孤儿
+    const parts = validParticipants(it.participants, paid);
+    const sp = split(cents, parts.length);
+    parts.forEach((p, j) => { fair[p] += sp.shares[j]; });
+    valid.push({ payer: payer, cents: cents, reason: reason, participants: parts.slice() });
     paid[payer] += cents;
     total += cents;
   }
   const n = ns.length;
   const perCents = Math.floor(total / n);
   const remainder = total - perCents * n;
-  const shares = ns.map((name, i) => {
-    const fairCents = perCents + (i < remainder ? 1 : 0);
-    return { name: name, paidCents: paid[name] || 0, fairCents: fairCents, netCents: (paid[name] || 0) - fairCents };
-  });
+  // 全员消费走原一次性总额均摊（余数只给前 R 人），确保与旧行为 100% 兼容；
+  // 仅当存在局部参与笔时，才按每笔逐项均摊累加（余数分给该笔参与顺序前 R 人）。
+  const hasPartial = valid.some((it) => it.participants.length < n);
+  const shares = !hasPartial
+    ? ns.map((name, i) => {
+      const fairCents = perCents + (i < remainder ? 1 : 0);
+      return { name: name, paidCents: paid[name] || 0, fairCents: fairCents, netCents: (paid[name] || 0) - fairCents };
+    })
+    : ns.map((name) => {
+      const fairCents = fair[name] || 0;
+      return { name: name, paidCents: paid[name] || 0, fairCents: fairCents, netCents: (paid[name] || 0) - fairCents };
+    });
 
   // 贪心最少转账：每轮撮合当前最大债权与最大债务，每步至少清零一方 ⇒ 笔数 ≤ (债权+债务-1) ≤ N-1
   const creditors = shares.filter((s) => s.netCents > 0).map((s) => ({ name: s.name, left: s.netCents }));
@@ -148,14 +177,21 @@ function settleMulti(names, items) {
 /** 多笔结算脱敏复制文案：总额/人均/垫付明细/最少转账，连续 6+ 位数字打码、零外链 */
 function buildMultiCopyText(res) {
   if (!res || !res.shares || !res.shares.length) return '';
+  const partial = (res.items || []).some((it) => Array.isArray(it.participants)
+    && it.participants.length > 0 && it.participants.length < res.names.length);
   const lines = [
     'AA 多笔结算',
-    '总花费：' + formatCents(res.totalCents) + ' 元 · 人均：' + formatCents(res.perCents) + ' 元 · ' + res.names.length + ' 人 / ' + res.items.length + ' 笔'
+    '总花费：' + formatCents(res.totalCents) + ' 元 · '
+      + (partial ? '按笔分摊' : '人均：' + formatCents(res.perCents) + ' 元')
+      + ' · ' + res.names.length + ' 人 / ' + res.items.length + ' 笔'
   ];
   if (res.items.length) {
     lines.push('垫付明细：');
     res.items.forEach((it, i) => {
-      lines.push('  ' + (i + 1) + '. ' + it.payer + ' 垫付 ' + formatCents(it.cents) + ' 元' + (it.reason ? '（' + it.reason + '）' : ''));
+      const scope = Array.isArray(it.participants) && it.participants.length < res.names.length
+        ? '（仅 ' + it.participants.join('、') + ' 分摊）' : '';
+      lines.push('  ' + (i + 1) + '. ' + it.payer + ' 垫付 ' + formatCents(it.cents) + ' 元'
+        + (it.reason ? '（' + it.reason + '）' : '') + scope);
     });
   }
   lines.push('最少转账（' + res.transferCount + ' 笔）：');
@@ -167,4 +203,4 @@ function buildMultiCopyText(res) {
   return maskLongDigits(lines.join('\n'));
 }
 
-module.exports = { toCents, formatCents, normalizePeople, split, buildCopyText, maskLongDigits, normalizeNames, settleMulti, buildMultiCopyText };
+module.exports = { toCents, formatCents, normalizePeople, split, buildCopyText, maskLongDigits, normalizeNames, validParticipants, settleMulti, buildMultiCopyText };

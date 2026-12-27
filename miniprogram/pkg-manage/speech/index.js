@@ -80,14 +80,16 @@ Page({
       daysRaw: (r && r.days) || [],
       roster: (r && r.roster) || [],
       stats: (r && r.stats) || { total: 0, people: 0, sessions: 0 },
-      workloadShow: false, workloadGroup: 'ALL'
+      workloadShow: false, workloadGroup: 'ALL', onlyConflict: false
     });
     this._applyView();
   },
 
   _applyView() {
     const g = gaps.deriveGaps(this.data.daysRaw, 'speech');
-    let shown = g.activeDays;
+    // 串接 deriveGaps 的展示副本：保留 need/gap/unfilled 并叠加冲突字段，仍不污染 daysRaw
+    const cf = gaps.deriveBoardConflicts(g.activeDays, 'speech');
+    let shown = cf.activeDays;
     // 按人查排：只在展示副本上收窄，底栏统计/发布仍读 daysRaw 全量
     const person = gaps.filterBoardByPerson(shown, this.data.personKw);
     shown = person.activeDays;
@@ -95,23 +97,30 @@ Page({
       shown = shown.map((d) => Object.assign({}, d, { sessions: (d.sessions || []).filter((s) => s.unfilled) }))
         .filter((d) => d.sessions.length);
     }
+    if (this.data.onlyConflict) {
+      shown = shown.map((d) => Object.assign({}, d, { sessions: (d.sessions || []).filter((s) => s.hasConflict) }))
+        .filter((d) => d.sessions.length);
+    }
     this.setData({
       days: this._decorateDays(shown), unfilledCount: g.unfilledCount,
       personHasKw: person.hasKw,
-      personMatchCount: person.matchCount, personSessionCount: person.sessionCount
+      personMatchCount: person.matchCount, personSessionCount: person.sessionCount,
+      leaveConflictPeople: cf.leaveConflictPeople,
+      sameDayConflictCount: cf.sameDayPairs, conflictCount: cf.conflictSessions
     });
   },
   onToggleUnfilled() {
     const on = !this.data.onlyUnfilled;
     this.setData(on
-      ? { onlyUnfilled: true, personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0 }
+      ? { onlyConflict: false, onlyUnfilled: true, personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0 }
       : { onlyUnfilled: false }, () => this._applyView());
   },
+  onToggleConflict() { board.toggleOnlyConflict(this); },
   onPersonKw(e) {
     const kw = String((e && e.detail && e.detail.value) || '');
     // 纯空格不视为有效检索：保留 onlyUnfilled 不被误关，personHasKw 由 _applyView 统一回写
     const patch = kw.trim()
-      ? { personKw: kw, onlyUnfilled: false }
+      ? { personKw: kw, onlyUnfilled: false, onlyConflict: false }
       : { personKw: kw };
     this.setData(patch, () => this._applyView());
   },
@@ -148,6 +157,7 @@ Page({
     this.onWeekChange({ detail: { week: wk } });
   },
   _applyWeek(wk) {
+    this.setData({ onlyConflict: false });
     this.setData({ week: wk, personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0 });
     this.setData({ workloadShow: false, workloadGroup: 'ALL' });
     this.load();
@@ -213,10 +223,10 @@ Page({
     });
   },
   onPublish() {
-    if (this.data.busy) return;
-    this.setData({ busy: true });
-    this._invalidateSpeech();
-    board.runBusyAction(this, api.speechPublish({ week: this.data.week, status: 'PUBLISHED' }, { loading: '发布中' }), '本周演讲已发布');
+    board.publishWithCheck(this, () => {
+      this._invalidateSpeech();
+      board.runBusyAction(this, api.speechPublish({ week: this.data.week, status: 'PUBLISHED' }, { loading: '发布中' }), '本周演讲已发布');
+    });
   },
   onUnpublish() {
     if (this.data.busy) return;

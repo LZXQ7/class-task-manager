@@ -18,7 +18,8 @@ function defaultUi() {
     detailCh: null, tplOpen: null, cloze: false, clozeOpen: {}, openCards: {},
     quizMode: 'random', quizCh: 'ALL', quizType: 'ALL', quizLevel: 'ALL', scaffold: 1,
     qIndex: 0, qList: [], submitted: false, grading: false, selection: [], shortPoints: [],
-    shortInput: '', rubricResult: null, qCorrect: null, sessionRight: 0, sessionTotal: 0, quizModeLabel: '练习'
+    shortInput: '', rubricResult: null, qCorrect: null, sessionRight: 0, sessionTotal: 0, quizModeLabel: '练习',
+    wrongCh: 'ALL', wrongFrom: 'ALL', wrongUnattributed: false
   };
 }
 function defaultUiBlitz() {
@@ -49,15 +50,17 @@ Page({
     this.uiMock = defaultUiMock();
     this._blitzTimer = null;
     this._mockTimer = null;
+    this._draftTextAt = 0;
+    this.mockDraft = M.loadDraft(wx);
     this.setData({ statusBarHeight: (app && app.globalData && app.globalData.statusBarHeight) || 20 });
     this._render();
   },
-  onHide() { this._clearTimers(); },
+  onHide() { this._saveMockDraft(false); this._clearTimers(); },
   onShow() {
     if (!this.ui) return;
     this._syncTimers();
   },
-  onUnload() { this._clearTimers(); theme.unmount(this); },
+  onUnload() { this._saveMockDraft(false); this._clearTimers(); theme.unmount(this); },
   onBack() { wx.navigateBack(); },
   _clearTimers() {
     if (this._blitzTimer) { clearInterval(this._blitzTimer); this._blitzTimer = null; }
@@ -85,9 +88,25 @@ Page({
       lockScroll: !!(this.data.searchShow || this.data.cheatShow)
     };
     patch[v] = V.buildView(v, this.S, this.ui, this.uiGen, this.uiBlitz, this.uiMock, now);
+    if (v === 'mock' && patch.mock.phase === 'intro' && this.mockDraft) {
+      patch.mock.draft = M.draftSummary(this.mockDraft);
+    }
     this.setData(patch);
   },
+  _saveMockDraft(throttleText) {
+    if (!this.uiMock || !this.uiMock.active || this.uiMock.submitted) return;
+    const now = Date.now();
+    if (throttleText && this._draftTextAt && now - this._draftTextAt < 400) return;
+    this._draftTextAt = now;
+    this.mockDraft = M.saveDraft(wx, this.uiMock, now);
+  },
+  _clearMockDraft() {
+    M.clearDraft(wx);
+    this.mockDraft = null;
+    this._draftTextAt = 0;
+  },
   _switch(v) {
+    if (v !== 'mock' && this.uiMock && this.uiMock.active && !this.uiMock.submitted) this._saveMockDraft(false);
     if (v !== 'blitz') { if (this._blitzTimer) { clearInterval(this._blitzTimer); this._blitzTimer = null; } }
     if (v !== 'mock') { if (this._mockTimer) { clearInterval(this._mockTimer); this._mockTimer = null; } }
     this.ui.view = v;
@@ -159,7 +178,7 @@ Page({
           title: '重置学习记录', content: '确定清空本机全部复习进度、错题与归因记录吗？此操作不可撤销。',
           success: (r) => {
             if (r.confirm) {
-              this.S = C.defaultState(); C.saveState(this.S, wx);
+              this.S = C.defaultState(); C.saveState(this.S, wx); this._clearMockDraft();
               this.ui = defaultUi(); this.uiGen = G.defaultUiGen(); this.uiBlitz = defaultUiBlitz(); this.uiMock = defaultUiMock();
               this._clearTimers(); this._render(); this._toast('已重置');
             }
@@ -285,6 +304,16 @@ Page({
       case 'quizGoWrong': this._switch('wrong'); return;
       case 'quizGoProgress': this._switch('progress'); return;
       case 'wrongPractice': this._startSession('wrong'); return;
+      case 'wrongRedoOne': {
+        const id = ds.id;
+        if (!id || !C.findAnyQuestion(id)) return;
+        this.ui.qList = [id]; this.ui.qIndex = 0; this.ui.submitted = false; this.ui.grading = false;
+        this.ui.selection = []; this.ui.shortPoints = []; this.ui.shortInput = ''; this.ui.rubricResult = null;
+        this.ui.qCorrect = null; this.ui.sessionRight = 0; this.ui.sessionTotal = 0; this.ui.quizModeLabel = '错题单题重做';
+        this._switch('quiz');
+        return;
+      }
+      case 'wrongFilterToggle': this.ui.wrongUnattributed = !this.ui.wrongUnattributed; this._render(); return;
       case 'wrongRemove': {
         const id = ds.id;
         if (id && this.S.wrong[id]) { delete this.S.wrong[id]; C.saveState(this.S, wx); this._render(); this._toast('已移出错题本'); }
@@ -313,12 +342,24 @@ Page({
       }
       case 'bzStop': if (this._blitzTimer) { clearInterval(this._blitzTimer); this._blitzTimer = null; } this.uiBlitz.active = false; this._render(); return;
       case 'bzAgain': this._startBlitz(10); return;
+      case 'mockResume': {
+        const restored = this.mockDraft && M.restoreMockFromDraft(this.mockDraft);
+        if (!restored) { this._clearMockDraft(); this._render(); this._toast('草稿已失效，请重新组卷'); return; }
+        this.uiMock = restored;
+        this._clearMockDraft();
+        if (!this.uiMock.paused) this._startMockClock();
+        this._saveMockDraft(false);
+        this._render();
+        return;
+      }
+      case 'mockDiscard': this._clearMockDraft(); this._render(); this._toast('已放弃草稿，可重新组卷'); return;
       case 'mockStart': this._startMock(); return;
       case 'mockNew': this._startMock(); return;
       case 'mockPause':
         this.uiMock.paused = !this.uiMock.paused;
         if (this.uiMock.paused) { if (this._mockTimer) { clearInterval(this._mockTimer); this._mockTimer = null; } }
         else this._startMockClock();
+        this._saveMockDraft(false);
         this._render(); return;
       case 'mockSubmit':
         wx.showModal({
@@ -326,17 +367,17 @@ Page({
           success: (r) => { if (r.confirm) this._gradeMock(); }
         });
         return;
-      case 'mockExit': if (this._mockTimer) { clearInterval(this._mockTimer); this._mockTimer = null; } this.uiMock.active = false; this._render(); return;
+      case 'mockExit': if (this._mockTimer) { clearInterval(this._mockTimer); this._mockTimer = null; } this._clearMockDraft(); this.uiMock.active = false; this._render(); return;
       case 'mockFlag': {
         const snap = this.uiMock.items[this.uiMock.cur];
         if (!snap) return;
         const q = G.gqById(snap.id);
         if (!q) return;
-        this.uiMock.flags[q.id] = !this.uiMock.flags[q.id]; this._render(); return;
+        this.uiMock.flags[q.id] = !this.uiMock.flags[q.id]; this._saveMockDraft(false); this._render(); return;
       }
-      case 'mockPrev': if (this.uiMock.cur > 0) { this.uiMock.cur--; this._render(); } return;
-      case 'mockNext': if (this.uiMock.cur < this.uiMock.items.length - 1) { this.uiMock.cur++; this._render(); } return;
-      case 'mockJump': this.uiMock.cur = Number(ds.i) || 0; this._render(); return;
+      case 'mockPrev': if (this.uiMock.cur > 0) { this.uiMock.cur--; this._saveMockDraft(false); this._render(); } return;
+      case 'mockNext': if (this.uiMock.cur < this.uiMock.items.length - 1) { this.uiMock.cur++; this._saveMockDraft(false); this._render(); } return;
+      case 'mockJump': this.uiMock.cur = Number(ds.i) || 0; this._saveMockDraft(false); this._render(); return;
       case 'mockOpt': {
         if (this.uiMock.submitted) return;
         const snap = this.uiMock.items[this.uiMock.cur];
@@ -349,6 +390,7 @@ Page({
           const a = this.uiMock.pick[q.id] || [];
           this.uiMock.pick[q.id] = a.indexOf(ch) >= 0 ? a.filter((x) => x !== ch) : a.concat([ch]);
         }
+        this._saveMockDraft(false);
         this._render();
         return;
       }
@@ -386,6 +428,7 @@ Page({
         const q = G.gqById(snap.id);
         if (!q) return;
         this.uiMock.text[q.id] = val;
+        this._saveMockDraft(true);
         return;
       }
       case 'wrongReason': {
@@ -414,6 +457,8 @@ Page({
       case 'cardCh': this.ui.cardCh = String(val); this._render(); return;
       case 'cardLevel': this.ui.cardLevel = String(val); this._render(); return;
       case 'cardKnown': this.ui.cardKnown = String(val); this._render(); return;
+      case 'wrongCh': this.ui.wrongCh = String(val); this._render(); return;
+      case 'wrongFrom': this.ui.wrongFrom = String(val); this._render(); return;
       case 'claimsCh': this.ui.claimsCh = String(val); this._render(); return;
       case 'quizField': this.ui[ds.field] = String(val); this._render(); return;
       case 'genField': {
@@ -483,17 +528,20 @@ Page({
   },
   _startMock() {
     if (this._mockTimer) { clearInterval(this._mockTimer); this._mockTimer = null; }
+    this._clearMockDraft();
     this.uiMock = {
       active: true, submitted: false, items: M.startMockItems(this.S), cur: 0,
       pick: {}, text: {}, flags: {}, leftSec: 5400, paused: false, report: null
     };
     this._startMockClock();
+    this._saveMockDraft(false);
     this._render();
     this._toast('全真模拟卷已生成（23 题，90 分钟），请开始作答！');
   },
   _gradeMock() {
     if (this._mockTimer) { clearInterval(this._mockTimer); this._mockTimer = null; }
     M.gradeMockExam(this.S, this.uiMock);
+    this._clearMockDraft();
     this._render();
   },
 

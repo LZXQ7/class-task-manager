@@ -38,6 +38,9 @@
     <view data-pressable class="ms-gap-chip {{onlyUnfilled ? 'on' : ''}}" bindtap="onToggleUnfilled" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60">
       {{onlyUnfilled ? '显示全部课次' : '只看未满 · 缺口 ' + unfilledCount}}
     </view>
+    <view wx:if="{{conflictCount > 0 || onlyConflict}}" data-pressable class="ms-gap-chip conflict {{onlyConflict ? 'on' : ''}}" bindtap="onToggleConflict" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60">
+      {{onlyConflict ? '显示全部课次' : '仅看冲突 · ' + conflictCount}}
+    </view>
     <text wx:if="{{unfilledCount === 0}}" class="ms-gap-done">本周已全部排满</text>
   </view>
 
@@ -80,6 +83,15 @@
       icon="check-circle"
       title="本周已全部排满"
       desc="没有待补的缺口，点上方「显示全部课次」查看完整安排"
+      padding="{{140}}"
+    />
+  </block>
+
+  <block wx:elif="{{onlyConflict && !days.length}}">
+    <empty-state
+      icon="check-circle"
+      title="本周暂无冲突"
+      desc="没有请假冲突或同日连排，点上方「显示全部课次」查看完整安排"
       padding="{{140}}"
     />
   </block>
@@ -138,6 +150,7 @@
           >
             <avatar-tag name="{{m.name}}" text="{{m.seqText}}" no-fallback="{{true}}" size="{{52}}" />
             <text class="ms-chip-name">{{m.name}}</text>
+            <text wx:if="{{m.conflictBadge}}" class="ms-conflict-badge {{m.conflictCls}}">{{m.conflictBadge}}</text>
             <app-icon name="chevron-down" variant="gray" size="{{24}}" />
           </view>
 

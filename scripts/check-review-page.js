@@ -90,7 +90,7 @@ function audit(F) {
   chk(!/<b>|<\/b>/.test(wxml), 'WXML 禁非法 HTML <b> 标签');
   chk(/style="width:\{\{home\.mastery\}\}%"/.test(wxml), 'rv-bar-in width 补全 % 单位');
   const pickers = wxml.match(/<picker\b[^>]*>/g) || [];
-  chk(pickers.length === 16, '16 处 selector picker 齐全');
+  chk(pickers.length === 18, '18 处 selector picker 齐全（含错题按章/来源快筛 2 处）');
   chk(pickers.every((p) => /value="\{\{[^}]+\}\}"/.test(p) && /data-opt="[^"]+"/.test(p)), '全部 picker 绑定当前下标 value 与 data-opt 真值源');
   chk(!/class="[^"]*\brv-(?:metric-v|kpi-num|bold)\s+(?:red|blue|green|gold)\b[^"]*"/.test(wxml), 'rv-metric-v/rv-kpi-num/rv-bold 禁裸用 red/blue/green/gold');
   chk(/rv-bold \{\{item\.color === 'green' \? 'rv-green' : \(item\.color === 'gold' \? 'rv-gold' : 'rv-red'\)\}\}/.test(wxml), 'rv-bold 动态三元输出 rv- 前缀色类名');
@@ -124,10 +124,46 @@ function audit(F) {
   chk(!/let cls = '(?:blitz-btn|gq-opt|sheet-num)'/.test(viewsJs + mockJs + genJs), 'JS 侧禁裸用 blitz-btn/gq-opt/sheet-num');
   chk(/const ok = pk !== '' && \(s\.answer \|\| qq\.answer \|\| ''\)/.test(mockJs), 'mock.js 答题卡交卷判对含 pk!==\'\' 空选守卫');
 
+  // ⑨ 1.0.9.88 模考断点续答草稿 + 错题快筛静态契约
+  chk(/const DRAFT_KEY = 'xigai_mock_draft_v1';/.test(mockJs)
+    && /function isValidDraft\(d\)/.test(mockJs) && /function serializeDraft\(uiMock, savedAt\)/.test(mockJs)
+    && /function restoreMockFromDraft\(d\)/.test(mockJs),
+  'mock.js 草稿独立键 xigai_mock_draft_v1 + 序列化/结构校验/恢复纯函数');
+  chk(/this\.mockDraft = M\.loadDraft\(wx\);/.test(js) && /_saveMockDraft\(throttleText\)/.test(js)
+    && /onHide\(\) \{ this\._saveMockDraft\(false\); this\._clearTimers\(\); \}/.test(js)
+    && /v !== 'mock' && this\.uiMock && this\.uiMock\.active && !this\.uiMock\.submitted\) this\._saveMockDraft\(false\)/.test(js),
+  'index.js onLoad 读草稿 + onHide/_switch 切板块落盘（含节流参数）');
+  chk(/if \(v === 'mock' && patch\.mock\.phase === 'intro' && this\.mockDraft\)/.test(js)
+    && /patch\.mock\.draft = M\.draftSummary\(this\.mockDraft\);/.test(js)
+    && /case 'mockResume':/.test(js) && /case 'mockDiscard':/.test(js)
+    && /M\.gradeMockExam\(this\.S, this\.uiMock\);\s*this\._clearMockDraft\(\);/.test(js)
+    && /case 'mockExit':[^\n]*this\._clearMockDraft\(\);/.test(js),
+  'intro 显示续答摘要 + 恢复/放弃/交卷/退出清理草稿闭环');
+  chk(/wrongCh: 'ALL', wrongFrom: 'ALL', wrongUnattributed: false/.test(js)
+    && /case 'wrongCh':/.test(js) && /case 'wrongFrom':/.test(js)
+    && /case 'wrongFilterToggle':/.test(js) && /case 'wrongRedoOne':/.test(js),
+  '错题按章/来源/未归因快筛与单题重做点击分发');
+  chk(/data-act="mockResume"/.test(wxml) && /data-act="mockDiscard"/.test(wxml)
+    && /mock\.draft\.answered/.test(wxml) && /mock\.draft\.clock/.test(wxml)
+    && /data-act="wrongCh"/.test(wxml) && /data-act="wrongFrom"/.test(wxml)
+    && /data-act="wrongFilterToggle"/.test(wxml) && /data-act="wrongRedoOne"/.test(wxml),
+  'WXML 续答提示条 + 错题快筛胶囊 + 单题重做按钮');
+  chk(/chOptions: chOptions, fromOptions: fromOptions,/.test(viewsJs)
+    && /filteredCount: list\.length,/.test(viewsJs) && /total: ids\.length, due: due\.length,/.test(viewsJs),
+  'buildWrong 只过滤展示列表、保留全量 total/due 统计');
+  // 1.0.9.88-rework-1：onUnload 冲刷 + 开考即落盘 + isValidDraft 深层类型 fail-closed
+  chk(/onUnload\(\) \{ this\._saveMockDraft\(false\); this\._clearTimers\(\);/.test(js)
+    && /_startMock\(\) \{[\s\S]*?this\._startMockClock\(\);\s*this\._saveMockDraft\(false\);/.test(js),
+  'index.js onUnload 清定时器前冲刷草稿 + _startMock 开考即落盘');
+  chk(/Object\.keys\(d\.pick\)\.every\(/.test(mockJs) && /Array\.isArray\(d\.pick\[k\]\)/.test(mockJs)
+    && /typeof d\.text\[k\] === 'string'/.test(mockJs) && /typeof d\.flags\[k\] === 'boolean'/.test(mockJs)
+    && /if \(!pickOk \|\| !textOk \|\| !flagsOk\) return false;/.test(mockJs),
+  'mock.js isValidDraft 深层 fail-closed 校验（pick 字符串数组 / text 字符串 / flags 布尔）');
+
   return bad;
 }
 
-console.log('===== 门禁 check-review-page（自习室呈现契约 + 28 组内存变异自证）=====');
+console.log('===== 门禁 check-review-page（自习室呈现契约 + 36 组内存变异自证）=====');
 function load() {
   const F = {};
   FILES.forEach((rel) => { F[rel] = read(rel); });
@@ -171,7 +207,18 @@ const MUTANTS = [
   ['变异25：_openCards 漏清 cardLevel/cardKw', (f) => { f[JS] = f[JS].replace("    this.ui.cardLevel = 'ALL';\n    this.ui.cardKnown = 'ALL';\n    this.ui.cardKw = kw || '';", "    this.ui.cardKnown = 'ALL';"); }],
   ['变异26：revealAll 漏清 fold', (f) => { f[JS] = f[JS].replace('g.revealed[s.id] = true; g.fold[s.id] = false;', 'g.revealed[s.id] = true;'); }],
   ['变异27：gen.js 单选 graded 退回仅 revealed', (f) => { f[GEN_JS] = f[GEN_JS].replace('picked.length > 0 && !!f.revealed[q.id]', '!!f.revealed[q.id]'); }],
-  ['变异28：case fold 退回只切 fold', (f) => { f[JS] = f[JS].replace("if (g.mode === 'practice' && isObj && !graded) g.revealed[ds.id] = !g.revealed[ds.id];", ''); }]
+  ['变异28：case fold 退回只切 fold', (f) => { f[JS] = f[JS].replace("if (g.mode === 'practice' && isObj && !graded) g.revealed[ds.id] = !g.revealed[ds.id];", ''); }],
+
+  // 1.0.9.88 新增 5 组变异
+  ['变异29：WXML 去掉续答入口 mockResume', (f) => { f[WXML] = f[WXML].replace('data-act="mockResume"', 'data-act="mockStart"'); }],
+  ['变异30：WXML 去掉错题按章快筛 picker', (f) => { f[WXML] = f[WXML].replace('data-act="wrongCh"', 'data-act="wrongChX"'); }],
+  ['变异31：mock.js 草稿键改回 xigai_review_v1', (f) => { f[MOCK_JS] = f[MOCK_JS].replace("const DRAFT_KEY = 'xigai_mock_draft_v1';", "const DRAFT_KEY = 'xigai_review_v1';"); }],
+  ['变异32：onHide 去掉草稿冲刷', (f) => { f[JS] = f[JS].replace('onHide() { this._saveMockDraft(false); this._clearTimers(); }', 'onHide() { this._clearTimers(); }'); }],
+  ['变异33：buildWrong total 退回筛选后计数', (f) => { f[VIEWS_JS] = f[VIEWS_JS].replace('total: ids.length, due: due.length,', 'total: list.length, due: due.length,'); }],
+  // 1.0.9.88-rework-1 新增 3 组变异
+  ['变异34：onUnload 去掉草稿冲刷', (f) => { f[JS] = f[JS].replace('onUnload() { this._saveMockDraft(false); this._clearTimers();', 'onUnload() { this._clearTimers();'); }],
+  ['变异35：_startMock 开考未即时落盘', (f) => { f[JS] = f[JS].replace('this._startMockClock();\n    this._saveMockDraft(false);\n    this._render();', 'this._startMockClock();\n    this._render();'); }],
+  ['变异36：isValidDraft 去掉深层类型校验', (f) => { f[MOCK_JS] = f[MOCK_JS].replace('if (!pickOk || !textOk || !flagsOk) return false;', ''); }]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {

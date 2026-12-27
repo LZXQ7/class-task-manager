@@ -290,6 +290,15 @@
   color: var(--bg-card);
   font-weight: 600;
 }
+/* 请假 / 同日连排冲突预警（2026-12-27 方案3） */
+.ms-gap-chip.conflict { background: var(--danger-bg); color: var(--danger); }
+.ms-gap-chip.conflict.on { background: var(--danger); color: #FFFFFF; }
+.ms-conflict-badge {
+  flex: none; margin-left: 8rpx; padding: 2rpx 10rpx; border-radius: 8rpx;
+  font-size: 20rpx; line-height: 30rpx; font-weight: 600; white-space: nowrap;
+}
+.ms-conflict-badge.red { background: var(--danger-bg); color: var(--danger); }
+.ms-conflict-badge.orange { background: var(--rv-gold-bg); color: var(--rv-gold); }
 .ms-gap-done {
   font-size: 23rpx;
   color: var(--success);
