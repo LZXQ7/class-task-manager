@@ -1,4 +1,4 @@
-<page-meta page-style="{{(searchShow || cheatShow) ? 'overflow:hidden' : ''}}"></page-meta>
+<page-meta page-style="{{(searchShow || cheatShow || backupShow) ? 'overflow:hidden' : ''}}"></page-meta>
 <!-- 自习室：习概期末复习助手完整复刻（12 板块单页切换，按需独立分包） -->
 <view class="page page-fade {{tClass}} rv-page">
   <nav-bar title="自习室" show-back="{{true}}" bind:back="onBack" />
@@ -12,6 +12,8 @@
     </view>
     <view class="rv-acts">
       <view class="rv-act" data-act="search" catchtap="onTap">🔍 检索</view>
+      <view class="rv-act" data-act="starGo" catchtap="onTap">★ 标星{{metrics.star > 0 ? ' ' + metrics.star : ''}}</view>
+      <view class="rv-act" data-act="backup" catchtap="onTap">💾 备份/恢复</view>
       <view class="rv-act" data-act="cheat" catchtap="onTap">🖨 急救小抄</view>
       <view class="rv-act" data-act="reset" catchtap="onTap">↺ 重置</view>
     </view>
@@ -141,12 +143,18 @@
         <picker mode="selector" range="{{cards.knOptions}}" range-key="label" value="{{cards.knIdx}}" data-act="cardKnown" data-opt="cards.knOptions" bindchange="onPicker"><view class="rv-pick">状态：{{cards.knText}} ▾</view></picker>
       </view>
       <input class="rv-input" value="{{cards.cardKw}}" data-act="cardKw" bindinput="onInput" placeholder="搜关键词，如 两个结合 / 2060" />
-      <view class="rv-small">共 {{cards.count}} 张</view>
+      <view class="rv-star-bar">
+        <view class="rv-btn {{cards.starOnly ? 'primary' : ''}}" data-act="cardStarOnly" catchtap="onTap">{{cards.starOnly ? '★ 仅看已标星（已开启）' : '☆ 仅看已标星'}}</view>
+        <view class="rv-btn" data-act="starPractice" catchtap="onTap">★ 标星集速刷 →</view>
+      </view>
+      <view class="rv-small">共 {{cards.count}} 张 · 已标星 {{cards.starTotal}} 项</view>
       <view wx:if="{{!cards.count}}" class="rv-card rv-empty">没有符合筛选条件的卡片。</view>
       <view wx:for="{{cards.list}}" wx:key="id" class="rv-concept {{item.open ? 'open' : ''}}">
         <view class="rv-concept-head" data-act="cardToggle" data-id="{{item.id}}" catchtap="onTap">
           <text class="rv-tag {{item.levelCls}}">L{{item.level}}</text><text class="rv-bold">{{item.title}}</text>
-          <text class="rv-tag">{{item.tag}}</text><text wx:if="{{item.known}}" class="rv-tag green">已懂</text><text class="rv-arrow">{{item.open ? '▾' : '›'}}</text>
+          <text class="rv-tag">{{item.tag}}</text><text wx:if="{{item.known}}" class="rv-tag green">已懂</text>
+          <text class="rv-star-btn {{item.starred ? 'on' : ''}}" data-act="star" data-key="{{item.starKey}}" catchtap="onTap">{{item.starred ? '★' : '☆'}}</text>
+          <text class="rv-arrow">{{item.open ? '▾' : '›'}}</text>
         </view>
         <view wx:if="{{item.open}}" class="rv-concept-body">
           <view class="rv-layer l1"><view class="rv-small">① 大白话 · 先理解</view><view>{{item.plain}}</view></view>
@@ -187,8 +195,14 @@
       </block>
       <block wx:if="{{visual.body.kind === 'claims'}}">
         <picker mode="selector" range="{{visual.body.chOptions}}" range-key="label" value="{{visual.body.claimsChIdx}}" data-act="claimsCh" data-opt="visual.body.chOptions" bindchange="onPicker"><view class="rv-pick">章节：{{visual.body.claimsChText}} ▾（共 {{visual.body.count}} 条 · 可直接摘抄进小作文）</view></picker>
+        <view class="rv-star-bar">
+          <view class="rv-btn {{visual.body.starOnly ? 'primary' : ''}}" data-act="claimStarOnly" catchtap="onTap">{{visual.body.starOnly ? '★ 仅看已标星（已开启）' : '☆ 仅看已标星'}}</view>
+          <view class="rv-btn" data-act="starPractice" catchtap="onTap">★ 标星集速刷 →</view>
+        </view>
         <view wx:for="{{visual.body.items}}" wx:key="text" class="rv-card">
-          <view class="rv-row"><text class="rv-tag red">{{item.chShort}}</text><text class="rv-bold">{{item.text}}</text></view>
+          <view class="rv-row"><text class="rv-tag red">{{item.chShort}}</text><text class="rv-bold">{{item.text}}</text>
+            <text class="rv-star-btn {{item.starred ? 'on' : ''}}" data-act="star" data-key="{{item.starKey}}" catchtap="onTap">{{item.starred ? '★' : '☆'}}</text>
+          </view>
           <view class="rv-small">为什么重要：{{item.why}}</view>
         </view>
       </block>
@@ -228,6 +242,7 @@
       <block wx:if="{{quiz.phase === 'question'}}">
         <view class="rv-card">
           <view class="rv-small">第 {{quiz.qIndex + 1}} / {{quiz.qTotal}} 题 · 本组正确 {{quiz.sessionRight}}/{{quiz.sessionTotal}}　｜　{{quiz.question.chShort}} · {{quiz.question.typeText}} · L{{quiz.question.q.level}}</view>
+          <view class="rv-star-line"><text class="rv-small">标星后可一键速刷</text><text class="rv-star-btn {{quiz.question.starred ? 'on' : ''}}" data-act="star" data-key="{{quiz.question.starKey}}" catchtap="onTap">{{quiz.question.starred ? '★ 已标星' : '☆ 标星'}}</text></view>
           <view class="rv-bar"><view class="rv-bar-in" style="width:{{quiz.pct}}%"></view></view>
           <view class="rv-chips"><text class="rv-tag red">{{quiz.question.chName}}</text><text class="rv-tag blue">{{quiz.question.typeText}}</text><text wx:if="{{quiz.question.inWrong}}" class="rv-tag gold">在错题本</text><text wx:if="{{quiz.question.nextAtText}}" class="rv-tag">下次复习 {{quiz.question.nextAtText}}</text></view>
           <view class="rv-q-text">{{quiz.question.q.q}}</view>
@@ -549,6 +564,19 @@
       <view class="rv-modal-head"><text>🖨 考前急救小抄 · 全屏速览</text><text class="rv-btn-sm" data-act="closeCheat" catchtap="onTap">关闭</text></view>
       <scroll-view class="rv-modal-list" scroll-y style="height:860rpx;"><view class="rv-cheat-text">{{cheatText}}</view></scroll-view>
       <view class="rv-btn primary" data-act="copyCheat" catchtap="onTap">一键复制小抄全文</view>
+    </view>
+  </view>
+
+  <!-- ============ 学习进度备份 / 恢复弹层（2026-12-28 方案3） ============ -->
+  <view wx:if="{{backupShow}}" class="rv-mask" bindtap="onTap" data-act="closeBackup">
+    <view class="rv-modal" catchtap="onTap" data-act="noop">
+      <view class="rv-modal-head"><text>💾 本机学习进度备份 / 恢复</text><text class="rv-btn-sm" data-act="closeBackup" catchtap="onTap">关闭</text></view>
+      <view class="rv-small">进度仅存本机。复制备份文本妥善保存；换机或重置后把文本粘到下方再点「粘贴并恢复」。格式不对会提示、绝不覆盖现有进度。</view>
+      <view class="rv-btn-row">
+        <view class="rv-btn primary" data-act="backupCopy" catchtap="onTap">复制备份文本</view>
+        <view class="rv-btn" data-act="backupRestore" catchtap="onTap">粘贴并恢复</view>
+      </view>
+      <textarea class="rv-ta rv-backup-ta" value="{{backupText}}" data-act="backupText" bindinput="onInput" maxlength="{{-1}}" placeholder="在此粘贴备份文本（JSON）…" />
     </view>
   </view>
 </view>

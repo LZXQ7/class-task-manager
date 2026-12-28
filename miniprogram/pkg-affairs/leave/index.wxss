@@ -166,6 +166,46 @@
 .lv-conflict-s { margin-top: 6rpx; font-size: 24rpx; line-height: 34rpx; color: var(--text-1); }
 .lv-conflict-n { margin-top: 6rpx; font-size: 22rpx; line-height: 32rpx; color: var(--text-3); }
 .lv-conflict-row { margin-top: 12rpx; }
+/* 2026-12-28 方案2：待审批冲突摘要/快筛胶囊 + 冲突报备复制入口（沿用既有令牌） */
+.lv-conflict-copy {
+  align-self: flex-start;
+  margin-top: 10rpx;
+  padding: 6rpx 18rpx;
+  border-radius: var(--r-pill);
+  background: var(--brand-light);
+  color: var(--brand);
+  font-size: 22rpx;
+  font-weight: 600;
+}
+.lv-pending-bar {
+  display: flex;
+  flex-direction: column;
+  margin: 6rpx 0 18rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 16rpx;
+  background: var(--bg-fill);
+}
+.lv-pending-sum { font-size: 24rpx; color: var(--text-1); font-weight: 600; }
+.lv-pending-ops, .lv-pending-cls {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 12rpx;
+}
+.lv-pending-pill, .lv-pending-cls-pill {
+  padding: 8rpx 20rpx;
+  border-radius: var(--r-pill);
+  background: var(--bg-card);
+  color: var(--text-2);
+  font-size: 22rpx;
+  line-height: 1.2;
+}
+.lv-pending-pill.on, .lv-pending-cls-pill.on {
+  background: var(--brand-light);
+  color: var(--brand);
+  font-weight: 600;
+}
 
 /* 2026-12-22 方案1：天数即时统计 / 倒挂红字 / 已有假条重叠软提醒（深浅色走既有令牌） */
 .lv-date-err { margin-top: 10rpx; font-size: 22rpx; line-height: 32rpx; color: var(--danger); }

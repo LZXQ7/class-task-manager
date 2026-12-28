@@ -260,6 +260,8 @@ Page({
     groupBCount: 0,
     /** 当前作用域下的空态文案（随 groupFilter 变化） */
     emptyText: EMPTY_TEXT.ALL,
+    /** 2026-12-28 方案1：管理视图的展示排序（seq / dutyAsc / dutyDesc），仅派生 viewMembers，不改 members 真源 */
+    sortMode: 'seq',
     /** 全班已绑定微信人数（只在未搜索时统计，避免把搜索结果当全班）
      *  ⚠️ 初始 null 而不是 0（1.0.6 需求④）：卡片壳现在**常驻**，用 0 占位会让人
      *    误读成「一个人都没绑定」；null → wxml 显示 '—'，名单回来才填真值。 */
@@ -1678,7 +1680,7 @@ _clockNow() {
     const list = /^[a-zA-Z]+$/.test(k) ? (rows || []).filter(x => ms.matchName(x.name, k)) : (rows || []);
     const patch = {
       members: list,
-      viewMembers: this._filterRows(list, this.data.groupFilter),
+      viewMembers: this._viewRows(list, this.data.groupFilter),
       committeeCount: list.filter(x => this._isCommittee(x)).length,
       groupACount: list.filter(x => x.groupTag === 'A').length,
       groupBCount: list.filter(x => x.groupTag === 'B').length,
@@ -1777,6 +1779,16 @@ _clockNow() {
   },
 
   /**
+   * 2026-12-28 方案1：展示副本单一派生口径 = 先按作用域过滤，再按管理视图排序。
+   * 普通只读成员（!canManage）恒按学号序、不启用值日负荷排序；
+   * 排序纯函数返回新数组，绝不改 members 真源与 listTransition 过渡（M1/M5）。
+   */
+  _viewRows(rows, scope, mode) {
+    const m = this.data.canManage ? (mode || this.data.sortMode) : 'seq';
+    return rosterCopy.sortViewMembers(this._filterRows(rows, scope), m);
+  },
+
+  /**
    * 全班 ⇄ 仅班委（v0.7.21 需求⑤）：
    * 被筛掉的行**边渐隐边塌缩行高**（不是先渐隐、留一块空白再突然跳位），
    * 保留下来的行被布局连续带走；切回全班时新出现的行从 0 高度展开 + 从下方淡入。
@@ -1795,7 +1807,7 @@ _clockNow() {
       field: 'lt',
       guard: () => this._ltToken === tk,
       cur: () => this.data.viewMembers,
-      next: () => this._filterRows(this.data.members, scope),
+      next: () => this._viewRows(this.data.members, scope),
       // 选中态（chip 高亮）立刻生效，不等动画 —— 控件必须马上响应，动画只是内容的
       // 2026-12-06：空态文案必须与 _applyMemberRows 同源同步（原来只写 viewMembers/groupFilter，
       // 切换筛选后空态仍显示上一作用域的文案，全员已绑定时点「未绑定 0」错显「没有匹配的成员」）
@@ -1849,6 +1861,37 @@ _clockNow() {
     const name = String(this.data.navTitle || '').replace(/ · 成员$/, '');
     const className = name === '成员与分组' ? '' : name;
     rosterCopy.copyUnbound({ className: className, members: list });
+  },
+
+  /**
+   * 2026-12-28 方案1：管理视图三态排序（按学号 / 值日最少 / 值日最多）。
+   * 只重派生 viewMembers，不触碰 members 真源与筛选过渡（排序不改变行集合）。
+   */
+  onSortMode(e) {
+    if (!this.data.canManage) return;
+    const mode = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.mode) || 'seq');
+    if (rosterCopy.SORT_MODES.every((m) => m.key !== mode) || mode === this.data.sortMode) return;
+    this.setData({
+      sortMode: mode,
+      viewMembers: this._viewRows(this.data.members, this.data.groupFilter, mode)
+    });
+  },
+
+  /**
+   * 2026-12-28 方案1：非 UNBOUND 视角一键复制当前名单（脱敏）。
+   * 权限按 canSeeNo 双闸透传给单一真源：普通只读成员仅姓名，不露出学号尾号与职位。
+   */
+  onCopyCurrent() {
+    if (this.data.groupFilter === 'UNBOUND') return;
+    const list = this.data.viewMembers || [];
+    if (!list.length) return;
+    const name = String(this.data.navTitle || '').replace(/ · 成员$/, '');
+    const className = name === '成员与分组' ? '' : name;
+    rosterCopy.copyCurrent({
+      className: className,
+      members: list,
+      canSeeNo: !!this.data.canSeeNo
+    });
   },
 
   onMemberRow(e) {

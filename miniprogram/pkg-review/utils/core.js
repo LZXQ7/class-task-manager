@@ -11,6 +11,7 @@ const INTERVALS = [1, 3, 7, 16, 35];
 function defaultState() {
   return {
     theme: 'light', cardKnown: {}, seen: {}, qStats: {}, wrong: {}, counter: 0,
+    stars: {},
     blitz: { bestCombo: 0, total: 0, right: 0 },
     gen: { batches: [], usedIds: [], memorized: {}, answers: {}, counter: 0 }
   };
@@ -19,6 +20,8 @@ function normState(o) {
   const s = Object.assign(defaultState(), o || {});
   s.gen = Object.assign(defaultState().gen, (o && o.gen) || {});
   s.blitz = Object.assign(defaultState().blitz, (o && o.blitz) || {});
+  // 2026-12-28 方案3：向后兼容扩展可选 stars（旧 xigai_review_v1 无此键时补空对象，结构不破坏）
+  s.stars = Object.assign({}, (o && o.stars) || {});
   return s;
 }
 function loadState(storage) {

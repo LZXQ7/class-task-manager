@@ -43,7 +43,7 @@ function audit(overrides) {
   const bad = [];
   const cache = {};
   const chk = (cond, name) => { if (!cond) bad.push(name); };
-  let D, C, G, Q, B, M, E, V;
+  let D, C, G, Q, B, M, E, V, ST;
   try {
     D = loadRel('data/index.js', overrides, {}, cache);
     C = loadRel('utils/core.js', overrides, {}, cache);
@@ -53,6 +53,7 @@ function audit(overrides) {
     M = loadRel('utils/mock.js', overrides, {}, cache);
     E = loadRel('utils/extras.js', overrides, {}, cache);
     V = loadRel('utils/views.js', overrides, {}, cache);
+    ST = loadRel('utils/stars.js', overrides, {}, cache);
   } catch (err) {
     return { bad: ['加载模块失败: ' + err.message], detail: {} };
   }
@@ -179,7 +180,8 @@ function audit(overrides) {
   const themeStub = { rootClass: () => 't-light', mount: () => {}, unmount: () => {} };
   const reqMap = {
     '../utils/theme': themeStub, './utils/core': C, './utils/gen': G, './utils/quiz': Q,
-    './utils/blitz': B, './utils/mock': M, './utils/extras': E, './utils/views': V
+    './utils/blitz': B, './utils/mock': M, './utils/extras': E, './utils/views': V,
+    './utils/stars': ST
   };
   const pageSrc = Object.prototype.hasOwnProperty.call(overrides, 'index.js')
     ? overrides['index.js'] : fs.readFileSync(path.join(PKG, 'index.js'), 'utf8');
@@ -558,10 +560,112 @@ function audit(overrides) {
       'pkg-review 守卫拒绝（' + label + '）：友好提示 + navigateBack 失败回首页');
   });
 
+  // ⑬ 2026-12-28 方案3：标星收藏夹 + 本机进度备份/恢复 fail-closed 回放
+  const sStar = C.defaultState();
+  chk(sStar.stars && Object.keys(sStar.stars).length === 0
+    && C.normState({ theme: 'light' }).stars
+    && Object.keys(C.normState({ theme: 'light' }).stars).length === 0
+    && typeof C.normState({ theme: 'light', stars: 123 }).stars === 'object'
+    && Object.keys(C.normState({ theme: 'light', stars: 123 }).stars).length === 0,
+    'defaultState/normState 向后兼容扩展并规范化 stars（旧 xigai_review_v1 不破坏）');
+  const cKey = ST.starKey('c', D.CONCEPTS[0].id);
+  chk(ST.toggleStar(sStar, cKey) === true && ST.isStarred(sStar, cKey)
+    && ST.toggleStar(sStar, cKey) === false && !ST.isStarred(sStar, cKey),
+    '标星切换幂等与持久化态一致');
+  ST.toggleStar(sStar, cKey);
+  ST.toggleStar(sStar, 'claim:2');
+  ST.toggleStar(sStar, 'q:' + D.QUESTIONS[0].id);
+  chk(ST.starCount(sStar) === 3 && ST.starredQuestionIds(sStar).length === 1,
+    '三类标星计数与标星题目集正确');
+  const bk = ST.buildBackupText(sStar, NOW);
+  const restoredS = ST.parseBackupText(bk);
+  chk(!!restoredS && ST.starCount(restoredS) === 3 && restoredS.stars['claim:2'] === true,
+    '备份文本严格解析完整还原 stars 与学习进度');
+  chk(ST.parseBackupText('{bad json') === null
+    && ST.parseBackupText('{"app":"other","v":1,"savedAt":1,"state":{}}') === null
+    && ST.parseBackupText('{"app":"xigai_review","v":1,"savedAt":1,"state":{"theme":"weird"}}') === null
+    && ST.parseBackupText(JSON.stringify({ app: 'xigai_review', v: 1, savedAt: 1,
+      state: Object.assign(C.defaultState(), { cardKnown: { a: 'bad' } }) })) === null,
+    '坏串 / 异源 / 错类型备份 fail-closed 返回 null（绝不覆盖现存进度）');
+  const uiStar = { cardCh: 'ALL', cardLevel: 'ALL', cardKnown: 'ALL', cardKw: '', cardStarOnly: true,
+    cloze: false, clozeOpen: {}, openCards: {} };
+  const cardsStar = V.buildView('cards', sStar, uiStar, G.defaultUiGen(), {}, {}, NOW);
+  chk(cardsStar.count === 1 && cardsStar.starOnly === true && cardsStar.list[0].starred === true,
+    'buildCards 仅看已标星过滤 + starred/starKey 派生');
+  const uiClaim = { visualTab: 'claims', claimsCh: 'ALL', claimStarOnly: true };
+  const visualStar = V.buildView('visual', sStar, uiClaim, G.defaultUiGen(), {}, {}, NOW);
+  chk(visualStar.body.count === 1 && visualStar.body.items[0].starred === true,
+    'buildVisual 重点论断仅看已标星过滤 + starred/starKey 派生');
+  chk(/qd\.starKey = ST\.starKey\('q', q\.id\);/.test(fs.readFileSync(path.join(PKG, 'utils/views.js'), 'utf8')),
+    '练习场题目卡派生 starKey/starred');
+
+  // ⑭ 1.0.9.92-rework-1 暗卷实跑 6 处缺陷真实回放与 fail-closed 自证
+  chk(/return this\._startSession\('starred', 'ALL', 'ALL', 'ALL'\);/.test(pageSrc),
+    '_startStarredSession 复用 _startSession 单一真源');
+  // 缺陷2：quiz.js starred 模式（0 标星空池 null / 1 标星仅 1 题 / 兼容章筛选 / 三入口单一真源）
+  const sQuiz = C.defaultState();
+  chk(Q.startSessionPool(sQuiz, 'starred', 'ALL', 'ALL', 'ALL', NOW) === null
+    && Q.MODE_LABEL.starred === '标星速刷',
+    'starred 模式 0 标星返回 null 触发提示 + MODE_LABEL.starred 在位');
+  const qStarId = D.QUESTIONS[0].id;
+  sQuiz.stars['q:' + qStarId] = true;
+  const poolStar = Q.startSessionPool(sQuiz, 'starred', 'ALL', 'ALL', 'ALL', NOW);
+  chk(!!poolStar && poolStar.ids.length === 1 && poolStar.ids[0] === qStarId
+    && poolStar.modeLabel === '标星速刷',
+    'starred 模式 1 标星仅下发 1 题且 modeLabel=标星速刷（非全量 103 题）');
+  chk(Q.startSessionPool(sQuiz, 'starred', D.QUESTIONS[0].ch, 'ALL', 'ALL', NOW) !== null
+    && Q.startSessionPool(sQuiz, 'starred', 'NO_SUCH_CH', 'ALL', 'ALL', NOW) === null,
+    'starred 模式兼容章筛选与不匹配空池返回 null');
+  page.S.stars = { ['q:' + qStarId]: true };
+  page.ui.quizCh = 'ALL'; page.ui.quizType = 'ALL'; page.ui.quizLevel = 'ALL';
+  tap('starPractice');
+  chk(page.ui.view === 'quiz' && page.ui.qList.length === 1 && page.ui.qList[0] === qStarId
+    && page.ui.quizMode === 'starred' && page.ui.quizModeLabel === '标星速刷',
+    'starPractice 经 _startSession 单一真源生成标星题集');
+  tap('quizAgain');
+  chk(page.ui.view === 'quiz' && page.ui.qList.length === 1 && page.ui.qList[0] === qStarId
+    && page.ui.quizModeLabel === '标星速刷',
+    'quizAgain 复用 startSessionPool starred 而非下发全量题库');
+  // 缺陷3：_openCards 复位 cardStarOnly + starGo 先清旧筛选
+  page.ui.cardStarOnly = true; page.ui.cardCh = 'C01'; page.ui.cardKw = '旧词';
+  tap('chCards', { id: 'C02' });
+  chk(page.ui.cardStarOnly === false && page.ui.cardCh === 'C02' && page.ui.cardKw === '',
+    '_openCards 跨入口复位 cardStarOnly=false（不空屏）');
+  page.ui.cardCh = 'C01'; page.ui.cardKw = '旧词'; page.ui.cardLevel = '2'; page.ui.cardKnown = 'YES';
+  tap('starGo');
+  chk(page.ui.cardStarOnly === true && page.ui.cardCh === 'ALL' && page.ui.cardKw === ''
+    && page.ui.cardLevel === 'ALL' && page.ui.cardKnown === 'ALL',
+    'starGo 先清旧筛选再置 cardStarOnly=true（已标星卡片不空屏）');
+  // 缺陷5：backupRestore 同步清计时器（闪电战进行中执行恢复）
+  page._blitzTimer = 1; page._mockTimer = 2;
+  page.data.backupText = ST.buildBackupText(C.defaultState(), NOW);
+  tap('backupRestore');
+  chk(page._blitzTimer === null && page._mockTimer === null,
+    'backupRestore 同步清 _blitzTimer/_mockTimer（不空跑）');
+  // 缺陷6：损坏 gen.batches / usedIds / memorized 备份 fail-closed 不崩页
+  const badBatches = [
+    [null, { no: 1, items: 'not-an-array' }],
+    [{ no: 0, items: [{ id: 'g1' }] }],
+    [{ no: 1.5, items: [{ id: 'g1' }] }],
+    [{ no: 1, items: [{ id: 123 }] }],
+    [{ no: 1, items: [null] }]
+  ];
+  const wrapBackup = (genPatch) => JSON.stringify({
+    app: ST.BACKUP_APP, v: ST.BACKUP_V, savedAt: NOW,
+    state: Object.assign(C.defaultState(), { gen: Object.assign(C.defaultState().gen, genPatch) })
+  });
+  let allBadBatchesRejected = true;
+  badBatches.forEach((batches) => {
+    if (ST.parseBackupText(wrapBackup({ batches: batches })) !== null) allBadBatchesRejected = false;
+  });
+  chk(allBadBatchesRejected && ST.parseBackupText(wrapBackup({ usedIds: [123] })) === null
+    && ST.parseBackupText(wrapBackup({ memorized: { g1: 'yes' } })) === null,
+    '损坏 gen.batches/usedIds/memorized 备份 fail-closed 返回 null（防 buildView gen 崩页）');
+
   return { bad, detail: { pool: C.allActivePool().length, nxtInterval: nxt.interval, mockTotal: um.length, batchNo: batch.no } };
 }
 
-console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 43 组内存变异自证）=====');
+console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 53 组内存变异自证）=====');
 const R = audit();
 let pass = 0, fail = 0;
 function report(bad, label) {
@@ -634,7 +738,21 @@ const MUTANTS = [
   ['变异40：gReshuffleOptions 漏清 fold', () => mut('utils/gen.js', 'uiGen.pick = {}; uiGen.submitted = false; uiGen.revealed = {}; uiGen.checked = {}; uiGen.fold = {}; uiGen.grade = null;', 'uiGen.pick = {}; uiGen.submitted = false; uiGen.revealed = {}; uiGen.checked = {}; uiGen.grade = null;')],
   ['变异41：单选 pick 反选取消不删 fold', () => mut('index.js', 'g.pick[q.id] = []; g.revealed[q.id] = false; delete g.fold[q.id];', 'g.pick[q.id] = []; g.revealed[q.id] = false;')],
   ['变异42：单选 pick 改选不复位 fold', () => mut('index.js', 'g.pick[q.id] = [ch]; g.revealed[q.id] = true; g.fold[q.id] = false;', 'g.pick[q.id] = [ch]; g.revealed[q.id] = true;')],
-  ['变异43：searchHit 直达单题漏重置本组统计', () => mut('index.js', "this.ui.qCorrect = null; this.ui.sessionRight = 0; this.ui.sessionTotal = 0;\n          this.ui.quizModeLabel = '秒搜直达单题';", "this.ui.qCorrect = null;\n          this.ui.quizModeLabel = '秒搜直达单题';")]
+  ['变异43：searchHit 直达单题漏重置本组统计', () => mut('index.js', "this.ui.qCorrect = null; this.ui.sessionRight = 0; this.ui.sessionTotal = 0;\n          this.ui.quizModeLabel = '秒搜直达单题';", "this.ui.qCorrect = null;\n          this.ui.quizModeLabel = '秒搜直达单题';")],
+
+  // 1.0.9.92 方案3 标星收藏夹 + 备份恢复新增 4 组变异
+  ['变异44：core.js normState 去掉 stars 向后兼容补齐', () => mut('utils/core.js', "s.stars = Object.assign({}, (o && o.stars) || {});", '')],
+  ['变异45：stars.js parseBackupText 去掉严格结构校验', () => mut('utils/stars.js', 'if (!validStateShape(parsed.state)) return null;', '')],
+  ['变异46：stars.js toggleStar 取消反选', () => mut('utils/stars.js', 'if (S.stars[key] === true) { delete S.stars[key]; return false; }', 'S.stars[key] = true; return true;')],
+  ['变异47：views.js buildCards 去掉仅看已标星快筛', () => mut('utils/views.js', "if (ui.cardStarOnly) list = list.filter(function (c) { return ST.isStarred(S, ST.starKey('c', c.id)); });", '')],
+
+  // 1.0.9.92-rework-1 暗卷实跑 6 处缺陷整改新增 6 组变异
+  ['变异48：quiz.js 去掉 MODE_LABEL.starred', () => mut('utils/quiz.js', "  starred: '标星速刷'\n", '')],
+  ['变异49：quiz.js startSessionPool 去掉 starred 过滤', () => mut('utils/quiz.js', "  if (mode === 'starred') pool = pool.filter(function (q) { return !!(S && S.stars && S.stars['q:' + q.id] === true); });\n", '')],
+  ['变异50：_startStarredSession 退回自建 qList', () => mut('index.js', "    return this._startSession('starred', 'ALL', 'ALL', 'ALL');", "    this.ui.qList = ST.starredQuestionIds(this.S); this.ui.qIndex = 0; this.ui.quizMode = 'starred'; this.ui.quizModeLabel = '标星速刷'; this._switch('quiz'); return true;")],
+  ['变异51：_openCards 漏复位 cardStarOnly', () => mut('index.js', "    this.ui.cardKw = kw || '';\n    this.ui.cardStarOnly = false;", "    this.ui.cardKw = kw || '';")],
+  ['变异52：starGo 退回只置 cardStarOnly 不清旧筛选', () => mut('index.js', "case 'starGo': this._openCards('ALL', ''); this.ui.cardStarOnly = true; this._render(); return;", "case 'starGo': this.ui.cardStarOnly = true; this._switch('cards'); return;")],
+  ['变异53：backupRestore 漏清计时器', () => mut('index.js', '        this._clearMockDraft();\n        this._clearTimers();', '        this._clearMockDraft();')]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {

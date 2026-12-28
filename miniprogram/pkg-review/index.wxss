@@ -137,3 +137,15 @@
 .rv-cmd-item { display: flex; flex-direction: row; gap: 12rpx; padding: 14rpx 12rpx; border-bottom: 1rpx solid var(--line-1); }
 .rv-cmd-txt { flex: 1; min-width: 0; }
 .rv-cheat-text { white-space: pre-wrap; font-size: 24rpx; line-height: 38rpx; color: var(--text-1); }
+
+/* 2026-12-28 方案3：标星收藏夹 + 备份/恢复弹层（沿用既有深浅色令牌） */
+.rv-star-bar { display: flex; flex-direction: row; flex-wrap: wrap; gap: 10rpx; margin: 12rpx 0; }
+.rv-star-line { display: flex; flex-direction: row; align-items: center; justify-content: space-between; margin-top: 8rpx; }
+.rv-star-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 48rpx; padding: 4rpx 14rpx; margin-left: 10rpx;
+  font-size: 28rpx; line-height: 1.2; color: var(--text-3);
+  border-radius: 12rpx; background: var(--fill-soft);
+}
+.rv-star-btn.on { color: var(--rv-gold, #B0842E); background: var(--rv-gold-bg, rgba(176,132,46,.14)); }
+.rv-backup-ta { height: 420rpx; }

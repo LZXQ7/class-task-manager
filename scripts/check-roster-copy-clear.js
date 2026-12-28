@@ -14,6 +14,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -88,6 +89,41 @@ function judge(S) {
   p(/parts\.join\('、'\)/.test(fn), '名单分隔符不是「、」');
   p(!/info\.className \+/.test(fn) || /const className = String\(info\.className \|\| ''\)\.trim\(\)/.test(fn),
     '班级名前缀未做空值兜底（会出现 undefined）');
+
+  /* 2026-12-28 方案1：管理视图值日负荷排序 + 当前视角脱敏复制（静态契约，断言只增不减） */
+  p(/const SORT_MODES = \[/.test(fn) && /function sortViewMembers\(rows, mode\)/.test(fn)
+    && /function buildCurrentCopyText\(info\)/.test(fn) && /function copyCurrent\(info\)/.test(fn),
+    'roster-copy 缺 SORT_MODES / sortViewMembers / buildCurrentCopyText / copyCurrent 单一真源');
+  p(/const list = \(Array\.isArray\(rows\) \? rows : \[\]\)\.slice\(\);/.test(fn)
+    && /const ax = a && a\.groupTag === 'X' \? 1 : 0;/.test(fn)
+    && /if \(ac !== bc\) return key === 'dutyAsc' \? ac - bc : bc - ac;\n    return aseq - bseq;/.test(fn),
+    'sortViewMembers 缺不改真源 / X 组固定末尾 / 同次数学号升序稳排');
+  p(/const seeNo = !!info\.canSeeNo;/.test(fn) && /if \(seeNo\) \{/.test(fn)
+    && /if \(!parts\.length\) return '';/.test(fn),
+    'buildCurrentCopyText 缺 canSeeNo 双闸或空名单早退');
+  p(/function copyCurrent\(info\)/.test(fn) && /util\.toast\('已复制当前名单'\)/.test(fn)
+    && (fn.match(/util\.toast\('复制失败，请重试'\)/g) || []).length >= 2,
+    'copyCurrent 缺成功/失败可见 toast（M3 不静默）');
+  p(/sortMode: 'seq'/.test(js) && /_viewRows\(rows, scope, mode\)/.test(js)
+    && /onSortMode\(e\)/.test(js) && /onCopyCurrent\(\)/.test(js),
+    '名册页缺 sortMode / _viewRows / onSortMode / onCopyCurrent 接线');
+  p(/this\._viewRows\(list, this\.data\.groupFilter\)/.test(js)
+    && /next: \(\) => this\._viewRows\(this\.data\.members, scope\)/.test(js)
+    && /viewMembers: this\._viewRows\(this\.data\.members, this\.data\.groupFilter, mode\)/.test(js),
+    '_applyMemberRows / _applyFilter / onSortMode 未走 _viewRows 单一派生');
+  p(/if \(!this\.data\.canManage\) return;/.test(js)
+    && /canSeeNo: !!this\.data\.canSeeNo/.test(js),
+    '排序入口缺管理视图闸或复制未透传 canSeeNo 双闸');
+  p(/class="rb-viewbar"/.test(wxml) && /data-mode="dutyAsc"/.test(wxml)
+    && /data-mode="dutyDesc"/.test(wxml)
+    && (wxml.match(/catchtap="onSortMode"/g) || []).length === 3
+    && !/bindtap="onSortMode"/.test(wxml),
+    '视图工具条缺三态排序 catchtap 接线');
+  p(/class="rb-copy-current" catchtap="onCopyCurrent"/.test(wxml)
+    && /wx:if="\{\{groupFilter !== 'UNBOUND' && viewMembers\.length > 0\}\}"/.test(wxml),
+    '当前名单复制胶囊缺与 UNBOUND 互斥门控或 catchtap');
+  p(/\.rb-viewbar-pill\.on\s*\{/.test(wxss) && /\.rb-copy-current\s*\{/.test(wxss),
+    '缺排序胶囊选中态与当前名单复制胶囊样式');
   return out;
 }
 
@@ -162,6 +198,85 @@ else {
   else ok('代次回放：旧代次回包被丢弃，不会覆盖清空态');
 }
 
+/* ---------- 执行回放 ④：方案1 排序与当前名单脱敏复制纯函数 ---------- */
+const sortRows = [
+  { id: 1, name: '甲', seq: 3, dutyCount: 2, groupTag: 'A', roleTag: '' },
+  { id: 2, name: '乙', seq: 1, dutyCount: 5, groupTag: 'B', roleTag: '' },
+  { id: 3, name: '丙', seq: 2, dutyCount: 2, groupTag: 'A', roleTag: '班长' },
+  { id: 4, name: '丁', seq: 999, dutyCount: 0, groupTag: 'X', roleTag: '辅导员' }
+];
+const sortSnap = JSON.stringify(sortRows);
+const idsOf = (rows) => rows.map((x) => x.id).join(',');
+if (idsOf(rosterCopy.sortViewMembers(sortRows, 'seq')) !== '2,3,1,4'
+  || idsOf(rosterCopy.sortViewMembers(sortRows, 'dutyAsc')) !== '3,1,2,4'
+  || idsOf(rosterCopy.sortViewMembers(sortRows, 'dutyDesc')) !== '2,3,1,4'
+  || idsOf(rosterCopy.sortViewMembers(sortRows, 'bogus')) !== '2,3,1,4') {
+  bad('排序回放：三态排序（同次数按学号升序、X 组末尾、非法态回落按学号）不符');
+} else ok('排序回放：三态排序 + 同次数学号升序 + X 组固定末尾 + 非法态回落 全部正确');
+if (JSON.stringify(sortRows) !== sortSnap) bad('排序回放：sortViewMembers 污染了入参真源');
+else ok('排序回放：入参真源零污染');
+const copyAll = rosterCopy.buildCurrentCopyText({ className: '示例班级A', members: sortRows.slice(0, 3), canSeeNo: true });
+const copyRo = rosterCopy.buildCurrentCopyText({ className: '示例班级A', members: sortRows.slice(0, 3), canSeeNo: false });
+if (copyAll !== '示例班级A · 当前名单（3人）：甲(3)、乙(1)、丙(2)·班长') bad('当前名单脱敏回放：管理/班委视角格式不符 → ' + copyAll);
+else ok('当前名单脱敏回放：班委附职位、成员姓名+学号尾号');
+if (copyRo !== '示例班级A · 当前名单（3人）：甲、乙、丙' || /\(|·班长/.test(copyRo)) bad('当前名单脱敏回放：只读成员未守住仅姓名双闸 → ' + copyRo);
+else ok('当前名单脱敏回放：普通只读成员仅姓名、不露尾号与负荷');
+if (rosterCopy.buildCurrentCopyText({ className: '示例班级A', members: [], canSeeNo: true }) !== '') bad('当前名单脱敏回放：空名单应返回空串');
+else ok('当前名单脱敏回放：空名单不拼空壳');
+
+/* ---------- 执行回放 ⑤：真跑页面 _viewRows / onSortMode / onCopyCurrent 方法体 ---------- */
+function extractBody(src, name) {
+  const m = new RegExp('(?:^|\\n)[ \\t]*' + name + '\\([^)]*\\)\\s*\\{').exec(src);
+  if (!m) return '';
+  const open = src.indexOf('{', m.index + m[0].length - 1);
+  let d = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') d++;
+    else if (src[i] === '}' && --d === 0) return src.slice(open + 1, i);
+  }
+  return '';
+}
+const jsStripped = stripJs(RAW.js);
+const viewRowsBody = extractBody(jsStripped, '_viewRows');
+const sortModeBody = extractBody(jsStripped, 'onSortMode');
+const copyCurBody = extractBody(jsStripped, 'onCopyCurrent');
+if (!viewRowsBody || !sortModeBody || !copyCurBody) bad('页面方法回放：抽不到 _viewRows / onSortMode / onCopyCurrent');
+else {
+  const ctx = {
+    data: { canManage: true, sortMode: 'seq', groupFilter: 'ALL', members: sortRows,
+      viewMembers: sortRows.slice(), canSeeNo: true, navTitle: '成员与分组', isSuper: true },
+    rosterCopy: Object.assign({}, rosterCopy, {
+      sortViewMembers: rosterCopy.sortViewMembers,
+      SORT_MODES: rosterCopy.SORT_MODES,
+      copyCurrent(info) { this.captured.push(info); return true; },
+      captured: []
+    }),
+    setData(p) { this.data = Object.assign({}, this.data, p); },
+    _filterRows(rows, scope) { return scope === 'ALL' ? rows : []; }
+  };
+  const sandbox = { rosterCopy: ctx.rosterCopy, console };
+  vm.runInNewContext('this.fns = {\n'
+    + '_viewRows: function(rows, scope, mode){\n' + viewRowsBody + '\n},\n'
+    + 'onSortMode: function(e){\n' + sortModeBody + '\n},\n'
+    + 'onCopyCurrent: function(){\n' + copyCurBody + '\n}\n};', sandbox);
+  ctx._viewRows = sandbox.fns._viewRows;
+  ctx.onSortMode = sandbox.fns.onSortMode;
+  ctx.onCopyCurrent = sandbox.fns.onCopyCurrent;
+  ctx.onSortMode({ currentTarget: { dataset: { mode: 'dutyAsc' } } });
+  if (ctx.data.sortMode !== 'dutyAsc' || idsOf(ctx.data.viewMembers) !== '3,1,2,4'
+    || idsOf(ctx.data.members) !== '1,2,3,4') bad('页面方法回放：onSortMode 未仅重派生 viewMembers → ' + JSON.stringify({ sortMode: ctx.data.sortMode, viewMembers: idsOf(ctx.data.viewMembers), members: idsOf(ctx.data.members) }));
+  else ok('页面方法回放：onSortMode 排序后 members 真源不变');
+  ctx.data.canManage = false;
+  ctx.onSortMode({ currentTarget: { dataset: { mode: 'dutyDesc' } } });
+  if (ctx.data.sortMode !== 'dutyAsc') bad('页面方法回放：非管理视图未挡住排序入口');
+  else ok('页面方法回放：非管理视图排序入口被挡');
+  ctx.data.canSeeNo = false;
+  ctx.onCopyCurrent();
+  const cap = ctx.rosterCopy.captured;
+  if (cap.length !== 1 || cap[0].canSeeNo !== false) bad('页面方法回放：onCopyCurrent 未走单一真源或未透传 canSeeNo 双闸');
+  else ok('页面方法回放：onCopyCurrent 走单一真源并透传 canSeeNo 双闸');
+}
+
 /* ---------- 变异自证 ---------- */
 const MUT = [
   { n: '清空按钮去掉 catchtap（会冒泡误触展开）', f: 'wxml', from: 'class="mb-kw-clear" catchtap="onMemberKwClear"', to: 'class="mb-kw-clear" bindtap="onMemberKwClear"' },
@@ -174,12 +289,24 @@ const MUT = [
   { n: 'then 回包代次守卫被删', f: 'js', from: '        if (gen !== this._rosterGen) return;\n', to: '' },
   { n: 'catch 回包代次守卫被删', f: 'js', from: '        if (gen !== this._rosterGen) return;\n        if (!cached)', to: '        if (!cached)' },
   { n: '文案改用完整学号（脱敏失效）', f: 'fn', from: "  if (row.seq !== undefined && row.seq !== null && row.seq !== '') return String(row.seq);\n", to: "  if (row.studentNo) return String(row.studentNo);\n" },
-  { n: '名单分隔符被改（格式契约漂移）', f: 'fn', from: "parts.join('、')", to: "parts.join(',')" },
+  { n: '名单分隔符被改（格式契约漂移）', f: 'fn', from: "parts.join('、')", to: "parts.join(',')", all: true },
   { n: '清空按钮样式被删', f: 'wxss', from: '.mb-kw-clear {\n', to: '.mb-kw-clear-unused {\n' },
+  /* 2026-12-28 方案1 新增变异（断言只增不减） */
+  { n: '排序去掉 X 组固定末尾', f: 'fn', from: "    const ax = a && a.groupTag === 'X' ? 1 : 0;\n", to: '' },
+  { n: '排序去掉同次数学号升序稳排', f: 'fn', from: '    if (ac !== bc) return key === \'dutyAsc\' ? ac - bc : bc - ac;\n    return aseq - bseq;', to: '    return 0;' },
+  { n: '当前名单文案去掉 canSeeNo 双闸', f: 'fn', from: '  const seeNo = !!info.canSeeNo;', to: '  const seeNo = true;' },
+  { n: '当前名单复制失败静默无 toast', f: 'fn', from: "      util.toast('复制失败，请重试');", to: '' },
+  { n: '_applyMemberRows 改回 _filterRows 绕过排序', f: 'js', from: 'viewMembers: this._viewRows(list, this.data.groupFilter),', to: 'viewMembers: this._filterRows(list, this.data.groupFilter),' },
+  { n: '_applyFilter 改回 _filterRows 绕过排序', f: 'js', from: 'next: () => this._viewRows(this.data.members, scope),', to: 'next: () => this._filterRows(this.data.members, scope),' },
+  { n: 'onSortMode 去掉管理视图闸', f: 'js', from: '    if (!this.data.canManage) return;\n    const mode =', to: '    const mode =' },
+  { n: 'onCopyCurrent 不透传 canSeeNo 双闸', f: 'js', from: '      canSeeNo: !!this.data.canSeeNo', to: '      canSeeNo: true' },
+  { n: '排序胶囊改 bindtap（冒泡误触行点击）', f: 'wxml', from: 'catchtap="onSortMode"', to: 'bindtap="onSortMode"' },
+  { n: '当前名单复制与 UNBOUND 胶囊失去互斥', f: 'wxml', from: "wx:if=\"{{groupFilter !== 'UNBOUND' && viewMembers.length > 0}}\"", to: 'wx:if="{{viewMembers.length > 0}}"' },
+  { n: '排序工具条样式被删', f: 'wxss', from: '.rb-viewbar-pill.on {\n', to: '.rb-viewbar-pill-off {\n' },
 ];
 MUT.forEach((mu) => {
   const next = Object.assign({}, RAW);
-  next[mu.f] = RAW[mu.f].replace(mu.from, mu.to);
+  next[mu.f] = mu.all ? RAW[mu.f].split(mu.from).join(mu.to) : RAW[mu.f].replace(mu.from, mu.to);
   if (next[mu.f] === RAW[mu.f]) { bad('变异「' + mu.n + '」锚点没命中'); return; }
   const errs = judge(next);
   if (errs.length) ok('变异被抓：' + mu.n);

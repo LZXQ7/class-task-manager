@@ -10,6 +10,7 @@ const B = require('./utils/blitz');
 const M = require('./utils/mock');
 const E = require('./utils/extras');
 const V = require('./utils/views');
+const ST = require('./utils/stars');
 const D = C.D;
 
 function defaultUi() {
@@ -19,7 +20,8 @@ function defaultUi() {
     quizMode: 'random', quizCh: 'ALL', quizType: 'ALL', quizLevel: 'ALL', scaffold: 1,
     qIndex: 0, qList: [], submitted: false, grading: false, selection: [], shortPoints: [],
     shortInput: '', rubricResult: null, qCorrect: null, sessionRight: 0, sessionTotal: 0, quizModeLabel: '练习',
-    wrongCh: 'ALL', wrongFrom: 'ALL', wrongUnattributed: false
+    wrongCh: 'ALL', wrongFrom: 'ALL', wrongUnattributed: false,
+    cardStarOnly: false, claimStarOnly: false
   };
 }
 function defaultUiBlitz() {
@@ -37,7 +39,7 @@ Page({
     nav: [],
     metrics: {},
     searchShow: false, searchKw: '', searchResults: [],
-    cheatShow: false, cheatText: '', toast: ''
+    cheatShow: false, cheatText: '', backupShow: false, backupText: '', toast: ''
   },
 
   onLoad() {
@@ -94,7 +96,7 @@ Page({
     const now = Date.now();
     const patch = {
       view: v, nav: V.navOf(this.S, v, now), metrics: V.metricsOf(this.S, now),
-      lockScroll: !!(this.data.searchShow || this.data.cheatShow)
+      lockScroll: !!(this.data.searchShow || this.data.cheatShow || this.data.backupShow)
     };
     patch[v] = V.buildView(v, this.S, this.ui, this.uiGen, this.uiBlitz, this.uiMock, now);
     if (v === 'mock' && patch.mock.phase === 'intro' && this.mockDraft) {
@@ -127,6 +129,7 @@ Page({
     this.ui.cardLevel = 'ALL';
     this.ui.cardKnown = 'ALL';
     this.ui.cardKw = kw || '';
+    this.ui.cardStarOnly = false;
     this._switch('cards');
   },
   _startSession(mode, ch, type, level) {
@@ -143,6 +146,11 @@ Page({
     this.ui.qIndex++; this.ui.submitted = false; this.ui.grading = false; this.ui.selection = [];
     this.ui.shortPoints = []; this.ui.shortInput = ''; this.ui.rubricResult = null; this.ui.qCorrect = null;
     this._render();
+  },
+  /** 2026-12-28 方案3：标星集一键进入练习场速刷（与下拉开练/quizAgain 同源 startSessionPool） */
+  _startStarredSession() {
+    if (!ST.starredQuestionIds(this.S).length) { this._toast('还没有标星的题目，先在练习场点 ☆ 标星'); return false; }
+    return this._startSession('starred', 'ALL', 'ALL', 'ALL');
   },
 
   /* ---------------- 统一点击分发 ---------------- */
@@ -414,6 +422,36 @@ Page({
         return;
       }
       case 'gen': this._genTap(ds); return;
+      /* 2026-12-28 方案3：标星收藏夹 + 本机进度备份/恢复 */
+      case 'star': {
+        const key = String(ds.key || '');
+        if (!key) return;
+        const on = ST.toggleStar(this.S, key);
+        C.saveState(this.S, wx);
+        this._render();
+        this._toast(on ? '已标星' : '已取消标星');
+        return;
+      }
+      case 'cardStarOnly': this.ui.cardStarOnly = !this.ui.cardStarOnly; this._render(); return;
+      case 'claimStarOnly': this.ui.claimStarOnly = !this.ui.claimStarOnly; this._render(); return;
+      case 'starPractice': this._startStarredSession(); return;
+      case 'starGo': this._openCards('ALL', ''); this.ui.cardStarOnly = true; this._render(); return;
+      case 'backup':
+        this.setData({ backupShow: true, backupText: ST.buildBackupText(this.S) }, () => this._render());
+        return;
+      case 'closeBackup': this.setData({ backupShow: false }, () => this._render()); return;
+      case 'backupCopy': this._copy(this.data.backupText || ST.buildBackupText(this.S), '备份文本已复制'); return;
+      case 'backupRestore': {
+        const parsed = ST.parseBackupText(this.data.backupText);
+        if (!parsed) { this._toast('备份内容格式不正确，未覆盖现有进度'); return; }
+        this.S = parsed;
+        C.saveState(this.S, wx);
+        this._clearMockDraft();
+        this._clearTimers();
+        this.ui = defaultUi(); this.uiGen = G.defaultUiGen(); this.uiBlitz = defaultUiBlitz(); this.uiMock = defaultUiMock();
+        this.setData({ backupShow: false }, () => { this._render(); this._toast('学习进度已完整恢复'); });
+        return;
+      }
       default: return;
     }
   },
@@ -425,6 +463,7 @@ Page({
     switch (ds.act) {
       case 'searchInput': this.setData({ searchKw: val, searchResults: E.searchAll(val) }); return;
       case 'cardKw': this.ui.cardKw = val; this._render(); return;
+      case 'backupText': this.setData({ backupText: val }); return;
       case 'quizShort': this.ui.shortInput = val; return;
       case 'genKw': this.uiGen.kw = val.trim(); this._render(); return;
       case 'genText': {

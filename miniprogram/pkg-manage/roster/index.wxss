@@ -1299,6 +1299,52 @@
   line-height: 1;
 }
 
+/* 2026-12-28 方案1：管理视图轻量排序工具条 + 当前名单脱敏复制胶囊（沿用既有令牌） */
+.rb-viewbar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12rpx;
+  margin: 4rpx 32rpx 8rpx;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.rb-viewbar-l {
+  flex: 0 0 auto;
+  font-size: 22rpx;
+  color: var(--text-3);
+}
+.rb-viewbar-pill {
+  flex: 0 0 auto;
+  padding: 8rpx 20rpx;
+  border-radius: var(--r-pill);
+  background: var(--bg-fill);
+  color: var(--text-2);
+  font-size: 23rpx;
+  line-height: 1.2;
+}
+.rb-viewbar-pill.on {
+  background: var(--brand-light);
+  color: var(--brand);
+  font-weight: 600;
+}
+.rb-copy-current {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin: 4rpx 32rpx 12rpx;
+  padding: 12rpx 20rpx;
+  border-radius: var(--r-pill);
+  background: var(--bg-fill);
+  color: var(--text-2);
+  font-size: 24rpx;
+}
+.rb-copy-current-tx {
+  margin-left: 10rpx;
+  line-height: 1;
+}
+
 /* 2026-12-24 方案3：今日请假汇报复制 + 历史按日期/按人双视角（主题令牌深浅色可读） */
 .lv-today-ops { display: flex; flex-direction: row; margin: 8rpx 0 16rpx; }
 .lv-report-btn {

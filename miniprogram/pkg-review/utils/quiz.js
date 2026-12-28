@@ -6,10 +6,11 @@ const D = C.D;
 
 const MODE_LABEL = {
   random: '随机交错练习', chapter: '章节顺序练习', quick: '10 题双库摸底',
-  mock: '10 题模拟小测', due: '考前到期复习', wrong: '双库错题重做'
+  mock: '10 题模拟小测', due: '考前到期复习', wrong: '双库错题重做',
+  starred: '标星速刷'
 };
 function startSessionPool(S, mode, ch, type, level, nowMs) {
-  let pool = (mode === 'wrong' || mode === 'due') ? C.allActivePool() : D.QUESTIONS.slice();
+  let pool = (mode === 'wrong' || mode === 'due' || mode === 'starred') ? C.allActivePool() : D.QUESTIONS.slice();
   if (ch && ch !== 'ALL') pool = pool.filter(function (q) { return q.ch === ch || (ch === 'C21' && q.ch === 'C21'); });
   if (type && type !== 'ALL') pool = pool.filter(function (q) { return q.type === type; });
   if (level && level !== 'ALL') pool = pool.filter(function (q) { return q.level == +level; });
@@ -17,6 +18,7 @@ function startSessionPool(S, mode, ch, type, level, nowMs) {
   if (mode === 'due') pool = pool.filter(function (q) {
     return S.qStats[q.id] && S.qStats[q.id].attempts > 0 && C.isDue(S.qStats[q.id], nowMs);
   });
+  if (mode === 'starred') pool = pool.filter(function (q) { return !!(S && S.stars && S.stars['q:' + q.id] === true); });
   if (!pool.length) return null;
   if (mode !== 'chapter') pool = C.shuffle(pool);
   if (mode === 'mock') pool = C.shuffle(pool).slice(0, 10);

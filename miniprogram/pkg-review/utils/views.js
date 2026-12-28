@@ -9,6 +9,7 @@ const Q = require('./quiz');
 const B = require('./blitz');
 const M = require('./mock');
 const E = require('./extras');
+const ST = require('./stars');
 
 function idxOf(opts, val) { const i = opts.findIndex(function (o) { return String(o.value) === String(val); }); return i < 0 ? 0 : i; }
 function labelOf(opts, val) { return opts[idxOf(opts, val)].label; }
@@ -24,7 +25,8 @@ function metricsOf(S, nowMs) {
     countdown: days > 0 ? days + ' 天' : (days === 0 ? '今天' : '已过期'),
     mastery: C.overallMastery(S) + '%',
     done: Object.keys(S.qStats).filter(function (id) { return S.qStats[id].attempts > 0; }).length + ' / ' + C.allActivePool().length,
-    wrong: C.wrongCount(S)
+    wrong: C.wrongCount(S),
+    star: ST.starCount(S)
   };
 }
 function navOf(S, view, nowMs) {
@@ -104,11 +106,14 @@ function buildCards(S, ui) {
   if (ui.cardKw) list = list.filter(function (c) {
     return (c.title + c.plain + c.standard + c.exam).toLowerCase().indexOf(ui.cardKw.toLowerCase()) >= 0;
   });
+  // 2026-12-28 方案3：仅看已标星（只过滤展示列表，不改 S / 不破坏其它筛选）
+  if (ui.cardStarOnly) list = list.filter(function (c) { return ST.isStarred(S, ST.starKey('c', c.id)); });
   const chOptions = [{ value: 'ALL', label: '全部章节' }].concat(D.CHAPTERS.map(function (c) { return { value: c.id, label: c.num + ' ' + c.short }; }));
   const lvOptions = [{ value: 'ALL', label: '全部层级' }, { value: '1', label: 'L1 入门白话' }, { value: '2', label: 'L2 巩固必背' }, { value: '3', label: 'L3 冲刺易混' }];
   const knOptions = [{ value: 'ALL', label: '全部状态' }, { value: 'unknown', label: '只看未掌握' }, { value: 'known', label: '只看已懂' }];
   return {
     cloze: ui.cloze, count: list.length, cardKw: ui.cardKw,
+    starOnly: !!ui.cardStarOnly, starTotal: ST.starCount(S),
     chText: labelOf(chOptions, ui.cardCh), lvText: labelOf(lvOptions, ui.cardLevel), knText: labelOf(knOptions, ui.cardKnown),
     chIdx: idxOf(chOptions, ui.cardCh), lvIdx: idxOf(lvOptions, ui.cardLevel), knIdx: idxOf(knOptions, ui.cardKnown),
     chOptions: chOptions,
@@ -119,6 +124,7 @@ function buildCards(S, ui) {
         id: c.id, ch: c.ch, title: c.title, level: c.level, tag: c.tag,
         levelCls: c.level === 1 ? 'gold' : (c.level === 2 ? 'blue' : 'red'),
         known: !!S.cardKnown[c.id], open: !!ui.openCards[c.id],
+        starred: ST.isStarred(S, ST.starKey('c', c.id)), starKey: ST.starKey('c', c.id),
         plain: c.plain, standard: segsOf(c.standard, ui.cloze, 'card_' + c.id, ui),
         exam: c.exam, src: C.srcList(c.src)
       };
@@ -150,15 +156,23 @@ function buildVisual(S, ui) {
       })
     };
   } else {
-    let list = D.CLAIMS.slice();
-    if (ui.claimsCh !== 'ALL') list = list.filter(function (c) { return c.ch === ui.claimsCh; });
+    let list = D.CLAIMS.map(function (c, i) { return { c: c, idx: i }; });
+    if (ui.claimsCh !== 'ALL') list = list.filter(function (x) { return x.c.ch === ui.claimsCh; });
+    if (ui.claimStarOnly) list = list.filter(function (x) { return ST.isStarred(S, ST.starKey('claim', x.idx)); });
     const claimsChOptions = [{ value: 'ALL', label: '全部章节' }].concat(D.CHAPTERS.map(function (c) { return { value: c.id, label: c.num + ' ' + c.short }; }));
     body = {
       kind: 'claims', count: list.length, claimsCh: ui.claimsCh,
+      starOnly: !!ui.claimStarOnly, starTotal: ST.starCount(S),
       claimsChText: labelOf(claimsChOptions, ui.claimsCh),
       claimsChIdx: idxOf(claimsChOptions, ui.claimsCh),
       chOptions: claimsChOptions,
-      items: list.map(function (c) { return { chShort: C.chShort(c.ch), text: c.text, why: c.why, src: C.srcList(c.src) }; })
+      items: list.map(function (x) {
+        const c = x.c;
+        return {
+          idx: x.idx, chShort: C.chShort(c.ch), text: c.text, why: c.why, src: C.srcList(c.src),
+          starred: ST.isStarred(S, ST.starKey('claim', x.idx)), starKey: ST.starKey('claim', x.idx)
+        };
+      })
     };
   }
   return {
@@ -187,7 +201,8 @@ function buildTpl(S, ui) {
 function buildQuiz(S, ui, nowMs) {
   const modeOptions = [
     ['random', '随机提问（交错混排）'], ['chapter', '章节练习（按题号顺序）'], ['quick', '10 题摸底诊断'],
-    ['mock', '10 题模拟小测'], ['due', '到期间隔复习'], ['wrong', '只练错题']
+    ['mock', '10 题模拟小测'], ['due', '到期间隔复习'], ['wrong', '只练错题'],
+    ['starred', '标星集速刷']
   ].map(function (o) { return { value: o[0], label: o[1] }; });
   const chOptions = [{ value: 'ALL', label: '全部章节' }].concat(D.CHAPTERS.map(function (c) { return { value: c.id, label: c.num + ' ' + c.short }; })).concat([{ value: 'C21', label: '考试总纲' }]);
   const typeOptions = [{ value: 'ALL', label: '全部题型' }].concat(Object.keys(D.TYPE_LABEL).map(function (k) { return { value: k, label: D.TYPE_LABEL[k] }; }));
@@ -209,11 +224,14 @@ function buildQuiz(S, ui, nowMs) {
   }
   const q = C.findAnyQuestion(ui.qList[ui.qIndex]);
   if (!q) return { phase: 'setup', setup: setup };
+  const qd = Q.quizQuestionData(S, q, ui);
+  qd.starKey = ST.starKey('q', q.id);
+  qd.starred = ST.isStarred(S, qd.starKey);
   return {
     phase: 'question', setup: setup, modeLabel: ui.quizModeLabel || '练习',
     qIndex: ui.qIndex, qTotal: ui.qList.length, pct: Math.round((ui.qIndex + 1) / ui.qList.length * 100),
     sessionRight: ui.sessionRight, sessionTotal: ui.sessionTotal,
-    question: Q.quizQuestionData(S, q, ui)
+    question: qd
   };
 }
 function buildBlitz(S, ui, uiBlitz) {

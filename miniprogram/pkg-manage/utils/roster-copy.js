@@ -60,4 +60,83 @@ function copyUnbound(info) {
   return true;
 }
 
-module.exports = { tailOf, buildUnboundCopyText, copyUnbound };
+/**
+ * 2026-12-28 方案1：名册值日负荷排序 + 当前视角名单一键脱敏复制。
+ * 全部为纯函数派生，绝不改传入的 rows 真源（M1/M5）；
+ * 排序仅用于管理视图的展示副本，筛选过渡 listTransition 与 members 真源不变。
+ */
+const SORT_MODES = [
+  { key: 'seq', text: '按学号' },
+  { key: 'dutyAsc', text: '值日最少' },
+  { key: 'dutyDesc', text: '值日最多' }
+];
+
+/** 值日负荷排序：X 组固定末尾；同次数按学号升序稳排；返回新数组不改真源 */
+function sortViewMembers(rows, mode) {
+  const list = (Array.isArray(rows) ? rows : []).slice();
+  const key = ['dutyAsc', 'dutyDesc'].indexOf(mode) >= 0 ? mode : 'seq';
+  return list.sort(function (a, b) {
+    const ax = a && a.groupTag === 'X' ? 1 : 0;
+    const bx = b && b.groupTag === 'X' ? 1 : 0;
+    if (ax !== bx) return ax - bx;
+    const aseq = Number((a && a.seq) || 0);
+    const bseq = Number((b && b.seq) || 0);
+    if (key === 'seq') return aseq - bseq;
+    const ac = Number((a && a.dutyCount) || 0);
+    const bc = Number((b && b.dutyCount) || 0);
+    if (ac !== bc) return key === 'dutyAsc' ? ac - bc : bc - ac;
+    return aseq - bseq;
+  });
+}
+
+/**
+ * 当前视角名单脱敏文案：
+ *   info = { className, members, canSeeNo }
+ *   canSeeNo 为真（超管 / 辅导员 / 班委）时：班委附职位、成员仅姓名 + 学号尾号；
+ *   canSeeNo 为假（普通只读成员）时：严守双闸仅姓名，不出现学号尾号与职位外的负荷信息。
+ * 仅含姓名 / 尾号 / 公开职务，绝不出现完整学号 / 手机号 / 值日次数。
+ */
+function buildCurrentCopyText(info) {
+  if (!info) return '';
+  const members = Array.isArray(info.members) ? info.members : [];
+  if (!members.length) return '';
+  const seeNo = !!info.canSeeNo;
+  const parts = [];
+  members.forEach(function (m) {
+    if (!m || !m.name) return;
+    const name = String(m.name).trim();
+    if (!name) return;
+    let line = name;
+    if (seeNo) {
+      const tail = tailOf(m);
+      if (tail) line += '(' + tail + ')';
+      const pos = String(m.roleTag || m.position || '').trim();
+      if (pos) line += '·' + pos;
+    }
+    parts.push(line);
+  });
+  if (!parts.length) return '';
+  const className = String(info.className || '').trim();
+  const prefix = className ? className + ' · ' : '';
+  return prefix + '当前名单（' + parts.length + '人）：' + parts.join('、');
+}
+
+/** 写入剪贴板并统一提示；失败有 toast 不静默（M3） */
+function copyCurrent(info) {
+  const text = buildCurrentCopyText(info);
+  if (!text) return false;
+  wx.setClipboardData({
+    data: text,
+    success: function () { util.toast('已复制当前名单'); },
+    fail: function (e) {
+      console.error('[roster-copy] 复制当前名单失败', e && (e.errMsg || e.stack) ? (e.errMsg || e.stack) : e);
+      util.toast('复制失败，请重试');
+    }
+  });
+  return true;
+}
+
+module.exports = {
+  tailOf, buildUnboundCopyText, copyUnbound,
+  SORT_MODES, sortViewMembers, buildCurrentCopyText, copyCurrent
+};

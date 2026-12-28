@@ -96,7 +96,7 @@ const rosWxss = read('miniprogram/pkg-manage/roster/index.wxss'); const apiSrc =
 const schSrc = read('cloudfunctions/schedule/index.js'); const manWxml = read('miniprogram/pkg-manage/manual/index.wxml'); const manJs = read('miniprogram/pkg-manage/manual/index.js');
 console.log('── ① 查看人员页「全班 / 仅班委 / A组 / B组」筛选'); has(rosJs, /_isCommittee\s*\(/, 'roster 有 _isCommittee 判据');
 has(rosJs, /_isCommittee\(x\)[\s\S]{0,120}?role === 'ADMIN' \|\| x\.role === 'MONITOR'[\s\S]{0,80}?groupTag !== 'X'/, '班委判据 = ADMIN/MONITOR 且非辅导员（测试账号由服务端过滤，见 check-test-account-hidden）');
-has(rosJs, /_filterRows\s*\(/, 'roster 有 _filterRows 过滤器'); has(rosJs, /viewMembers:\s*this\._filterRows\(list, this\.data\.groupFilter\)/, '_loadMembers 同时算出 viewMembers');
+has(rosJs, /_filterRows\s*\(/, 'roster 有 _filterRows 过滤器'); has(rosJs, /viewMembers:\s*this\._viewRows\(list, this\.data\.groupFilter\)/, '_loadMembers 同时算出 viewMembers（_viewRows 单一真源含 _filterRows 排序）'); has(rosJs, /_viewRows\(rows, scope, mode\)[\s\S]{0,160}?this\._filterRows\(rows, scope\)/, '_viewRows 内部先按作用域过滤再排序');
 has(rosJs, /committeeCount:\s*list\.filter\(x => this\._isCommittee\(x\)\)\.length/, '统计班委人数（chip 角标）'); has(rosJs, /this\.data\.members\.find\(x => x\.id === id\)/, '详情查找仍走全量 members（筛选只影响展示）');
 has(rosWxml, /wx:for="\{\{viewMembers\}\}"/, '列表渲染 viewMembers'); has(rosWxml, /data-scope="ALL"[\s\S]{0,90}?全班/, '有「全班」chip 且走 onFilterScope');
 has(rosWxml, /data-scope="COMMITTEE"[\s\S]{0,90}?仅班委/, '有「仅班委」chip 且走 onFilterScope'); has(rosWxml, /data-scope="A"[\s\S]{0,90}?A 组/, '有「A 组」chip 且走 onFilterScope');

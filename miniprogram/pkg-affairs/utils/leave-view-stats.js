@@ -93,6 +93,77 @@ function reviewCopyText(shown) {
   return lines.join('\n');
 }
 
+/* ========== 2026-12-28 方案2：待审批排班冲突置顶快筛 + 冲突报备一键复制 ========== */
+
+/** 单条待批是否存在排班冲突（后端下发的 conflicts.count > 0） */
+function hasConflict(x) {
+  return !!(x && x.conflicts && Number(x.conflicts.count) > 0);
+}
+
+/** 待审批摘要：共 N 条待审 · 含 M 条排班冲突（M 按条数而非冲突项数） */
+function pendingSummaryOf(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const conflicts = arr.filter(hasConflict).length;
+  return {
+    total: arr.length,
+    conflicts: conflicts,
+    summaryText: '共 ' + arr.length + ' 条待审 · 含 ' + conflicts + ' 条排班冲突'
+  };
+}
+
+/** 多班按班快筛选项：≥2 个不同 className 时返回 ['ALL', ...班级名]，否则空数组 */
+function pendingClassOptions(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const seen = [];
+  arr.forEach((x) => {
+    const c = String((x && x.className) || '').trim();
+    if (c && seen.indexOf(c) < 0) seen.push(c);
+  });
+  return seen.length >= 2 ? ['ALL'].concat(seen) : [];
+}
+
+/**
+ * 待审批展示副本：异常冲突置顶 + 仅看冲突 + 按班快筛（纯派生，绝不改 pendingList 真源）。
+ * 冲突置顶保持稳定：有冲突的排前、组内保持原顺序；同班快筛与仅看冲突可叠加。
+ */
+function derivePendingShown(list, opts) {
+  const arr = Array.isArray(list) ? list : [];
+  const o = opts || {};
+  let shown = arr;
+  if (o.onlyConflict) shown = shown.filter(hasConflict);
+  const cls = o.classFilter;
+  if (cls && cls !== 'ALL') {
+    shown = shown.filter((x) => String((x && x.className) || '').trim() === cls);
+  }
+  const yes = [], no = [];
+  shown.forEach((x) => { if (hasConflict(x)) yes.push(x); else no.push(x); });
+  return yes.concat(no);
+}
+
+/**
+ * 冲突报备脱敏文本：仅含姓名、日期时段与冲突场次，不含事由 / 学号 / 手机号 / 假条链接。
+ * 复用 maskLongDigits 打码连续 6+ 位数字，空条返回 ''。
+ */
+function conflictReportText(x) {
+  if (!hasConflict(x)) return '';
+  const mask = leaveCopy.maskLongDigits;
+  const name = mask(String(x.name || '').trim());
+  const date = mask(String(x.startDate || '').trim())
+    + (x.endDate && x.endDate !== x.startDate ? '~' + mask(String(x.endDate).trim()) : '');
+  const period = mask(String(x.periodsText || '').trim());
+  const cf = x.conflicts || {};
+  const items = Array.isArray(cf.items) ? cf.items : [];
+  const scenes = items.map((it) => {
+    const t = (it && (it.text || it.summary || it.desc)) || '';
+    return mask(String(t).trim());
+  }).filter(Boolean);
+  const sceneText = scenes.length ? scenes.join('；') : mask(String(cf.summary || '').trim());
+  const lines = ['【排班冲突报备】'];
+  lines.push([name, date, period].filter(Boolean).join(' · '));
+  if (sceneText) lines.push('冲突场次：' + sceneText + (Number(cf.count) > scenes.length ? '（共 ' + cf.count + ' 项）' : ''));
+  return lines.join('\n');
+}
+
 module.exports = {
   MY_FILTERS,
   daysOf,
@@ -100,5 +171,10 @@ module.exports = {
   mySummaryOf,
   reviewStatsOf,
   reviewCopyText,
+  pendingSummaryOf,
+  pendingClassOptions,
+  hasConflict,
+  derivePendingShown,
+  conflictReportText,
   maskLongDigits: leaveCopy.maskLongDigits
 };

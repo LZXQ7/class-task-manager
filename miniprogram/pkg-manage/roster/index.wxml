@@ -118,6 +118,18 @@
     <view wx:if="{{isSuper || isCounselor}}" hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable id="mb-chip-unbound" class="mb-chip chip-motion {{groupFilter === 'UNBOUND' ? 'on' : ''}}" data-scope="UNBOUND" bindtap="onFilterScope">未绑定 {{unboundCount != null ? unboundCount : '—'}}</view>
   </scroll-view>
 
+  <!-- 2026-12-28 方案1：管理视图的轻量一行排序工具条（仅 !readOnly 可见；
+       三态排序只派生 viewMembers，不改 members 真源与 listTransition 过渡）。 -->
+  <view wx:if="{{canManage}}" class="rb-viewbar">
+    <text class="rb-viewbar-l">排序</text>
+    <view hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-pressable
+      class="rb-viewbar-pill {{sortMode === 'seq' ? 'on' : ''}}" data-mode="seq" catchtap="onSortMode">按学号</view>
+    <view hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-pressable
+      class="rb-viewbar-pill {{sortMode === 'dutyAsc' ? 'on' : ''}}" data-mode="dutyAsc" catchtap="onSortMode">值日最少</view>
+    <view hover-class="press-dim" hover-start-time="0" hover-stay-time="60" data-pressable
+      class="rb-viewbar-pill {{sortMode === 'dutyDesc' ? 'on' : ''}}" data-mode="dutyDesc" catchtap="onSortMode">值日最多</view>
+  </view>
+
   <!-- 2026-12-15（card#812 方案一）：未绑定名单只读复制胶囊。
        仅超管 / 辅导员在 UNBOUND 视图且名单非空时展示；姓名 + 学号后两位脱敏，
        绝不群发、不写云端。身份降权离开 UNBOUND 时随 groupFilter 自动隐藏。 -->
@@ -126,6 +138,15 @@
     class="mb-unbound-copy" catchtap="onCopyUnbound" aria-role="button" aria-label="复制未绑定名单">
     <app-icon name="copy" variant="gray" size="{{28}}" />
     <text class="mb-unbound-copy-tx">复制未绑定名单（{{viewMembers.length}} 人）</text>
+  </view>
+
+  <!-- 2026-12-28 方案1：非 UNBOUND 视角（全班 / 仅班委 / A 组 / B 组）非空时一键脱敏复制；
+       与上方 UNBOUND 专属胶囊严格互斥，catchtap 不冒泡到列表行。 -->
+  <view wx:if="{{groupFilter !== 'UNBOUND' && viewMembers.length > 0}}"
+    hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
+    class="rb-copy-current" catchtap="onCopyCurrent" aria-role="button" aria-label="复制当前名单">
+    <app-icon name="copy" variant="gray" size="{{28}}" />
+    <text class="rb-copy-current-tx">复制当前名单（{{viewMembers.length}} 人）</text>
   </view>
 
   <!-- 加载骨架（Req 3）：首屏名单异步拉取期间显示，替代原来「没有匹配的成员」的闪现 -->

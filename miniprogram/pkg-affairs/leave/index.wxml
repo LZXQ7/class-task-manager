@@ -204,6 +204,17 @@
 
       <block wx:if="{{subTab === 'pending'}}">
       <view class="lv-sec-t">待审批</view>
+      <!-- 2026-12-28 方案2：待审批排班冲突摘要 + 冲突置顶/仅看冲突切换 + 多班快筛 -->
+      <view wx:if="{{pendingList.length}}" class="lv-pending-bar">
+        <text class="lv-pending-sum">{{pendingSummary.summaryText}}</text>
+        <view class="lv-pending-ops">
+          <view data-pressable class="lv-pending-pill {{!pendingOnlyConflict ? 'on' : ''}}" data-only="0" catchtap="onPendingOnlyConflict" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">冲突置顶</view>
+          <view wx:if="{{pendingSummary.conflicts > 0}}" data-pressable class="lv-pending-pill {{pendingOnlyConflict ? 'on' : ''}}" data-only="1" catchtap="onPendingOnlyConflict" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">仅看冲突 {{pendingSummary.conflicts}}</view>
+        </view>
+        <view wx:if="{{pendingClassOpts.length}}" class="lv-pending-cls">
+          <view wx:for="{{pendingClassOpts}}" wx:key="*this" class="lv-pending-cls-pill {{pendingClass === item ? 'on' : ''}}" data-cls="{{item}}" catchtap="onPendingClass" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{item === 'ALL' ? '全部班级' : item}}</view>
+        </view>
+      </view>
       <empty-state
         wx:if="{{!pendingList.length}}"
         icon="empty-box"
@@ -211,8 +222,9 @@
         desc="同学提交申请后会出现在这里"
         padding="{{100}}"
       />
-      <block wx:else>
-        <view wx:for="{{pendingList}}" wx:key="leaveId" class="lv-row card">
+      <view wx:elif="{{!pendingShown.length}}" class="lv-empty">当前筛选下没有待审批的请假</view>
+      <block wx:elif="{{pendingShown.length}}">
+        <view wx:for="{{pendingShown}}" wx:key="leaveId" class="lv-row card">
           <view class="lv-row-head">
             <text class="lv-row-name">{{item.name}}</text>
             <text wx:if="{{item.className}}" class="lv-row-cls">{{item.className}}</text>
@@ -227,6 +239,8 @@
           <view wx:if="{{item.conflicts && item.conflicts.count > 0}}" class="lv-conflict lv-conflict-row">
             <text class="lv-conflict-t">排班冲突 {{item.conflicts.count}} 项</text>
             <text class="lv-conflict-s">{{item.conflicts.summary}}</text>
+            <!-- 2026-12-28 方案2：catchtap 隔离假条缩略图预览与卡片手势 -->
+            <text data-pressable class="lv-conflict-copy" data-id="{{item.leaveId}}" catchtap="onCopyConflictReport" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制冲突报备</text>
           </view>
           <view class="lv-row-actions">
             <view data-pressable class="btn btn-ghost btn-sm lv-reject {{busyId === item.leaveId ? 'disabled' : ''}}" data-id="{{item.leaveId}}" bindtap="onReject" hover-class="btn-hover" hover-stay-time="60">驳回</view>

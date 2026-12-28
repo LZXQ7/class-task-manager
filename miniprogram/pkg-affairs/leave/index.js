@@ -151,6 +151,12 @@ Page({
     myShown: [],
     mySummary: { approvedCount: 0, approvedDays: 0, pendingCount: 0, summaryText: '' },
     pendingList: [],
+    /** 2026-12-28 方案2：待审批冲突置顶/仅看冲突/按班快筛，只派生 pendingShown，绝不改 pendingList 真源 */
+    pendingShown: [],
+    pendingSummary: { total: 0, conflicts: 0, summaryText: '' },
+    pendingOnlyConflict: false,
+    pendingClass: 'ALL',
+    pendingClassOpts: [],
     /** 2026-12-07 方案三：审批 tab 内「待审批 / 已处理」子切换 + 结果筛选 */
     subTab: 'pending',
     pendingCount: 0,
@@ -242,7 +248,9 @@ Page({
     api.leavePendingList({}, { toast: false, cache: false })
       .then((r) => {
         const list = ((r && r.list) || []).map((x) => this._decorate(x));
-        this.setData({ pendingList: list, pendingCount: list.length });
+        // 重载复位冲突快筛，避免新待批列表无冲突时残留「仅看冲突」空态死锁（M5）
+        this.setData({ pendingList: list, pendingCount: list.length, pendingOnlyConflict: false, pendingClass: 'ALL' });
+        this._refreshPendingView();
         this._syncSegText(list.length);
         this._refreshImages('pendingList');
       })
@@ -344,10 +352,63 @@ Page({
     this.setData({ reviewKw: '' }, () => this._applyReviewFilter());
   },
 
+  /**
+   * 2026-12-28 方案2：待审批展示副本单一派生口径（只读 pendingList，零新请求）。
+   * 冲突归零自动退出「仅看冲突」防空态死锁，按班选项无 ≥2 班时回落 ALL（M5）。
+   */
+  _refreshPendingView() {
+    const list = this.data.pendingList || [];
+    const summary = leaveView.pendingSummaryOf(list);
+    const opts = leaveView.pendingClassOptions(list);
+    let onlyConflict = !!this.data.pendingOnlyConflict;
+    if (summary.conflicts === 0) onlyConflict = false;
+    let cls = this.data.pendingClass || 'ALL';
+    if (!opts.length || opts.indexOf(cls) < 0) cls = 'ALL';
+    this.setData({
+      pendingSummary: summary,
+      pendingClassOpts: opts,
+      pendingOnlyConflict: onlyConflict,
+      pendingClass: cls,
+      pendingShown: leaveView.derivePendingShown(list, { onlyConflict: onlyConflict, classFilter: cls })
+    });
+  },
+
+  onPendingOnlyConflict(e) {
+    // 双胶囊按目标态幂等设置：点「冲突置顶」恒置 false、点「仅看冲突」恒置 true，避免无参取反误切（M5）
+    const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    const only = String(ds.only) === '1';
+    this.setData({ pendingOnlyConflict: only }, () => this._refreshPendingView());
+  },
+
+  onPendingClass(e) {
+    const cls = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.cls) || 'ALL');
+    if (cls === this.data.pendingClass) return;
+    this.setData({ pendingClass: cls }, () => this._refreshPendingView());
+  },
+
+  /** 2026-12-28 方案2：有排班冲突的待批卡一键复制脱敏报备（catchtap 防误触假条预览） */
+  onCopyConflictReport(e) {
+    const id = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || 0);
+    const hit = (this.data.pendingShown || []).find((x) => Number(x.leaveId) === id);
+    const text = leaveView.conflictReportText(hit);
+    if (!text) {
+      wx.showToast({ title: '当前没有可复制的冲突信息', icon: 'none' });
+      return;
+    }
+    wx.setClipboardData({
+      data: text,
+      fail: (err) => {
+        console.error('[leave] 复制冲突报备失败', err && err.errMsg ? err.errMsg : err);
+        wx.showToast({ title: '复制失败，请重试', icon: 'none' });
+      }
+    });
+  },
+
   onSubTab(e) {
     const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.sub) || '';
     if (!key || key === this.data.subTab) return;
-    this.setData({ subTab: key });
+    // 切子 tab 复位冲突快筛，避免切回残留「仅看冲突」/按班筛选（M5）
+    this.setData({ subTab: key, pendingOnlyConflict: false, pendingClass: 'ALL' }, () => this._refreshPendingView());
   },
 
   onReviewFilter(e) {
@@ -378,6 +439,8 @@ Page({
       if (listName === 'reviewList') this._applyReviewFilter();
       // 我的申请换链后同步重派生 myShown（保留当前 myFilter），否则假条缩略图空白（M1 同源漏改）
       if (listName === 'myList') this._refreshMyView();
+      // 2026-12-28 方案2：待审批换链后同步重派生 pendingShown（保留当前冲突/按班快筛）
+      if (listName === 'pendingList') this._refreshPendingView();
     };
     if (!ids.length) { apply(); return; }
     request.getTempFileURL(ids)
@@ -395,7 +458,7 @@ Page({
     // 切 tab 复位我的申请筛选与滑开态，避免切回残留旧筛选/滑开卡片（M5）
     this._swipe = null;
     this._openId = null;
-    this.setData({ tab: key, myFilter: 'ALL', myShown: leaveView.filterMyList(this.data.myList || [], 'ALL') });
+    this.setData({ tab: key, myFilter: 'ALL', myShown: leaveView.filterMyList(this.data.myList || [], 'ALL'), pendingOnlyConflict: false, pendingClass: 'ALL' }, () => this._refreshPendingView());
   },
 
   /* ---------------- 申请表单 ---------------- */
@@ -783,6 +846,7 @@ Page({
         // 对账失败时列表会在下次 onShow 重拉，不会误显示成「还没处理」。
         const nextPending = (this.data.pendingList || []).filter((x) => Number(x.leaveId) !== id);
         this.setData({ busyId: 0, pendingList: nextPending, pendingCount: nextPending.length });
+        this._refreshPendingView();
         this._syncSegText(nextPending.length);
         util.toast(agree ? '已通过' : '已驳回');
         this._loadPending();

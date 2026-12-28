@@ -25,12 +25,14 @@ const CORE_JS = 'pkg-review/utils/core.js';
 const MOCK_JS = 'pkg-review/utils/mock.js';
 const GEN_JS = 'pkg-review/utils/gen.js';
 const BLITZ_JS = 'pkg-review/utils/blitz.js';
+const QUIZ_JS = 'pkg-review/utils/quiz.js';
+const STARS_JS = 'pkg-review/utils/stars.js';
 const CI_WXML = 'pages/classinfo/index.wxml';
 const CI_WXSS = 'pages/classinfo/index.wxss';
 const CI_JS = 'pages/classinfo/index.js';
 const MINE_WXML = 'pages/mine/index.wxml';
 const MINE_JS = 'pages/mine/index.js';
-const FILES = [WXML, WXSS, JS, VIEWS_JS, CORE_JS, MOCK_JS, GEN_JS, BLITZ_JS, CI_WXML, CI_WXSS, CI_JS, MINE_WXML, MINE_JS];
+const FILES = [WXML, WXSS, JS, VIEWS_JS, CORE_JS, MOCK_JS, GEN_JS, BLITZ_JS, QUIZ_JS, STARS_JS, CI_WXML, CI_WXSS, CI_JS, MINE_WXML, MINE_JS];
 const stripCss = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
 /** 按选择器精确抽 CSS 块（锚点含选择器本身，防宽泛词代理假绿 M2） */
 function blockOf(src, sel) {
@@ -64,7 +66,7 @@ function audit(F) {
   // ② 多弹层 page-meta 完整锁滚 + 纵向 scroll-view 显式 height
   const meta = (wxml.match(/<page-meta[^>]*>/) || [])[0] || '';
   chk(/page-style=/.test(meta) && /overflow:hidden/.test(meta), 'page-meta 含 overflow:hidden 锁滚');
-  chk(/searchShow/.test(meta) && /cheatShow/.test(meta), 'page-meta 锁滚覆盖搜索与急救小抄两弹层');
+  chk(/searchShow/.test(meta) && /cheatShow/.test(meta) && /backupShow/.test(meta), 'page-meta 锁滚覆盖搜索、急救小抄与备份恢复三弹层');
   const scrolls = wxml.match(/<scroll-view[^>]*>/g) || [];
   const vertical = scrolls.filter((s) => /scroll-y/.test(s));
   chk(vertical.length >= 2 && vertical.every((s) => /height:\d+rpx/.test(s)), '纵向 scroll-view 全部显式 height');
@@ -208,12 +210,63 @@ function audit(F) {
     && /g\.pick\[q\.id\] = \[ch\]; g\.revealed\[q\.id\] = true; g\.fold\[q\.id\] = false;/.test(js),
   '单选 pick 反选取消删 fold、改选置 fold=false');
   chk(/this\.ui\.qCorrect = null; this\.ui\.sessionRight = 0; this\.ui\.sessionTotal = 0;\s*this\.ui\.quizModeLabel = '秒搜直达单题';/.test(js),
-  'searchHit 直达单题清零 sessionRight/sessionTotal（不残留上轮本组统计）');
+    'searchHit 直达单题清零 sessionRight/sessionTotal（不残留上轮本组统计）');
+
+  // ⑫ 2026-12-28 方案3：标星收藏夹 + 本机进度备份/恢复静态契约（断言只增不减）
+  const starsJs = F[STARS_JS] || '';
+  chk(/const ST = require\('\.\/utils\/stars'\);/.test(js), 'index.js 接入 stars 单一真源');
+  chk(/stars: \{\}/.test(coreJs)
+    && /s\.stars = Object\.assign\(\{\}, \(o && o\.stars\) \|\| \{\}\);/.test(coreJs),
+    'core.js defaultState/normState 向后兼容扩展可选 stars');
+  chk(/function parseBackupText\(raw\)/.test(starsJs)
+    && /if \(!validStateShape\(parsed\.state\)\) return null;/.test(starsJs)
+    && /try \{ parsed = JSON\.parse\(raw\); \} catch \(e\) \{ return null; \}/.test(starsJs),
+    'stars.js 备份恢复严格 schema 校验 fail-closed');
+  chk(/cardStarOnly: false, claimStarOnly: false/.test(js)
+    && /case 'star':/.test(js) && /case 'cardStarOnly':/.test(js)
+    && /case 'claimStarOnly':/.test(js) && /case 'starPractice':/.test(js)
+    && /case 'starGo':/.test(js), '标星切换/仅看已标星/速刷点击分发在位');
+  chk(/case 'backup':/.test(js) && /case 'backupRestore':/.test(js)
+    && /ST\.parseBackupText\(this\.data\.backupText\)/.test(js)
+    && /if \(!parsed\) \{ this\._toast\('备份内容格式不正确，未覆盖现有进度'\); return; \}/.test(js)
+    && /backupShow: false, backupText: ''/.test(js)
+    && /lockScroll: !!\(this\.data\.searchShow \|\| this\.data\.cheatShow \|\| this\.data\.backupShow\)/.test(js),
+    '备份/恢复弹层锁滚同源 + fail-closed 恢复');
+  chk(/if \(ui\.cardStarOnly\) list = list\.filter/.test(viewsJs)
+    && /starred: ST\.isStarred\(S, ST\.starKey\('c', c\.id\)\)/.test(viewsJs),
+    'buildCards 仅看已标星快筛与标星态派生');
+  chk((wxml.match(/data-act="star"[^>]*catchtap="onTap"/g) || []).length === 3
+    && !/data-act="star"[^>]*bindtap/.test(wxml)
+    && /data-act="cardStarOnly"/.test(wxml) && /data-act="claimStarOnly"/.test(wxml)
+    && /data-act="starPractice"/.test(wxml) && /data-act="backup"/.test(wxml)
+    && /data-act="backupRestore"[^>]*catchtap="onTap"/.test(wxml)
+    && /data-act="backupText"/.test(wxml), 'WXML 标星/快筛/速刷/备份恢复按钮 catchtap 接线');
+  chk(/\.rv-star-btn\.on\s*\{/.test(css) && /\.rv-backup-ta\s*\{/.test(css),
+    'WXSS 标星选中态与备份文本域样式');
+
+  // ⑬ 1.0.9.92-rework-1：暗卷实跑 6 处缺陷就地整改静态契约（断言只增不减）
+  chk(/class="rv-ta rv-backup-ta"[^>]*maxlength="\{\{-1\}\}"/.test(wxml),
+    '备份恢复 textarea 显式 maxlength={{-1}}（解除微信默认 140 字截断）');
+  chk(/this\.ui\.cardStarOnly = false;\s*this\._switch\('cards'\);/.test(js),
+    '_openCards 同步复位 cardStarOnly=false（跨入口跳概念卡不空屏）');
+  chk(/case 'starGo': this\._openCards\('ALL', ''\); this\.ui\.cardStarOnly = true;/.test(js),
+    'starGo 先清旧筛选再置 cardStarOnly=true（不残留 cardCh/cardKw）');
+  chk(/this\._clearMockDraft\(\);\s*this\._clearTimers\(\);/.test(js),
+    'backupRestore 同步调用 _clearTimers()（与 case reset 同源清后台计时器）');
+  chk(/if \(mode === 'starred'\) pool = pool\.filter/.test(F[QUIZ_JS] || '')
+    && /starred: '标星速刷'/.test(F[QUIZ_JS] || ''),
+    'quiz.js 补齐 MODE_LABEL.starred 与 startSessionPool starred 过滤');
+  chk(/Number\.isInteger\(b\.no\) && b\.no > 0/.test(starsJs)
+    && /b\.items\.every\(function \(s\) \{ return isPlainObj\(s\) && typeof s\.id === 'string'; \}\)/.test(starsJs)
+    && /if \(!bOk\) return false;/.test(starsJs)
+    && /g\.usedIds\.every\(function \(id\) \{ return typeof id === 'string'; \}\)/.test(starsJs)
+    && /validBoolMap\(g\.memorized\)/.test(starsJs),
+    'stars.js validStateShape 加固 gen.batches/usedIds/memorized 深层 fail-closed');
 
   return bad;
 }
 
-console.log('===== 门禁 check-review-page（自习室呈现契约 + 49 组内存变异自证）=====');
+console.log('===== 门禁 check-review-page（自习室呈现契约 + 64 组内存变异自证）=====');
 function load() {
   const F = {};
   FILES.forEach((rel) => { F[rel] = read(rel); });
@@ -231,7 +284,7 @@ const MUTANTS = [
   ['变异1：nav-bar 标题改回「习概复习」', (f) => { f[WXML] = f[WXML].replace('title="自习室"', 'title="习概复习"'); }],
   ['变异2：根节点去掉 {{tClass}}', (f) => { f[WXML] = f[WXML].replace('{{tClass}} rv-page', 'rv-page'); }],
   ['变异3：WXSS 塞回 @media prefers-color-scheme', (f) => { f[WXSS] += '\n@media (prefers-color-scheme: dark) { .rv-page { color: #fff; } }\n'; }],
-  ['变异4：page-meta 漏掉搜索锁滚', (f) => { f[WXML] = f[WXML].replace('(searchShow || cheatShow)', '(cheatShow)'); }],
+  ['变异4：page-meta 漏掉搜索锁滚', (f) => { f[WXML] = f[WXML].replace('(searchShow || cheatShow || backupShow)', '(cheatShow || backupShow)'); }],
   ['变异5：小工具网格退回 2 列', (f) => { f[CI_WXSS] = f[CI_WXSS].replace('repeat(3, minmax(0, 1fr))', 'repeat(2, minmax(0, 1fr))'); }],
 
   ['变异6：WXML 塞回 .join(', (f) => { f[WXML] = f[WXML].replace('hitKeywordsText}}', "hitKeywords.join('、')}}"); }],
@@ -285,7 +338,26 @@ const MUTANTS = [
   ['变异46：_clearGenAnswer 漏清 fold', (f) => { f[JS] = f[JS].replace('this.uiGen.revealed = {}; this.uiGen.checked = {}; this.uiGen.fold = {}; this.uiGen.grade = null;', 'this.uiGen.revealed = {}; this.uiGen.checked = {}; this.uiGen.grade = null;'); }],
   ['变异47：gReshuffleOptions 漏清 fold', (f) => { f[GEN_JS] = f[GEN_JS].replace('uiGen.pick = {}; uiGen.submitted = false; uiGen.revealed = {}; uiGen.checked = {}; uiGen.fold = {}; uiGen.grade = null;', 'uiGen.pick = {}; uiGen.submitted = false; uiGen.revealed = {}; uiGen.checked = {}; uiGen.grade = null;'); }],
   ['变异48：单选 pick 反选/改选不复位 fold', (f) => { f[JS] = f[JS].replace('g.pick[q.id] = []; g.revealed[q.id] = false; delete g.fold[q.id];', 'g.pick[q.id] = []; g.revealed[q.id] = false;'); }],
-  ['变异49：searchHit 直达单题漏重置本组统计', (f) => { f[JS] = f[JS].replace("this.ui.qCorrect = null; this.ui.sessionRight = 0; this.ui.sessionTotal = 0;\n          this.ui.quizModeLabel = '秒搜直达单题';", "this.ui.qCorrect = null; this.ui.quizModeLabel = '秒搜直达单题';"); }]
+  ['变异49：searchHit 直达单题漏重置本组统计', (f) => { f[JS] = f[JS].replace("this.ui.qCorrect = null; this.ui.sessionRight = 0; this.ui.sessionTotal = 0;\n          this.ui.quizModeLabel = '秒搜直达单题';", "this.ui.qCorrect = null; this.ui.quizModeLabel = '秒搜直达单题';"); }],
+
+  // 1.0.9.92 方案3 标星收藏夹 + 备份恢复新增 9 组变异
+  ['变异50：core.js normState 去掉 stars 向后兼容补齐', (f) => { f[CORE_JS] = f[CORE_JS].replace("s.stars = Object.assign({}, (o && o.stars) || {});", ''); }],
+  ['变异51：index.js 去掉 stars 单一真源接入', (f) => { f[JS] = f[JS].replace("const ST = require('./utils/stars');", ''); }],
+  ['变异52：page-meta 锁滚漏 backupShow', (f) => { f[WXML] = f[WXML].replace('(searchShow || cheatShow || backupShow)', '(searchShow || cheatShow)'); }],
+  ['变异53：index.js lockScroll 漏 backupShow', (f) => { f[JS] = f[JS].replace('lockScroll: !!(this.data.searchShow || this.data.cheatShow || this.data.backupShow)', 'lockScroll: !!(this.data.searchShow || this.data.cheatShow)'); }],
+  ['变异54：buildCards 去掉仅看已标星快筛', (f) => { f[VIEWS_JS] = f[VIEWS_JS].replace("if (ui.cardStarOnly) list = list.filter(function (c) { return ST.isStarred(S, ST.starKey('c', c.id)); });", ''); }],
+  ['变异55：backupRestore 去掉 fail-closed 判空', (f) => { f[JS] = f[JS].replace("if (!parsed) { this._toast('备份内容格式不正确，未覆盖现有进度'); return; }", ''); }],
+  ['变异56：标星按钮改冒泡', (f) => { f[WXML] = f[WXML].replace('data-act="star" data-key="{{item.starKey}}" catchtap="onTap"', 'data-act="star" data-key="{{item.starKey}}" bindtap="onTap"'); }],
+  ['变异57：恢复按钮改冒泡', (f) => { f[WXML] = f[WXML].replace('data-act="backupRestore" catchtap="onTap"', 'data-act="backupRestore" bindtap="onTap"'); }],
+  ['变异58：WXSS 去掉标星选中态样式', (f) => { f[WXSS] = f[WXSS].replace('.rv-star-btn.on {', '.rv-star-btn-off {'); }],
+
+  // 1.0.9.92-rework-1 暗卷实跑 6 处缺陷整改新增 6 组变异
+  ['变异59：备份恢复 textarea 去掉 maxlength={{-1}}', (f) => { f[WXML] = f[WXML].replace('maxlength="{{-1}}" ', ''); }],
+  ['变异60：_openCards 漏复位 cardStarOnly', (f) => { f[JS] = f[JS].replace("    this.ui.cardKw = kw || '';\n    this.ui.cardStarOnly = false;", "    this.ui.cardKw = kw || '';"); }],
+  ['变异61：starGo 退回只置 cardStarOnly 不清旧筛选', (f) => { f[JS] = f[JS].replace("case 'starGo': this._openCards('ALL', ''); this.ui.cardStarOnly = true; this._render(); return;", "case 'starGo': this.ui.cardStarOnly = true; this._switch('cards'); return;"); }],
+  ['变异62：backupRestore 漏清计时器', (f) => { f[JS] = f[JS].replace('        this._clearMockDraft();\n        this._clearTimers();', '        this._clearMockDraft();'); }],
+  ['变异63：quiz.js 去掉 starred 模式标签与过滤', (f) => { f[QUIZ_JS] = f[QUIZ_JS].replace("  starred: '标星速刷'\n", '').replace("  if (mode === 'starred') pool = pool.filter(function (q) { return !!(S && S.stars && S.stars['q:' + q.id] === true); });\n", ''); }],
+  ['变异64：stars.js validStateShape 去掉 gen.batches 深层校验', (f) => { f[STARS_JS] = f[STARS_JS].replace('  if (!bOk) return false;\n', ''); }]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {

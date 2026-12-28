@@ -78,7 +78,8 @@ const mkCtx = (data) => ({
       } else this.data[k] = patch[k];
     });
     if (cb) cb();
-  }
+  },
+  _refreshPendingView() {}
 });
 
 console.log('===== check-leave-view-stats：我的申请筛选统计与已处理汇总复制 =====');
@@ -243,6 +244,90 @@ cView._swipe = { id: 1, index: 0, startX: 100, startY: 10, startOffset: 0 };
 page._refreshMyView.call(cView);
 check(cView._swipe === null && cView._openId === null, '_refreshMyView 复位清在途左滑手势');
 
+/* ③c 2026-12-28 方案2：待审批冲突置顶快筛 + 冲突报备复制（纯函数 + 页面回放） */
+const pending = [
+  { leaveId: 1, name: '无冲突甲13812345678', className: '示例班级A', startDate: '2026-12-28', endDate: '2026-12-28', periodsText: '全天', status: 'PENDING', conflicts: { count: 0, items: [], summary: '' } },
+  { leaveId: 2, name: '冲突乙', className: '示例班级A', startDate: '2026-12-28', endDate: '2026-12-29', periodsText: '上午', status: 'PENDING', conflicts: { count: 2, items: [{ date: '2026-12-28', kind: 'duty', text: '12-28 值日' }, { date: '2026-12-29', kind: 'speech', text: '12-29 演讲' }], summary: '12-28 值日；12-29 演讲' } },
+  { leaveId: 3, name: '冲突丙', className: '2604班', startDate: '2026-12-30', endDate: '2026-12-30', periodsText: '全天', status: 'PENDING', conflicts: { count: 1, items: [{ date: '2026-12-30', kind: 'duty', text: '12-30 值日' }], summary: '12-30 值日' } }
+];
+const pendingSnap = JSON.stringify(pending);
+console.log('  -- 方案2：待审批冲突快筛 --');
+check(view.pendingSummaryOf(pending).summaryText === '共 3 条待审 · 含 2 条排班冲突',
+  '待审批摘要含总条数与冲突条数');
+check(JSON.stringify(view.pendingClassOptions(pending)) === '["ALL","示例班级A","2604班"]'
+  && view.pendingClassOptions(pending.slice(0, 1)).length === 0,
+  '仅 ≥2 个不同 className 时生成按班快筛项');
+check(view.derivePendingShown(pending, { onlyConflict: false, classFilter: 'ALL' }).map((x) => x.leaveId).join(',') === '2,3,1',
+  '冲突置顶且组内保持原顺序（稳定排序）');
+check(view.derivePendingShown(pending, { onlyConflict: true, classFilter: 'ALL' }).map((x) => x.leaveId).join(',') === '2,3',
+  '仅看冲突过滤掉无冲突待批');
+check(view.derivePendingShown(pending, { onlyConflict: false, classFilter: '示例班级A' }).map((x) => x.leaveId).join(',') === '2,1',
+  '按班快筛与冲突置顶可叠加');
+const rep = view.conflictReportText(pending[1]);
+check(rep.indexOf('【排班冲突报备】') >= 0 && rep.indexOf('冲突乙') >= 0
+  && rep.indexOf('12-28 值日') >= 0 && rep.indexOf('12-29 演讲') >= 0
+  && rep.indexOf('13812345678') < 0 && rep.indexOf('上午') >= 0
+  && rep.indexOf('冲突场次') >= 0,
+  '冲突报备含姓名/日期时段/冲突场次且脱敏长数字');
+check(view.conflictReportText(pending[0]) === '' && view.conflictReportText(null) === '',
+  '无冲突条目不生成报备文本');
+check(JSON.stringify(pending) === pendingSnap, '方案2 纯函数入参零污染');
+
+const pCtx = mkCtx({ pendingList: pending, pendingShown: [], pendingSummary: { total: 0, conflicts: 0, summaryText: '' },
+  pendingOnlyConflict: false, pendingClass: 'ALL', pendingClassOpts: [], subTab: 'pending' });
+pCtx._refreshPendingView = function () { page._refreshPendingView.call(this); };
+pCtx._refreshPendingView();
+check(pCtx.data.pendingShown.map((x) => x.leaveId).join(',') === '2,3,1'
+  && pCtx.data.pendingSummary.conflicts === 2 && pCtx.data.pendingClassOpts.length === 3,
+  '_refreshPendingView 派生冲突置顶展示与摘要/按班选项');
+const evOnly = (only) => ({ currentTarget: { dataset: { only: only } } });
+page.onPendingOnlyConflict.call(pCtx, evOnly('1'));
+check(pCtx.data.pendingOnlyConflict === true && pCtx.data.pendingShown.length === 2,
+  'onPendingOnlyConflict 点「仅看冲突」置 true 派生 2 条冲突');
+page.onPendingOnlyConflict.call(pCtx, evOnly('1'));
+check(pCtx.data.pendingOnlyConflict === true && pCtx.data.pendingShown.length === 2,
+  'onPendingOnlyConflict 重复点「仅看冲突」幂等恒 true');
+page.onPendingOnlyConflict.call(pCtx, evOnly('0'));
+check(pCtx.data.pendingOnlyConflict === false && pCtx.data.pendingShown.length === 3,
+  'onPendingOnlyConflict 点「冲突置顶」恒置 false（不误翻转进仅看冲突）');
+page.onPendingOnlyConflict.call(pCtx, evOnly('0'));
+check(pCtx.data.pendingOnlyConflict === false && pCtx.data.pendingShown.length === 3,
+  'onPendingOnlyConflict 默认态重复点「冲突置顶」幂等恒 false');
+page.onPendingOnlyConflict.call(pCtx, evOnly('1'));
+check(pCtx.data.pendingOnlyConflict === true && pCtx.data.pendingShown.length === 2,
+  'onPendingOnlyConflict 再点「仅看冲突」可显式切回（幂等契约）');
+// 批完最后一条冲突假条：冲突归零自动退出仅看冲突，不空屏死锁（M5）
+pCtx.data.pendingList = [pending[0]];
+pCtx._refreshPendingView();
+check(pCtx.data.pendingOnlyConflict === false && pCtx.data.pendingShown.length === 1
+  && pCtx.data.pendingShown[0].leaveId === 1 && pCtx.data.pendingClassOpts.length === 0
+  && pCtx.data.pendingClass === 'ALL',
+  '冲突归零自动退出仅看冲突 + 按班选项回落 ALL + 剩余待批回显（防空态死锁）');
+const pCtx2 = mkCtx({ pendingClass: 'ALL', pendingClassOpts: ['ALL', '示例班级A', '2604班'],
+  pendingOnlyConflict: false, pendingList: pending, pendingShown: [], pendingSummary: {} });
+pCtx2._refreshPendingView = function () { page._refreshPendingView.call(this); };
+page.onPendingClass.call(pCtx2, { currentTarget: { dataset: { cls: '2604班' } } });
+check(pCtx2.data.pendingClass === '2604班' && pCtx2.data.pendingShown.map((x) => x.leaveId).join(',') === '3',
+  'onPendingClass 按班快筛派生展示');
+const pCtx3 = mkCtx({ tab: 'approve', myFilter: 'ALL', myList: [], myShown: [], pendingList: pending,
+  pendingOnlyConflict: true, pendingClass: '2604班' });
+pCtx3._refreshPendingView = function () { page._refreshPendingView.call(this); };
+page.onTabChange.call(pCtx3, { detail: { key: 'apply' } });
+check(pCtx3.data.pendingOnlyConflict === false && pCtx3.data.pendingClass === 'ALL'
+  && pCtx3.data.pendingShown.map((x) => x.leaveId).join(',') === '2,3,1',
+  '切 tab 复位冲突与按班快筛并同源重派生');
+const pCtx4 = mkCtx({ pendingList: pending, pendingOnlyConflict: false, pendingClass: 'ALL', subTab: 'pending' });
+pCtx4._refreshPendingView = function () { page._refreshPendingView.call(this); };
+page.onSubTab.call(pCtx4, { currentTarget: { dataset: { sub: 'reviewed' } } });
+check(pCtx4.data.subTab === 'reviewed' && pCtx4.data.pendingOnlyConflict === false
+  && pCtx4.data.pendingClass === 'ALL', '切 subTab 复位冲突快筛');
+clip = ''; toast = '';
+pageCopy.onCopyConflictReport.call(mkCtx({ pendingShown: pending }), { currentTarget: { dataset: { id: 2 } } });
+check(clip === rep, '复制冲突报备与屏幕冲突项严格同源');
+clip = ''; toast = '';
+pageCopy.onCopyConflictReport.call(mkCtx({ pendingShown: pending }), { currentTarget: { dataset: { id: 1 } } });
+check(clip === '' && toast === '当前没有可复制的冲突信息', '无冲突条目复制报备有提示不复制空壳');
+
 /* ④ 变异自证 */
 function mutate(name, patched, judge) {
   if (judge(patched)) ok('变异被抓：' + name);
@@ -333,5 +418,92 @@ mutate('_refreshMyView 复位不清在途手势',
     return x._swipe !== null;
   });
 
+/* ④b 2026-12-28 方案2 静态契约 + 变异自证（既有断言只增不减） */
+check(/pendingShown: \[\]/.test(PAGE_JS) && /_refreshPendingView\(\)/.test(PAGE_JS)
+  && /onPendingOnlyConflict\(e\)/.test(PAGE_JS) && /onPendingClass\(e\)/.test(PAGE_JS)
+  && /onCopyConflictReport\(e\)/.test(PAGE_JS), '页面接入待审批冲突快筛与报备复制方法');
+check(/wx:for="\{\{pendingShown\}\}"/.test(PAGE_WXML)
+  && /catchtap="onPendingOnlyConflict"/.test(PAGE_WXML)
+  && /catchtap="onPendingClass"/.test(PAGE_WXML)
+  && /catchtap="onCopyConflictReport"/.test(PAGE_WXML)
+  && /\{\{pendingSummary\.summaryText\}\}/.test(PAGE_WXML), 'WXML 待审批展示副本/摘要/快筛/报备复制接线');
+check((PAGE_WXML.match(/data-only="[01]"[^>]*catchtap="onPendingOnlyConflict"/g) || []).length === 2
+  && /data-only="0"[^>]*>冲突置顶</.test(PAGE_WXML)
+  && /data-only="1"[^>]*>仅看冲突/.test(PAGE_WXML),
+  '2026-12-28 rework-1：冲突置顶/仅看冲突双胶囊显式传目标态 data-only=0/1');
+check(/String\(ds\.only\) === '1'/.test(methodBody(PAGE_JS, 'onPendingOnlyConflict'))
+  && /pendingOnlyConflict: only/.test(methodBody(PAGE_JS, 'onPendingOnlyConflict')),
+  'onPendingOnlyConflict 按目标态幂等设置（不再无参取反，M5）');
+check(/\.lv-pending-bar\s*\{/.test(read('miniprogram/pkg-affairs/leave/index.wxss'))
+  && /\.lv-conflict-copy\s*\{/.test(read('miniprogram/pkg-affairs/leave/index.wxss')),
+  '待审批冲突快筛与报备入口样式在位');
+
+const VIEW2_SRC = read('miniprogram/pkg-affairs/utils/leave-view-stats.js');
+function mut2(name, patched, judge) {
+  if (judge(patched)) ok('变异被抓：' + name);
+  else bad('变异「' + name + '」漏放（假绿）');
+}
+mut2('待审批摘要不含冲突条数',
+  VIEW2_SRC.replace("' 条待审 · 含 ' + conflicts + ' 条排班冲突'", "' 条待审'"),
+  (v) => loadView(v).pendingSummaryOf(pending).summaryText !== view.pendingSummaryOf(pending).summaryText);
+mut2('冲突置顶被取消（保持原序）',
+  VIEW2_SRC.replace('  const yes = [], no = [];\n  shown.forEach((x) => { if (hasConflict(x)) yes.push(x); else no.push(x); });\n  return yes.concat(no);', '  return shown;'),
+  (v) => loadView(v).derivePendingShown(pending, { onlyConflict: false, classFilter: 'ALL' }).map((x) => x.leaveId).join(',') !== '2,3,1');
+mut2('仅看冲突过滤被删',
+  VIEW2_SRC.replace('  if (o.onlyConflict) shown = shown.filter(hasConflict);', ''),
+  (v) => loadView(v).derivePendingShown(pending, { onlyConflict: true, classFilter: 'ALL' }).length !== 2);
+mut2('按班快筛被删',
+  VIEW2_SRC.replace("  if (cls && cls !== 'ALL') {\n    shown = shown.filter((x) => String((x && x.className) || '').trim() === cls);\n  }", ''),
+  (v) => loadView(v).derivePendingShown(pending, { onlyConflict: false, classFilter: '2604班' }).length !== 1);
+mut2('冲突报备不打码长数字',
+  VIEW2_SRC.replace('  const name = mask(String(x.name || \'\').trim());', "  const name = String(x.name || '').trim();"),
+  (v) => loadView(v).conflictReportText(pending[0] ? { ...pending[1], name: '冲突乙13812345678' } : pending[1]).indexOf('13812345678') >= 0);
+mut2('冲突报备不含冲突场次',
+  VIEW2_SRC.replace("  if (sceneText) lines.push('冲突场次：' + sceneText", "  if (false) lines.push('冲突场次：' + sceneText"),
+  (v) => loadView(v).conflictReportText(pending[1]).indexOf('12-28 值日') < 0);
+mut2('冲突归零不自动退出仅看冲突（空态死锁）',
+  PAGE_JS.replace('    if (summary.conflicts === 0) onlyConflict = false;', ''),
+  (v) => {
+    const d = loadPage(v, view);
+    const c = mkCtx({ pendingList: [pending[0]], pendingShown: [], pendingSummary: {},
+      pendingOnlyConflict: true, pendingClass: 'ALL', pendingClassOpts: [] });
+    d._refreshPendingView.call(c);
+    return c.data.pendingOnlyConflict === true && c.data.pendingShown.length === 0;
+  });
+mut2('_doApprove 即时移卡不同步冲突展示',
+  PAGE_JS.replace('        this._refreshPendingView();\n        this._syncSegText(nextPending.length);', '        this._syncSegText(nextPending.length);'),
+  (v) => !/nextPending\.length \}\);\s*\n\s*this\._refreshPendingView\(\);/.test(v));
+mut2('_loadPending 重载不复位冲突快筛',
+  PAGE_JS.replace("pendingOnlyConflict: false, pendingClass: 'ALL' });\n        this._refreshPendingView();", "});"),
+  (v) => {
+    const m = /_loadPending\(\) \{[\s\S]*?\n  \},/.exec(v);
+    return !m || !/pendingOnlyConflict: false/.test(m[1]) || !/this\._refreshPendingView\(\);/.test(m[1]);
+  });
+mut2('待审批渲染改回 pendingList 真源',
+  PAGE_WXML.replace('wx:for="{{pendingShown}}"', 'wx:for="{{pendingList}}"'),
+  (v) => !/wx:for="\{\{pendingShown\}\}"/.test(v));
+mut2('复制冲突报备改冒泡（误触假条预览）',
+  PAGE_WXML.replace('catchtap="onCopyConflictReport"', 'bindtap="onCopyConflictReport"'),
+  (v) => !/catchtap="onCopyConflictReport"/.test(v));
+mut2('冲突快筛样式被删',
+  read('miniprogram/pkg-affairs/leave/index.wxss').replace('.lv-pending-bar {', '.lv-pending-bar-unused {'),
+  (v) => !/\.lv-pending-bar\s*\{/.test(v));
+mut2('冲突置顶胶囊漏传 data-only="0"',
+  PAGE_WXML.replace('data-only="0" catchtap="onPendingOnlyConflict"', 'catchtap="onPendingOnlyConflict"'),
+  (v) => (v.match(/data-only="[01]"[^>]*catchtap="onPendingOnlyConflict"/g) || []).length !== 2);
+mut2('仅看冲突胶囊漏传 data-only="1"',
+  PAGE_WXML.replace('data-only="1" catchtap="onPendingOnlyConflict"', 'catchtap="onPendingOnlyConflict"'),
+  (v) => (v.match(/data-only="[01]"[^>]*catchtap="onPendingOnlyConflict"/g) || []).length !== 2);
+mut2('onPendingOnlyConflict 退回无参取反（双胶囊反转回归）',
+  PAGE_JS.replace("    const only = String(ds.only) === '1';\n    this.setData({ pendingOnlyConflict: only }",
+    "    this.setData({ pendingOnlyConflict: !this.data.pendingOnlyConflict }"),
+  (v) => {
+    const d = loadPage(v, view);
+    const c = mkCtx({ pendingList: pending, pendingOnlyConflict: false, pendingClass: 'ALL', pendingSummary: {} });
+    c._refreshPendingView = function () { d._refreshPendingView.call(this); };
+    d.onPendingOnlyConflict.call(c, { currentTarget: { dataset: { only: '0' } } });
+    return c.data.pendingOnlyConflict === true;
+  });
+
 if (failed) { console.log('[FAIL] 请假筛选统计门禁未通过：' + failed + ' 项'); process.exit(1); }
-console.log('[PASS] 请假筛选统计门禁 静态 + 纯函数回放 + 页面回放 + 16 组变异自证 全部通过');
+console.log('[PASS] 请假筛选统计门禁 静态 + 纯函数回放 + 页面回放 + 31 组变异自证 全部通过');
