@@ -18,7 +18,7 @@
  *      带自己班 id 会被当成「查看别班」，语义就错了
  *   ⑥ 普通成员：不拉班级列表、请求不带 classId、无 chips
  *
- * 末尾带**五组变异自证**（全部在内存字符串上做，绝不写盘 —— 见 MEMORY 铁律）：
+ * 末尾带**八组变异自证**（全部在内存字符串上做，绝不写盘 —— 见 MEMORY 铁律）：
  * 每组把关键分支改坏，断言「必须翻红」，证明上面的用例不是空跑。
  *
  * 用法：node scripts/check-classinfo-switch.js
@@ -203,7 +203,8 @@ async function runAll(src, quiet) {
       page.onOpen({ currentTarget: { dataset: { key: k } } }));
     ok(calls.nav[0] === '/pkg-manage/roster/index?classId=1', '成员页带 classId=1 → ' + calls.nav[0]);
     ok(calls.nav[1] === '/pkg-affairs/fee/index?classId=1', '班费页带 classId=1 → ' + calls.nav[1]);
-    ok(calls.nav[2] === '/pkg-affairs/notice/index?classId=1', '通知页带 classId=1 → ' + calls.nav[2]);
+    ok(calls.nav[2] === '/pkg-affairs/notice/index?classId=1&name=' + encodeURIComponent('示例班级C'),
+      '通知页带 classId=1 与短班名 name=示例班级C → ' + calls.nav[2]);
     /* 作业子卡随功能下线彻底移除；通知已于 2026-11-28 恢复，且按班深链 */
     ok(calls.nav.length === 3, '恢复通知入口后仅 roster/notice/fee 三个子卡跳转（共 ' + calls.nav.length + ' 条）');
   }
@@ -275,7 +276,8 @@ async function runAll(src, quiet) {
     page.onOpen({ currentTarget: { dataset: { key: 'fee' } } });
     ok(calls.nav[1] === '/pkg-affairs/fee/index?classId=1', '班费页同样带 classId=1 → ' + calls.nav[1]);
     page.onOpen({ currentTarget: { dataset: { key: 'notice' } } });
-    ok(calls.nav[2] === '/pkg-affairs/notice/index?classId=1', '通知页同样带 classId=1 → ' + calls.nav[2]);
+    ok(calls.nav[2] === '/pkg-affairs/notice/index?classId=1&name=' + encodeURIComponent('示例班级C'),
+      '通知页同样带 classId=1 与短班名 name=示例班级C → ' + calls.nav[2]);
   }
 
   head('⑨ 边界：class.list 返回空');
@@ -376,8 +378,13 @@ async function runAll(src, quiet) {
     },
     {
       name: '通知子卡退回不跳转（2026-11-28 恢复的通知入口被静默移除）',
-      from: "    if (key === 'notice') {\n      const hit = (this.data.classList || []).find(c => c.id === this.data.viewClassId);\n      let url = '/pkg-affairs/notice/index?classId=' + this.data.viewClassId;\n      if (hit && hit.short) url += '&name=' + encodeURIComponent(hit.short);\n      wx.navigateTo({ url, fail: () => {} });\n      return;\n    }",
+      from: "    if (key === 'notice') {\n      const hit = (this.data.classChips || []).find(c => Number(c.id) === Number(this.data.viewClassId));\n      let url = '/pkg-affairs/notice/index?classId=' + this.data.viewClassId;\n      if (hit && hit.short) url += '&name=' + encodeURIComponent(hit.short);\n      wx.navigateTo({ url, fail: () => {} });\n      return;\n    }",
       to: "    if (key === 'notice') { return; }"
+    },
+    {
+      name: '通知子卡退回读不存在的 classList（短班名 name 静默丢失，M3）',
+      from: 'const hit = (this.data.classChips || []).find(c => Number(c.id) === Number(this.data.viewClassId));',
+      to: 'const hit = (this.data.classList || []).find(c => c.id === this.data.viewClassId);'
     }
   ];
   let mPass = 0, mFail = 0;

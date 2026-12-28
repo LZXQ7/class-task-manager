@@ -501,6 +501,37 @@ function audit(overrides) {
   chk(page.ui.view === 'quiz' && page.ui.qList.length === 1 && page.ui.qList[0] === redoId
     && page.ui.quizModeLabel === '错题单题重做', '错题卡片「单题重做」直达练习场单题模式');
 
+  // 1.0.9.91 每日巡检 2 项自习室缺陷真实 Page 交互回放（类似题折叠态复位 / 搜题直达统计复位）
+  page._switch('gen');
+  const gBatch = G.gcurrentBatch(page.S, page.uiGen);
+  const gSingle = gBatch && gBatch.items.map((s) => G.gqById(s.id)).find((q) => q && q.type === 'single');
+  chk(!!gSingle, '类似题当前批次含单选客观题（回放前置）');
+  const gid = gSingle && gSingle.id;
+  // 缺陷2① 切背诵模式（_clearGenAnswer）必须清 fold，收起态不带进背诵模式
+  page.uiGen.fold[gid] = true;
+  tap('gen', { op: 'mode', v: 'recite' });
+  chk(Object.keys(page.uiGen.fold).length === 0, '类似题切背诵模式 _clearGenAnswer 同步清 fold');
+  tap('gen', { op: 'mode', v: 'practice' });
+  // 缺陷2② 重排选项（gReshuffleOptions）必须清 fold，重答后解析可展开
+  page.uiGen.fold[gid] = true;
+  tap('gen', { op: 'reshuffle' });
+  chk(Object.keys(page.uiGen.fold).length === 0, '类似题重排选项 gReshuffleOptions 同步清 fold');
+  // 缺陷2③ 单选 pick 改选置 fold=false、反选取消删 fold
+  page.uiGen.fold[gid] = true;
+  tap('gen', { op: 'pick', id: gid, ch: 'A' });
+  chk(page.uiGen.fold[gid] === false, '单选改选同步复位 fold=false（判分后解析可展开）');
+  page.uiGen.fold[gid] = true;
+  tap('gen', { op: 'pick', id: gid, ch: 'A' });
+  chk(!(gid in page.uiGen.fold), '单选反选取消删除 fold（不残留收起态）');
+  // 缺陷3 全局检索直达单题练习必须清零上轮本组统计
+  page._switch('home');
+  page.ui.sessionRight = 7; page.ui.sessionTotal = 10;
+  page.data.searchResults = [{ action: { singleId: 'q001' } }];
+  tap('searchHit', { i: 0 });
+  chk(page.ui.view === 'quiz' && page.ui.qList.length === 1 && page.ui.qList[0] === 'q001'
+    && page.ui.sessionRight === 0 && page.ui.sessionTotal === 0,
+  '全局检索直达单题清零 sessionRight/sessionTotal（不残留上轮 7/10）');
+
   // 守卫回放：非本人账号 / 演示态访客深链直跳被拒 + 友好提示 + navigateBack 失败回首页
   const guardCases = [
     ['非本人账号', () => ({ globalData: { statusBarHeight: 20, demo: false }, isSuper: () => true, isRealSuper: () => false })],
@@ -530,7 +561,7 @@ function audit(overrides) {
   return { bad, detail: { pool: C.allActivePool().length, nxtInterval: nxt.interval, mockTotal: um.length, batchNo: batch.no } };
 }
 
-console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 38 组内存变异自证）=====');
+console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 43 组内存变异自证）=====');
 const R = audit();
 let pass = 0, fail = 0;
 function report(bad, label) {
@@ -596,7 +627,14 @@ const MUTANTS = [
   // 1.0.9.89 入口权限守卫新增 3 组变异
   ['变异36：onLoad 去掉 isRealSuper 校验', () => mut('index.js', 'app.isRealSuper && app.isRealSuper()', 'true')],
   ['变异37：onLoad 去掉 !g.demo 门控', () => mut('index.js', '&& !g.demo)', ')')],
-  ['变异38：onLoad 守卫 navigateBack 失败不回首页', () => mut('index.js', "wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });", 'wx.navigateBack({});')]
+  ['变异38：onLoad 守卫 navigateBack 失败不回首页', () => mut('index.js', "wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });", 'wx.navigateBack({});')],
+
+  // 1.0.9.91 每日巡检折叠态与单题统计复位新增 5 组变异
+  ['变异39：_clearGenAnswer 漏清 fold', () => mut('index.js', 'this.uiGen.revealed = {}; this.uiGen.checked = {}; this.uiGen.fold = {}; this.uiGen.grade = null;', 'this.uiGen.revealed = {}; this.uiGen.checked = {}; this.uiGen.grade = null;')],
+  ['变异40：gReshuffleOptions 漏清 fold', () => mut('utils/gen.js', 'uiGen.pick = {}; uiGen.submitted = false; uiGen.revealed = {}; uiGen.checked = {}; uiGen.fold = {}; uiGen.grade = null;', 'uiGen.pick = {}; uiGen.submitted = false; uiGen.revealed = {}; uiGen.checked = {}; uiGen.grade = null;')],
+  ['变异41：单选 pick 反选取消不删 fold', () => mut('index.js', 'g.pick[q.id] = []; g.revealed[q.id] = false; delete g.fold[q.id];', 'g.pick[q.id] = []; g.revealed[q.id] = false;')],
+  ['变异42：单选 pick 改选不复位 fold', () => mut('index.js', 'g.pick[q.id] = [ch]; g.revealed[q.id] = true; g.fold[q.id] = false;', 'g.pick[q.id] = [ch]; g.revealed[q.id] = true;')],
+  ['变异43：searchHit 直达单题漏重置本组统计', () => mut('index.js', "this.ui.qCorrect = null; this.ui.sessionRight = 0; this.ui.sessionTotal = 0;\n          this.ui.quizModeLabel = '秒搜直达单题';", "this.ui.qCorrect = null;\n          this.ui.quizModeLabel = '秒搜直达单题';")]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {

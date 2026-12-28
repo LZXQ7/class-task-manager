@@ -199,10 +199,21 @@ function audit(F) {
     && /if \(!pickOk \|\| !textOk \|\| !flagsOk\) return false;/.test(mockJs),
   'mock.js isValidDraft 深层 fail-closed 校验（pick 字符串数组 / text 字符串 / flags 布尔）');
 
+  // ⑪ 1.0.9.91 每日巡检：类似题折叠态复位与搜题直达统计复位静态契约
+  chk(/_clearGenAnswer\(\) \{[\s\S]*?this\.uiGen\.fold = \{\};/.test(js),
+  '_clearGenAnswer 同步清 fold（切背诵/重作答不残留收起态）');
+  chk(/uiGen\.optShuffle = keep;\s*uiGen\.pick = \{\}; uiGen\.submitted = false; uiGen\.revealed = \{\}; uiGen\.checked = \{\}; uiGen\.fold = \{\}; uiGen\.grade = null;/.test(genJs),
+  'gReshuffleOptions 同步清 fold（重排选项后解析可展开）');
+  chk(/g\.pick\[q\.id\] = \[\]; g\.revealed\[q\.id\] = false; delete g\.fold\[q\.id\];/.test(js)
+    && /g\.pick\[q\.id\] = \[ch\]; g\.revealed\[q\.id\] = true; g\.fold\[q\.id\] = false;/.test(js),
+  '单选 pick 反选取消删 fold、改选置 fold=false');
+  chk(/this\.ui\.qCorrect = null; this\.ui\.sessionRight = 0; this\.ui\.sessionTotal = 0;\s*this\.ui\.quizModeLabel = '秒搜直达单题';/.test(js),
+  'searchHit 直达单题清零 sessionRight/sessionTotal（不残留上轮本组统计）');
+
   return bad;
 }
 
-console.log('===== 门禁 check-review-page（自习室呈现契约 + 45 组内存变异自证）=====');
+console.log('===== 门禁 check-review-page（自习室呈现契约 + 49 组内存变异自证）=====');
 function load() {
   const F = {};
   FILES.forEach((rel) => { F[rel] = read(rel); });
@@ -268,7 +279,13 @@ const MUTANTS = [
   ['变异42：「我的」页入口去掉 !demo', (f) => { f[MINE_WXML] = f[MINE_WXML].replace('isSuper && realIsSuper && !demo', 'isSuper && realIsSuper'); }],
   ['变异43：mine openReview 去掉 isRealSuper 校验', (f) => { f[MINE_JS] = f[MINE_JS].replace('if (!(app.isSuper && app.isSuper() && app.isRealSuper && app.isRealSuper())) return;', 'if (!(app.isSuper && app.isSuper())) return;'); }],
   ['变异44：pkg-review onLoad 去掉守卫', (f) => { f[JS] = f[JS].replace('if (!(app && app.isSuper && app.isSuper() && app.isRealSuper && app.isRealSuper() && !g.demo)) {', 'if (false) {'); }],
-  ['变异45：pkg-review 守卫 navigateBack 失败不回首页', (f) => { f[JS] = f[JS].replace("wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });", 'wx.navigateBack({});'); }]
+  ['变异45：pkg-review 守卫 navigateBack 失败不回首页', (f) => { f[JS] = f[JS].replace("wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });", 'wx.navigateBack({});'); }],
+
+  // 1.0.9.91 每日巡检折叠态与单题统计复位新增 4 组变异
+  ['变异46：_clearGenAnswer 漏清 fold', (f) => { f[JS] = f[JS].replace('this.uiGen.revealed = {}; this.uiGen.checked = {}; this.uiGen.fold = {}; this.uiGen.grade = null;', 'this.uiGen.revealed = {}; this.uiGen.checked = {}; this.uiGen.grade = null;'); }],
+  ['变异47：gReshuffleOptions 漏清 fold', (f) => { f[GEN_JS] = f[GEN_JS].replace('uiGen.pick = {}; uiGen.submitted = false; uiGen.revealed = {}; uiGen.checked = {}; uiGen.fold = {}; uiGen.grade = null;', 'uiGen.pick = {}; uiGen.submitted = false; uiGen.revealed = {}; uiGen.checked = {}; uiGen.grade = null;'); }],
+  ['变异48：单选 pick 反选/改选不复位 fold', (f) => { f[JS] = f[JS].replace('g.pick[q.id] = []; g.revealed[q.id] = false; delete g.fold[q.id];', 'g.pick[q.id] = []; g.revealed[q.id] = false;'); }],
+  ['变异49：searchHit 直达单题漏重置本组统计', (f) => { f[JS] = f[JS].replace("this.ui.qCorrect = null; this.ui.sessionRight = 0; this.ui.sessionTotal = 0;\n          this.ui.quizModeLabel = '秒搜直达单题';", "this.ui.qCorrect = null; this.ui.quizModeLabel = '秒搜直达单题';"); }]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {

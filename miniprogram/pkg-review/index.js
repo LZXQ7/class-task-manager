@@ -166,7 +166,8 @@ Page({
         if (a.singleId) {
           this.ui.qList = [a.singleId]; this.ui.qIndex = 0; this.ui.submitted = false; this.ui.grading = false;
           this.ui.selection = []; this.ui.shortPoints = []; this.ui.shortInput = ''; this.ui.rubricResult = null;
-          this.ui.qCorrect = null; this.ui.quizModeLabel = '秒搜直达单题'; this._switch('quiz');
+          this.ui.qCorrect = null; this.ui.sessionRight = 0; this.ui.sessionTotal = 0;
+          this.ui.quizModeLabel = '秒搜直达单题'; this._switch('quiz');
         } else if (a.view === 'cards') {
           this._openCards(a.cardCh || 'ALL', a.cardKw || '');
         } else {
@@ -485,7 +486,7 @@ Page({
   },
   _clearGenAnswer() {
     this.uiGen.submitted = false; this.uiGen.pick = {}; this.uiGen.text = {};
-    this.uiGen.revealed = {}; this.uiGen.checked = {}; this.uiGen.grade = null;
+    this.uiGen.revealed = {}; this.uiGen.checked = {}; this.uiGen.fold = {}; this.uiGen.grade = null;
   },
 
   /* ---------------- 定位闪电战 ---------------- */
@@ -605,10 +606,10 @@ Page({
         if (q.type === 'multi' && g.checked[q.id]) return;
         const arr = g.pick[q.id] || [], ch = ds.ch;
         if (q.type === 'single') {
-          if (arr.length === 1 && arr[0] === ch) { g.pick[q.id] = []; g.revealed[q.id] = false; }
+          if (arr.length === 1 && arr[0] === ch) { g.pick[q.id] = []; g.revealed[q.id] = false; delete g.fold[q.id]; }
           else {
             const snap = this._genSnapOf(q.id);
-            g.pick[q.id] = [ch]; g.revealed[q.id] = true;
+            g.pick[q.id] = [ch]; g.revealed[q.id] = true; g.fold[q.id] = false;
             const ok = G.gcorrect(q, snap, [ch]);
             C.recordOutcome(S, q.id, ok, { fromGen: true }); C.saveState(S, wx);
             if (!ok) this._toast('答错了，已自动同步至「错题回顾」');

@@ -79,7 +79,7 @@ function gReshuffleOptions(S, uiGen) {
     return (q && (q.type === 'single' || q.type === 'multi')) ? gMakeSnap(q, uiGen) : s;
   });
   uiGen.optShuffle = keep;
-  uiGen.pick = {}; uiGen.submitted = false; uiGen.revealed = {}; uiGen.checked = {}; uiGen.grade = null;
+  uiGen.pick = {}; uiGen.submitted = false; uiGen.revealed = {}; uiGen.checked = {}; uiGen.fold = {}; uiGen.grade = null;
   return b;
 }
 function ganswerText(q, snap) {

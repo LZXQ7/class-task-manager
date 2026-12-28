@@ -477,20 +477,25 @@ Page({
   _afterSwitch(tip) {
     const app = getApp();
     app.refreshAuth().then(() => {
+      const p = app.globalData.profile || null;
+      const rt = this._selfRoleTag();
       this.setData(Object.assign({
-        profile: app.globalData.profile,
-        avatarChar: this._avatarChar(app.globalData.profile),
+        profile: p,
+        avatarChar: this._avatarChar(p),
         isAdmin: !!(app.isAdmin && app.isAdmin()),
         isSuper: !!(app.isSuper && app.isSuper()),
         /* 切换账号后权限整体变了（含排班域），canSchedule 必须一起补，
            否则从超管切到生活委员后「待确认换班」会沿用旧值不刷新 */
         canSchedule: !!(app.canSchedule && app.canSchedule()),
         canSpeech: !!(app.canSpeech && app.canSpeech()),
+        isCounselor: !!(p && p.groupTag === 'X'),
         switched: !!(app.globalData.switched),
         demo: !!(app.globalData.demo),
         realIsSuper: !!(app.globalData.realIsSuper),
-        impersonateBanner: impersonate.bannerText()
-      }, this._feeFlags()));
+        impersonateBanner: impersonate.bannerText(),
+        selfTag: rt.text,
+        selfTier: rt.tier
+      }, this._feeFlags()), () => this.load());
       util.toast(tip);
     }).catch(() => util.toast('已切换，下拉刷新后生效'));
   },

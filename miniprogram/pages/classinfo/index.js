@@ -538,7 +538,7 @@ Page({
     const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '';
     // 通知支持按班查看：本班也要带 classId，短班名只用于导航标题
     if (key === 'notice') {
-      const hit = (this.data.classList || []).find(c => c.id === this.data.viewClassId);
+      const hit = (this.data.classChips || []).find(c => Number(c.id) === Number(this.data.viewClassId));
       let url = '/pkg-affairs/notice/index?classId=' + this.data.viewClassId;
       if (hit && hit.short) url += '&name=' + encodeURIComponent(hit.short);
       wx.navigateTo({ url, fail: () => {} });
