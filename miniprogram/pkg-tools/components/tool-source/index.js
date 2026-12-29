@@ -108,6 +108,9 @@ Component({
     rangeEnd: '45',
     rangeError: '',
     customText: '',
+    /** 2026-12-29 方案3：本机常用名单（独立键 tool_custom_presets_v1，最多 5 套） */
+    presets: [],
+    presetName: '',
     items: [],
     label: '',
     selectedCount: 0,
@@ -129,7 +132,8 @@ Component({
   lifetimes: {
     attached() {
       this.setData({
-        customText: rt.readCustom(), mode: this.properties.mode || 'class',
+        customText: rt.readCustom(), presets: rt.readPresets(),
+        mode: this.properties.mode || 'class',
         canLeaveView: this._canLeaveView()
       });
       this._loadMembers();
@@ -253,7 +257,7 @@ Component({
         });
     },
 
-    _emit() {
+    _emit(opts) {
       const d = this.data;
       let items = [];
       let label = '';
@@ -285,7 +289,11 @@ Component({
         hasSearchKw: v.hasSearchKw
       });
       // 2026-12-16：补 empty 标志——自定义清空后 mode|label 仍相同，父页据此判源失效（M5）
-      this.triggerEvent('change', { items, label, mode: d.mode, count: items.length, empty: !items.length });
+      // 2026-12-29 rework-1：补显式 reset 标志——反选/套用常用名单/模板内容变更时透传双页清空旧结果（M5）
+      this.triggerEvent('change', {
+        items, label, mode: d.mode, count: items.length, empty: !items.length,
+        reset: !!(opts && opts.reset)
+      });
     },
 
     /** 2026-12-22 方案2 rework：纯视图刷新（搜索/清空/只看已排除/一键清空筛选）——
@@ -370,7 +378,61 @@ Component({
       const i = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.i) || 0);
       const tpl = TEMPLATES[i];
       if (!tpl) return;
-      this.setData({ customText: tpl.text }, () => { rt.saveCustom(tpl.text); this._emit(); });
+      this.setData({ customText: tpl.text }, () => { rt.saveCustom(tpl.text); this._emit({ reset: true }); });
+    },
+
+    /**
+     * 2026-12-29 方案3：当前分组名单一键反选（catchtap）。
+     * 翻转 manualExcluded，严格锁定 autoExcluded（今日请假绝不拉回），
+     * 复位 onlyExcluded / searchKw 并走 _emit() 通知抽奖与排序双页清空旧结果、重算剩余。
+     */
+    onInvertExcluded() {
+      const d = this.data;
+      const r = rt.invertManualExcluded(d.members, d.manualExcluded, d.autoExcluded, d.group);
+      // 空组或全员今日请假锁定：无可反选成员，不得误弹「已反选当前名单」也不清空双页结果（M3/M5）
+      if (r.invertedCount === 0) {
+        wx.showToast({ title: '当前无可反选成员', icon: 'none' });
+        return;
+      }
+      this.setData({
+        manualExcluded: r.manualExcluded, onlyExcluded: false, searchKw: ''
+      }, () => this._emit({ reset: true }));
+      wx.showToast({ title: '已反选当前名单', icon: 'none' });
+    },
+
+    /** 常用名单：输入名称（≤12 字由纯函数收口） */
+    onPresetNameInput(e) {
+      this.setData({ presetName: String((e && e.detail && e.detail.value) || '') });
+    },
+
+    /** 常用名单：收藏当前自定义名单（独立键、最多 5 套、损坏 fail-closed） */
+    onPresetSave() {
+      const r = rt.addPreset(this.data.presets, this.data.presetName, this.data.customText);
+      if (r.error) { wx.showToast({ title: r.error, icon: 'none' }); return; }
+      rt.savePresets(r.presets);
+      this.setData({ presets: r.presets, presetName: '' });
+      wx.showToast({ title: '已收藏常用名单', icon: 'none' });
+    },
+
+    /** 常用名单：套用预设（先校验原始 dataset.i 合法，再走 _emit({reset:true}) 防跨源串池/残留旧结果） */
+    onPresetApply(e) {
+      const raw = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.i);
+      const i = Number(raw);
+      if (raw === undefined || raw === null || raw === '' || !Number.isInteger(i) || i < 0) return;
+      const text = rt.presetText(this.data.presets, i);
+      if (!text) return;
+      this.setData({ customText: text }, () => { rt.saveCustom(text); this._emit({ reset: true }); });
+    },
+
+    /** 常用名单：删除一套 preset（catchtap 防误触套用；非法下标一律不动，防误删 0 号） */
+    onPresetDelete(e) {
+      const raw = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.i);
+      const i = Number(raw);
+      if (raw === undefined || raw === null || raw === '' || !Number.isInteger(i) || i < 0) return;
+      const next = rt.deletePreset(this.data.presets, i);
+      if (next.length === (this.data.presets || []).length) return;
+      rt.savePresets(next);
+      this.setData({ presets: next });
     }
   }
 });

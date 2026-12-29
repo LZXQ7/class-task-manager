@@ -56,6 +56,13 @@
     <view data-pressable hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onToggleOnlyStarred" class="nt-star-toggle {{onlyStarred ? 'on' : ''}}">仅星标</view>
   </view>
 
+  <!-- 2026-12-29 方案2：任一筛选激活时的紧凑摘要条（全部 catchtap，只读不消费未读） -->
+  <view wx:if="{{hasActiveFilter}}" class="nt-fsum">
+    <text class="nt-fsum-t">已筛选 · {{filterDesc}} · 共 {{list.length}} 条</text>
+    <view data-pressable class="nt-fsum-btn" catchtap="onResetFilter" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">重置筛选</view>
+    <view data-pressable class="nt-fsum-btn" catchtap="onCopyBatchSummary" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制本批汇总</view>
+  </view>
+
   <skeleton wx:if="{{loading}}" type="card" rows="{{3}}" height="{{220}}" />
 
   <empty-state
@@ -307,6 +314,7 @@
           <block wx:else>
             <!-- 2026-12-20 方案3：一键复制未读名单（仅姓名脱敏；catchtap 防误触 onOpen/onResync） -->
             <view wx:if="{{ackDetailCanCopy}}" data-pressable class="ad-copy" catchtap="onUnreadCopy" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制未读名单（仅姓名）</view>
+            <view wx:if="{{ackDetailCanCopy}}" data-pressable class="ad-copy ad-copy-remind" catchtap="onUnreadRemindCopy" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制催办提醒（@姓名）</view>
             <view wx:for="{{ackDetailUnacked}}" wx:key="key" class="ad-row"><text class="ad-seq">{{item.seq}}号</text><text class="ad-name">{{item.name}}</text></view>
           </block>
         </view>

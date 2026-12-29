@@ -13,6 +13,10 @@
 const STORE_CUSTOM = 'tool_custom_items_v1';
 const STORE_LOTTERY = 'tool_lottery_last_v1';
 const STORE_SHUFFLE = 'tool_shuffle_last_v1';
+// 2026-12-29 方案3：常用名单独立存储键（原 TEMPLATES 与 tool_custom_items_v1 一字不动）
+const STORE_PRESETS = 'tool_custom_presets_v1';
+const MAX_PRESETS = 5;
+const MAX_PRESET_NAME = 12;
 const MAX_ITEMS = 200;
 
 function pad2(n) {
@@ -401,6 +405,94 @@ function shuffleText(title, mode, groups, stamp) {
   return lines.join('\n');
 }
 
+/* ---------------- 2026-12-29 方案3：名单一键反选 + 本机常用名单收藏 ---------------- */
+
+/**
+ * 翻转「当前分组」的手动排除 manualExcluded（返回新对象，不改入参）。
+ * 严格锁定 autoExcluded（今日请假自动排除名单）：请假成员绝不因反选被拉回参与。
+ * 与 tool-source 同一键空间（裸成员 id，兼容旧 'm:' 前缀），仅翻转当前组，
+ * 其余组手动排除原样保留。
+ */
+function invertManualExcluded(members, manualExcluded, autoExcluded, group) {
+  const manual = Object.assign({}, manualExcluded || {});
+  const auto = autoExcluded || {};
+  const g = group || 'ALL';
+  let invertedCount = 0;
+  (members || []).forEach((m) => {
+    if (!m) return;
+    // 与 memberItems() 同源：教职工 X 组绝不参与学生名单反选（M1）
+    if (m.groupTag === 'X') return;
+    if (g !== 'ALL' && String(m.groupTag || '') !== g) return;
+    const k = String(m.id);
+    if (!k) return;
+    // 今日请假自动排除：锁定不翻转，绝不让请假人回到参与集合
+    if (auto[k] || auto['m:' + k]) return;
+    if (manual[k] || manual['m:' + k]) {
+      delete manual[k];
+      delete manual['m:' + k];
+    } else {
+      manual[k] = true;
+    }
+    invertedCount += 1;
+  });
+  return { manualExcluded: manual, invertedCount };
+}
+
+/** 常用名单严格结构校验：损坏 JSON / 非法项 fail-closed 返回空数组，最多 5 套、名称 ≤12 字 */
+function normalizePresets(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = {};
+  const out = [];
+  for (let i = 0; i < raw.length && out.length < MAX_PRESETS; i++) {
+    const it = raw[i];
+    if (!it || typeof it !== 'object' || Array.isArray(it)) continue;
+    const name = String(it.name == null ? '' : it.name).trim().slice(0, MAX_PRESET_NAME);
+    const text = String(it.text == null ? '' : it.text).trim().slice(0, 4000);
+    if (!name || !text || seen[name] || parseCustom(text).length === 0) continue;
+    seen[name] = true;
+    out.push({ name, text });
+  }
+  return out;
+}
+
+/** 本机读常用名单（独立键；失败留痕不吞异常，损坏 fail-closed） */
+function readPresets() {
+  const v = readStore(STORE_PRESETS);
+  if (!v) return [];
+  return normalizePresets(Array.isArray(v) ? v : v.presets);
+}
+
+function savePresets(list) {
+  writeStore(STORE_PRESETS, { presets: normalizePresets(list) });
+}
+
+/** 新增一套常用名单（纯函数，不改入参；返回 {presets,error}） */
+function addPreset(presets, name, text) {
+  const list = normalizePresets(presets);
+  const n = String(name == null ? '' : name).trim().slice(0, MAX_PRESET_NAME);
+  const t = String(text == null ? '' : text).trim();
+  if (!n) return { presets: list, error: '请填写名单名称（最多 12 字）' };
+  if (!t || parseCustom(t).length === 0) return { presets: list, error: '请先填好自定义名单内容' };
+  if (list.length >= MAX_PRESETS) return { presets: list, error: '最多收藏 ' + MAX_PRESETS + ' 套常用名单' };
+  if (list.some(x => x.name === n)) return { presets: list, error: '已有同名常用名单' };
+  return { presets: list.concat([{ name: n, text: t.slice(0, 4000) }]), error: '' };
+}
+
+/** 删除一套常用名单（越界 / 非法下标一律原样返回副本） */
+function deletePreset(presets, idx) {
+  const list = normalizePresets(presets);
+  const i = Number(idx);
+  if (!Number.isInteger(i) || i < 0 || i >= list.length) return list;
+  return list.filter((_, k) => k !== i);
+}
+
+/** 取某套常用名单的正文（套用走 _emit 防跨源串池；越界返回空串） */
+function presetText(presets, idx) {
+  const list = normalizePresets(presets);
+  const it = list[Number(idx)];
+  return it ? it.text : '';
+}
+
 function copyText(text) {
   wx.setClipboardData({
     data: String(text || ''),
@@ -418,6 +510,9 @@ function vibrate() {
 module.exports = {
   STORE_LOTTERY,
   STORE_SHUFFLE,
+  STORE_PRESETS,
+  MAX_PRESETS,
+  MAX_PRESET_NAME,
   MAX_ITEMS,
   pad2,
   stampNow,
@@ -444,6 +539,13 @@ module.exports = {
   normalizeLotteryRounds,
   deriveOrderCallout,
   deferOrderRow,
+  invertManualExcluded,
+  normalizePresets,
+  readPresets,
+  savePresets,
+  addPreset,
+  deletePreset,
+  presetText,
   shuffleText,
   copyText,
   vibrate

@@ -41,7 +41,11 @@ let saved = '<unset>';
 const rtStub = {
   saveCustom(v) { saved = v; },
   parseCustom() { return []; },
-  memberItems: () => [], numberItems: () => ({ items: [], error: '' })
+  memberItems: () => [], numberItems: () => ({ items: [], error: '' }),
+  // 2026-12-29 方案3：常用名单与反选新增纯函数桩（既有断言只增不减）
+  readPresets: () => [], savePresets() {}, addPreset: () => ({ presets: [], error: '' }),
+  deletePreset: () => [], presetText: () => '',
+  invertManualExcluded: () => ({ manualExcluded: {}, invertedCount: 0 })
 };
 const source = loadDef(SRC_JS, (p) => (p.indexOf('random-tools') >= 0 ? rtStub : {}));
 const lottery = loadDef(LOT_JS);

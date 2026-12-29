@@ -92,7 +92,8 @@ Page({
     this.setData({ sourceItems: d.items || [], sourceLabel: d.label || '' });
     // 2026-12-16：自定义区清空后 mode|label 不变，须靠 empty 标志判源失效（M5）
     const key = String(d.mode || '') + '|' + String(d.label || '') + '|' + (d.empty ? '0' : '1');
-    if (this._sourceKey && this._sourceKey !== key) {
+    // 2026-12-29 rework-1：反选/套用常用名单/模板由 d.reset 显式透传，与切源同源清空旧 rows/callout（M5）
+    if ((this._sourceKey && this._sourceKey !== key) || !!d.reset) {
       // 切班/切组/切数据源：结果与过滤态一并复位，杜绝旧结果串到新名单（M5）
       this.setData({
         rows: [], groups: [], rowsShown: [], groupsShown: [],

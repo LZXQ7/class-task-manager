@@ -82,6 +82,8 @@
 }
 .cl-tag.mine { color: var(--brand); background: var(--brand-light); }
 .cl-tag.off { color: var(--text-3); background: var(--bg-fill); }
+/* 学期周次徽章（2026-12-29 方案1，只读派生） */
+.cl-tag.term { color: var(--success); background: var(--brand-light); }
 
 .cl-toggle { padding: 8rpx 20rpx; font-size: 26rpx; color: var(--danger); }
 
@@ -491,3 +493,32 @@
   border-radius: 24rpx;
   box-sizing: border-box;
 }
+
+/* ============ 2026-12-29 方案1：快搜栏 / 原生日期选择 / 一键指引 ============ */
+.cl-kwbar { padding: 8rpx 28rpx 16rpx; }
+.cl-kw-box {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 80rpx;
+  padding: 0 24rpx;
+  background: var(--fill-soft);
+  border: 2rpx solid var(--line-1);
+  border-radius: 999rpx;
+}
+.cl-kw-ico { flex: 0 0 auto; margin-right: 14rpx; font-size: 24rpx; color: var(--text-3); }
+.cl-kw-input { flex: 1 1 auto; min-width: 0; font-size: 26rpx; color: var(--text-1); }
+.cl-kw-x { flex: 0 0 auto; padding: 8rpx 16rpx; font-size: 24rpx; color: var(--brand); }
+.cl-picker { display: flex; align-items: center; line-height: 92rpx; }
+.cl-picker.ph { color: var(--text-3); }
+.cl-copy-guide {
+  display: inline-block;
+  margin: 16rpx 0 0 12rpx;
+  padding: 10rpx 24rpx;
+  font-size: 24rpx;
+  color: var(--brand);
+  background: var(--fill-soft);
+  border: 2rpx solid var(--brand-light);
+  border-radius: 999rpx;
+}
+.cl-qr > .cl-copy-guide { display: block; margin: 24rpx auto 0; text-align: center; }

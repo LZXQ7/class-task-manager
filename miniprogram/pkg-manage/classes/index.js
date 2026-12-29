@@ -8,6 +8,8 @@ const util = require('../../utils/util');
 const theme = require('../../utils/theme');
 const morph = require('../utils/morph');
 const shared = require('../utils/shared-element');
+// 2026-12-29 方案1：班级展示副本派生单一真源（纯函数，不改 _allClasses）
+const classesView = require('../utils/classes-view');
 
 Page({
   data: {
@@ -16,6 +18,8 @@ Page({
     statusBarHeight: 20,
     loading: true,
     classes: [],
+    /** 2026-12-29 rework-1：只读全量班级列表（教职工绑班多选与顶部快搜/教职工筛选视图解耦） */
+    allClasses: [],
     /** 是否超管（仅超管可停用班级） */
     isSuper: false,
     /** 是否辅导员（groupTag='X'）：辅导员管理所有班级，不区分「本班」 */
@@ -57,6 +61,10 @@ Page({
     qrError: '',
     /** 'release' | 'trial'：体验版码只有体验成员能扫，需要提示 */
     qrEnv: '',
+
+    /** 2026-12-29 方案1：班名 / 口令快搜（叠加教职工筛选，仅派生 classes 展示副本） */
+    classKw: '',
+    classEmptyText: '暂无班级',
 
     /** 整表批量导入（一张表含多个班级：自动识别 + 自动建班 + 已有则比对跳过） */
     wbShow: false,
@@ -151,6 +159,8 @@ Page({
         this._allClasses = util.sortClasses(list).map(c => Object.assign({}, c, {
           isMine: Number(c.id) === Number(myClassId)
         }));
+        // 教职工绑班多选改用只读全量与顶部筛选视图解耦（M1）
+        this.setData({ allClasses: this._allClasses });
         this._applyFilter();
         if (this.data.isSuper) this._loadStaff();
         else this.setData({ loading: false });
@@ -165,14 +175,22 @@ Page({
    */
   _applyFilter() {
     const fid = Number(this.data.staffFilterId) || 0;
-    const all = this._allClasses || [];
-    if (!fid) { this.setData({ classes: all, loading: false }); return; }
-    const staff = (this.data.staffList || []).find(s => Number(s.id) === fid);
-    const ids = (staff && staff.classIds) || [];
+    const kw = this.data.classKw || '';
+    const today = this._todayStr();
+    const classes = classesView.filterClasses(this._allClasses || [], fid, this.data.staffList || [], kw)
+      .map(c => Object.assign({}, c, classesView.deriveClassMeta(c, today)));
     this.setData({
-      classes: all.filter(c => ids.includes(Number(c.id))),
+      classes,
+      classEmptyText: classesView.emptyTextOf(fid, kw),
       loading: false
     });
+  },
+
+  /** 本地今日 'YYYY-MM-DD'（派生学期周次用，纯计算零请求） */
+  _todayStr() {
+    const d = new Date();
+    const p = n => (n < 10 ? '0' + n : String(n));
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   },
 
   /** 顶部筛选标签点击（挤开动画由 chip-motion 的 padding/font-size 过渡承担） */
@@ -181,6 +199,17 @@ Page({
     if (id === Number(this.data.staffFilterId)) return;
     this.setData({ staffFilterId: id });
     this._applyFilter();
+  },
+
+  /** 班名 / 口令快搜（仅派生展示副本，左滑手势中途不触发） */
+  onClassKw(e) {
+    const kw = String((e && e.detail && e.detail.value) || '');
+    if (kw === this.data.classKw) return;
+    this.setData({ classKw: kw }, () => this._applyFilter());
+  },
+  onClassKwClear() {
+    if (!this.data.classKw) return;
+    this.setData({ classKw: '' }, () => this._applyFilter());
   },
 
   onBack() {
@@ -192,13 +221,15 @@ Page({
   /* ---------------- 新建班级（超管 / 辅导员） ---------------- */
   onOpenCreate() {
     if (!this.data.canCreate) { util.toast('仅超级管理员或辅导员可新建班级'); return; }
+    // 原生 date picker 默认带入合理初值（本地今日，保证 YYYY-MM-DD 合法）
     this.setData({
-      createShow: true, createName: '', createTermStart: '', createTotalWeeks: 16, createBusy: false
+      createShow: true, createName: '', createTermStart: this._todayStr(),
+      createTotalWeeks: 16, createBusy: false
     });
   },
   onCloseCreate() { this.setData({ createShow: false }); },
   onCreateName(e) { this.setData({ createName: e.detail.value }); },
-  onCreateTerm(e) { this.setData({ createTermStart: e.detail.value }); },
+  onCreateTerm(e) { this.setData({ createTermStart: String((e && e.detail && e.detail.value) || '') }); },
   onCreateWeeks(e) { this.setData({ createTotalWeeks: Number(e.detail.value) || 16 }); },
 
   onCreateSubmit() {
@@ -262,6 +293,16 @@ Page({
     if (!c) return;
     wx.setClipboardData({ data: c.inviteCode, success: () => util.toast('邀请码已复制') });
   },
+  /** 一键复制完整入班操作指引（catchtap 防误触弹层，原单码复制按钮一字不动） */
+  onCopyJoinGuide() {
+    const text = classesView.buildJoinGuide(this.data.qrClass);
+    if (!text) return;
+    wx.setClipboardData({
+      data: text,
+      success: () => util.toast('入班指引已复制'),
+      fail: () => util.toast('复制失败，请重试')
+    });
+  },
 
   /** 随机重置班级口令（超管 / 辅导员）：旧口令立即失效，二维码同步换成新口令 */
   onRandomToken() {
@@ -273,13 +314,16 @@ Page({
         .then((r) => {
           const token = (r && r.joinToken) || '';
           const next = Object.assign({}, c, { joinToken: token });
-          // 列表里的口令也要同步，否则关掉弹层还是旧值
-          const classes = this.data.classes.map(x => Number(x.id) === Number(c.id)
+          // 真源 _allClasses 与只读全量 allClasses 同步新口令，再重跑 _applyFilter 派生展示副本，
+          // 杜绝快搜搜新口令 0 条 / 清空搜索回滚旧口令 / 指引复制旧口令（M1/M5）
+          const allClasses = (this._allClasses || []).map(x => Number(x.id) === Number(c.id)
             ? Object.assign({}, x, { joinToken: token }) : x);
+          this._allClasses = allClasses;
           this.setData({
-            qrClass: next, classes,
+            qrClass: next, allClasses,
             qrImg: '', qrLoading: true, qrError: '', qrEnv: ''
           });
+          this._applyFilter();
           util.toast('已生成新口令');
           this._regenQr(c.id);
         })
@@ -407,6 +451,18 @@ Page({
   onCopyStaffCode() {
     if (!this.data.staffCode) return;
     wx.setClipboardData({ data: this.data.staffCode, success: () => util.toast('绑定码已复制') });
+  },
+  /** 一键复制教职工邀请话术（catchtap + 双闸 staffCodeShow && staffCode，原单码复制一字不动） */
+  onCopyStaffCodeGuide() {
+    if (!this.data.staffCodeShow || !this.data.staffCode) return;
+    const text = classesView.buildStaffCodeGuide(
+      this.data.staffCodeName, this.data.staffCode, this.data.staffCodeHours);
+    if (!text) return;
+    wx.setClipboardData({
+      data: text,
+      success: () => util.toast('邀请话术已复制'),
+      fail: () => util.toast('复制失败，请重试')
+    });
   },
 
   /** 打开 / 关闭某行的「绑班」编辑器（编辑器打开时草稿 = 该教职工当前绑定） */

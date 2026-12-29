@@ -727,3 +727,34 @@
 }
 .ad-badge.unacked { color: var(--danger); background: var(--danger-bg); }
 .ad-badge.acked { color: var(--brand); background: var(--brand-light); }
+
+/* ============ 2026-12-29 方案2：筛选摘要条 + @催办按钮 ============ */
+.nt-fsum {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin: 0 32rpx 12rpx;
+  padding: 12rpx 20rpx;
+  background: var(--brand-light);
+  border-radius: 24rpx;
+}
+.nt-fsum-t {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--text-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nt-fsum-btn {
+  flex: 0 0 auto;
+  margin-left: 12rpx;
+  padding: 6rpx 16rpx;
+  font-size: 22rpx;
+  color: var(--brand);
+  background: var(--bg-card);
+  border-radius: 999rpx;
+}
+.ad-copy-remind { margin-left: 12rpx; }

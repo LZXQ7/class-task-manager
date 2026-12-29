@@ -130,6 +130,10 @@ Page({
     onlyUnread: false,
     /** 2026-12-22 方案3：仅看星标（与分类/搜索/仅未读自由叠加，全数据态常驻） */
     onlyStarred: false,
+    /* 2026-12-29 方案2：任一筛选激活时的紧凑摘要条（纯只读派生，绝不消费未读） */
+    hasActiveFilter: false,
+    filterDesc: '',
+    filterSummaryText: '',
     emptyTitle: '还没有通知',
     emptyDesc: '班委发布的通知会出现在这里',
     /* 1.0.8.85：左滑删除二次确认。删除是软删（进回收站可恢复），但仍是 destructive
@@ -265,7 +269,8 @@ Page({
       this._onlyStarred = false;
       this._starSet = {};
       this.setData({ ackDetailShow: false, ackDetailCanCopy: false, ackDetailId: 0, ackDetailFull: false, ackSearchKw: '', ackHasSearch: false, ackSearchHits: [], ackSearchCount: 0 });
-      this.setData({ viewClassId: gView, viewClassName: '', navTitle: '通知', onlyStarred: false });
+      // 2026-12-29 rework-1：切班即刻清空旧列表与摘要条，杜绝异步重拉前跨班复制泄露 A 班内容（M3/M5）
+      this.setData({ viewClassId: gView, viewClassName: '', navTitle: '通知', onlyStarred: false, list: [], hasActiveFilter: false, filterDesc: '', filterSummaryText: '' });
       this.load();
     }
   },
@@ -312,6 +317,29 @@ Page({
   },
 
   /**
+   * 2026-12-29 rework-1：筛选摘要条单一真源（所有改 list 出口与切班共用，防过期/跨班汇总泄露 M1/M3/M5）。
+   * 基于当前 rows 与显式筛选条件实时派生，0 条时 buildNoticeBatchSummary 返回空串。
+   */
+  _deriveSummary(rows, f, ou, kw) {
+    const ff = (f !== undefined && f !== null) ? f : (this.data.activeFilter || 'all');
+    const oo = ou !== undefined ? !!ou : !!this.data.onlyUnread;
+    const kwTrim = String(kw == null ? '' : kw).trim();
+    const active = ff !== 'all' || !!kwTrim || !!oo || !!this._onlyStarred;
+    const fTab = (this.data.filters || []).find(t => t.key === ff);
+    const parts = [];
+    if (ff !== 'all') parts.push((fTab && fTab.text) || ff);
+    if (kwTrim) parts.push('搜索');
+    if (oo) parts.push('仅未读');
+    if (this._onlyStarred) parts.push('仅星标');
+    const filterDesc = parts.join(' · ');
+    return {
+      hasActiveFilter: active,
+      filterDesc,
+      filterSummaryText: active ? unreadCopy.buildNoticeBatchSummary(rows, filterDesc) : ''
+    };
+  },
+
+  /**
    * 2026-12-06：切分类 / 切仅未读 / 改关键词的统一落点。
    * ① 三个筛选值全显式传给 _visible（不清空就错档）；② 清「刚读暂留」名单使已读卡片收敛；
    * ③ 重置 _passed 并 _restackSoon 重测堆叠；④ withSwipe 收起已左滑项、不重建卡片节点。
@@ -321,6 +349,11 @@ Page({
     this._passed = 0;
     this._readKeep = {};
     const et = emptyTextOf(kw, ou, f, this.data.viewClassName, this._onlyStarred);
+    // 2026-12-29 方案2：筛选摘要条纯表达式派生（不破坏 check-notice-filter-sync 裸跑桩）
+    const visible = this._visible(f, ou, kw);
+    const rows = withSwipe(visible);
+    const summary = this._deriveSummary(rows, f, ou, kw);
+    const active = summary.hasActiveFilter;
     this.setData({
       activeFilter: f,
       onlyUnread: ou,
@@ -328,8 +361,29 @@ Page({
       onlyStarred: this._onlyStarred,
       emptyTitle: et.title,
       emptyDesc: et.desc,
-      list: withSwipe(this._visible(f, ou, kw))
+      list: rows,
+      hasActiveFilter: active,
+      filterDesc: summary.filterDesc,
+      filterSummaryText: summary.filterSummaryText
     }, () => this._restackSoon());
+  },
+
+  /** 2026-12-29 方案2：重置四重筛选（分类 / 搜索 / 仅未读 / 仅星标）→ 统一落点并触发 _restackSoon */
+  onResetFilter() {
+    this._onlyStarred = false;
+    this._applyFilter('all', false, '');
+  },
+
+  /** 2026-12-29 方案2 / rework-1：基于当前 list 与激活条件实时派生汇总，0 条必拒绝复制旧内容（catchtap，只读不消费未读） */
+  onCopyBatchSummary() {
+    const summary = this._deriveSummary(this.data.list || [], this.data.activeFilter, this.data.onlyUnread, this.data.keyword);
+    const text = summary.filterSummaryText;
+    if (!text) { util.toast('当前筛选没有通知'); return; }
+    wx.setClipboardData({
+      data: text,
+      success() { util.toast('本批汇总已复制'); },
+      fail() { util.toast('复制失败，请重试'); }
+    });
   },
 
   /**
@@ -405,9 +459,10 @@ Page({
       if (Number(x.id) === id) patch['list[' + i + '].starred'] = on;
     });
     if (Object.keys(patch).length) this.setData(patch);
-    // 仅看星标态下取消星标：该条立即从列表收敛
+    // 仅看星标态下取消星标：该条立即从列表收敛，并同步刷新摘要条（M1/M5）
     if (this._onlyStarred && !on) {
-      this.setData({ list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) }, () => this._restackSoon());
+      const rows = withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword));
+      this.setData(Object.assign({ list: rows }, this._deriveSummary(rows, this.data.activeFilter, this.data.onlyUnread, this.data.keyword)), () => this._restackSoon());
     }
   },
 
@@ -516,7 +571,8 @@ Page({
         this._all = (this._all || []).map(patchOne);
         this._passed = 0;
         this._readKeep = {};   // 一键已读是显式收敛动作：暂留名单一起清（仅未读下列表可能清空，开关仍常驻）
-        this.setData({ list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) }, () => this._restackSoon());
+        const rows = withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword));
+        this.setData(Object.assign({ list: rows }, this._deriveSummary(rows, this.data.activeFilter, this.data.onlyUnread, this.data.keyword)), () => this._restackSoon());
         this._syncCounts();
         this._readingAll = false;
         util.toast('已读 ' + ids.length + ' 条');
@@ -609,7 +665,9 @@ Page({
         this._passed = 0;
         this._readKeep = {};   // 下拉刷新 / 切班重进 = 显式收敛，暂留的已读卡片在此移除
         const etLoad = emptyTextOf(this.data.keyword, this.data.onlyUnread, this.data.activeFilter, this.data.viewClassName, this._onlyStarred);
-        this.setData({ loading: false, emptyTitle: etLoad.title, emptyDesc: etLoad.desc, list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) }, () => {
+        const rowsLoad = withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword));
+        this.setData(Object.assign({ loading: false, emptyTitle: etLoad.title, emptyDesc: etLoad.desc, list: rowsLoad },
+          this._deriveSummary(rowsLoad, this.data.activeFilter, this.data.onlyUnread, this.data.keyword)), () => {
           // 渲染完再量：此时可能已经滚了一段，但首卡还没被钉住（_passed=0）→ 量得到自然位置
           this._measureStack(() => this._applyPile(this._lastScroll || 0));
         });
@@ -730,6 +788,20 @@ Page({
     });
   },
 
+  /** 2026-12-29 方案2：复制回执未读 @提醒催办话术（与 onUnreadCopy 同源双权限复核） */
+  onUnreadRemindCopy() {
+    const id = Number(this.data.ackDetailId) || 0;
+    const item = (this._all || []).find((x) => Number(x.id) === id) || null;
+    if (!this.data.ackDetailCanCopy || !item || !item.canSeeAck) return;
+    const text = unreadCopy.buildUnreadRemindCopy(this.data.ackDetailUnacked, this.data.ackDetailTitle);
+    if (!text) { util.toast('没有未读成员'); return; }
+    wx.setClipboardData({
+      data: text,
+      success() { util.toast('催办提醒已复制'); },
+      fail() { util.toast('复制失败，请重试'); }
+    });
+  },
+
   /** 系统事件动作通知：调课后按当前游标重排值日 / 演讲（后端一次性消费） */
   onResync(e) {
     if (this._resyncing) return;
@@ -796,10 +868,10 @@ Page({
       const next = this.data.list
         .filter((x) => x.id !== id);
       this._passed = -1;
-      this.setData({
+      this.setData(Object.assign({
         list: next,
         recycleCount: (Number(this.data.recycleCount) || 0) + 1
-      }, () => {
+      }, this._deriveSummary(next, this.data.activeFilter, this.data.onlyUnread, this.data.keyword)), () => {
         this._measureStack(() => this._applyPile(this._lastScroll || 0));
       });
       util.toast('已删除 · 可在回收站恢复');
@@ -932,7 +1004,8 @@ Page({
         const ids = (this._all || []).map((x) => x.id).concat((list || []).map((x) => x.id));
         this._syncStars(ids);
         if (this._onlyStarred) {
-          this.setData({ list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) }, () => this._restackSoon());
+          const rows = withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword));
+          this.setData(Object.assign({ list: rows }, this._deriveSummary(rows, this.data.activeFilter, this.data.onlyUnread, this.data.keyword)), () => this._restackSoon());
         }
       })
       .catch((e) => { console.warn('[notice] 回收站条数加载失败', e && e.message ? e.message : e); });
@@ -956,7 +1029,8 @@ Page({
           // 清空回收站后已彻底删除的星标 ID 再无恢复可能，按当前域对账清理（M3）
           this._syncStars((this._all || []).map((x) => x.id));
           if (this._onlyStarred) {
-            this.setData({ list: withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword)) }, () => this._restackSoon());
+            const rows = withSwipe(this._visible(this.data.activeFilter, this.data.onlyUnread, this.data.keyword));
+            this.setData(Object.assign({ list: rows }, this._deriveSummary(rows, this.data.activeFilter, this.data.onlyUnread, this.data.keyword)), () => this._restackSoon());
           }
           util.toast('已清空 ' + ((r && r.cleared) || n) + ' 条');
         })

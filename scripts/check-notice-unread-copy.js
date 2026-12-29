@@ -60,7 +60,8 @@ function judge(S) {
   const copyBody = methodBody(js, 'onUnreadCopy');
   p(copyBody.indexOf('ackDetailCanCopy') >= 0 && copyBody.indexOf('item.canSeeAck') >= 0,
     'handler 未做 canCopy + canSeeAck 双闸复核');
-  p(wxml.indexOf('wx:if="{{ackDetailCanCopy}}"') >= 0, 'wxml 复制入口未做 canCopy 门控');
+  // 2026-12-29 方案2：新增「复制催办提醒」并列入口，两处都必须做 canCopy 门控（锚点唯一性防 M2 假绿）
+  p((wxml.match(/wx:if="\{\{ackDetailCanCopy\}\}"/g) || []).length >= 2, 'wxml 两处复制入口未全部做 canCopy 门控');
   p(wxml.indexOf('catchtap="onUnreadCopy"') >= 0, '复制入口未接 catchtap（会误触 onOpen 消费未读）');
   p(js.indexOf('ackDetailCanCopy: !!(item && item.canSeeAck)') >= 0, 'onAckDetail 未从 canSeeAck 下发复制权限');
   // rework：已读概览改由 _syncAckView 从双池同源派生 ackOverviewText，

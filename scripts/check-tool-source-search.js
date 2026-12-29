@@ -78,7 +78,8 @@ function runEmit(js, rt, ms, data) {
     setData(patch) { Object.assign(out.data, patch); },
     triggerEvent(name, detail) { out.event = { name, detail }; }
   };
-  new Function('d', 'GROUPS', 'rt', 'ms', 'viewOf', body).call(ctx, out.data, GROUPS, rt, ms, viewOf);
+  // 2026-12-29 rework-1：_emit 新增 opts 参数（透传显式 reset 标志），回放注入空 opts
+  new Function('d', 'GROUPS', 'rt', 'ms', 'viewOf', 'opts', body).call(ctx, out.data, GROUPS, rt, ms, viewOf, {});
   return out;
 }
 

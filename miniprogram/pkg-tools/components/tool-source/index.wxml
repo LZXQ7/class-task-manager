@@ -21,6 +21,7 @@
     <!-- 2026-12-22 方案2：「只看已排除」胶囊与搜索可叠加，N=0 自动复位全量 -->
     <view class="ts-ex-row">
       <view data-pressable class="ts-ex-count {{onlyExcluded ? 'on' : ''}}" bindtap="onToggleOnlyExcluded" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">只看已排除（{{excludedCount}}）</view>
+      <view data-pressable class="ts-invert" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onInvertExcluded">反选</view>
       <view data-pressable class="ts-restore" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" bindtap="onRestoreAll">全部恢复</view>
     </view>
     <view wx:if="{{canLeaveView && leaveTodayCount > 0}}" class="ts-leave-row">
@@ -92,6 +93,21 @@
         hover-stay-time="60"
         bindtap="onTemplateTap"
       >{{item.label}}</view>
+    </view>
+    <!-- 2026-12-29 方案3：本机「常用名单」（独立存储键，最多 5 套，抽奖/排序双页互通） -->
+    <view class="ts-presets">
+      <view class="ts-preset-head">常用名单（{{presets.length}}/5）</view>
+      <view class="ts-preset-add">
+        <input class="ts-preset-i" value="{{presetName}}" placeholder="给当前名单起个名（≤12字）" placeholder-class="ts-ph" maxlength="12" bindinput="onPresetNameInput" />
+        <view data-pressable class="ts-preset-save" catchtap="onPresetSave" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">收藏</view>
+      </view>
+      <view wx:if="{{presets.length}}" class="ts-preset-list">
+        <view wx:for="{{presets}}" wx:key="name" class="ts-preset-row">
+          <view data-pressable class="ts-preset-apply" data-i="{{index}}" bindtap="onPresetApply" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{item.name}}</view>
+          <view data-pressable class="ts-preset-del" data-i="{{index}}" catchtap="onPresetDelete" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">删除</view>
+        </view>
+      </view>
+      <text wx:else class="ts-hint">把上面填好的名单收藏起来，抽奖与排序两页随时套用</text>
     </view>
   </block>
 </view>

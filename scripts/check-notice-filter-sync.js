@@ -64,12 +64,20 @@ function replay(src, all) {
   // 生产模块顶层函数：抽段真跑时注入等价实现（withSwipe 已在上面取出，空态文案不影响筛选判据）
   global.withSwipe = sw;
   global.emptyTextOf = () => ({ title: '', desc: '' });
+  // 2026-12-29 方案2：_applyFilter 内新增纯表达式派生的筛选汇总（只读且不消费未读），
+  // 裸跑回放注入同一纯函数真源，断言口径只增不减。
+  global.unreadCopy = require('../miniprogram/pkg-affairs/utils/notice-unread-copy');
   ctx._visible = function (k) {
     // 生产 _visible 的 `this.data`/`this._all` 绑定要落在 ctx 上
     return vis.fn.apply(ctx, arguments);
   };
   ctx._applyFilter = function (f, ou, kw) {
     return apply.fn.apply(ctx, arguments);
+  };
+  // 2026-12-29 rework-1：_applyFilter 改用 _deriveSummary 单一真源派生摘要条，注入生产抽段真跑
+  const derive = method('_deriveSummary', src);
+  ctx._deriveSummary = function (rows, f, ou, kw) {
+    return derive.fn.apply(ctx, arguments);
   };
   const tap = (key) => filt.fn.call(ctx, { currentTarget: { dataset: { key } } });
   const snap = () => ({

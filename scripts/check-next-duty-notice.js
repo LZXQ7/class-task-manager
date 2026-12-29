@@ -194,7 +194,9 @@ check('⑥.1 _visible 三值全显式，写路径无空参调用',
   && !/this\._visible\(\s*\)/.test(noticeJs));
 check('⑥.2 _applyFilter 清暂留 + 重置 _passed + withSwipe 收起左滑项',
   /_applyFilter\(f, ou, kw\) \{[\s\S]{0,200}?this\._passed = 0;[\s\S]{0,120}?this\._readKeep = \{\};/.test(noticeJs)
-  && /list: withSwipe\(this\._visible\(f, ou, kw\)\)/.test(noticeJs));
+  && /const visible = this\._visible\(f, ou, kw\);/.test(noticeJs)
+  && /const rows = withSwipe\(visible\);/.test(noticeJs)
+  && /list: rows,/.test(noticeJs));
 check('⑥.3 _markRead 在仅未读态记暂留、就地打补丁不重建数组',
   /if \(this\.data\.onlyUnread\) \{[\s\S]{0,120}?this\._readKeep\[id\] = 1;/.test(noticeJs)
   && /this\.setData\(\{ list: \(this\.data\.list \|\| \[\]\)\.map\(patchOne\) \}\)/.test(noticeJs));

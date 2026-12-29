@@ -27,6 +27,15 @@
       >{{item.name}}</view>
     </view>
 
+    <!-- 2026-12-29 方案1：班名 / 口令快搜（叠加教职工 chip，一键清空，catchtap 不误触） -->
+    <view class="cl-kwbar">
+      <view class="cl-kw-box">
+        <text class="cl-kw-ico">搜</text>
+        <input class="cl-kw-input" value="{{classKw}}" placeholder="搜班名 / 口令 / 邀请码" placeholder-class="f-ph" confirm-type="search" bindinput="onClassKw" />
+        <view wx:if="{{classKw}}" data-pressable class="cl-kw-x" catchtap="onClassKwClear" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">清空</view>
+      </view>
+    </view>
+
     <!-- 班级卡片列表（可左滑删除；仅超管/辅导员有删除按钮） -->
     <view
       wx:for="{{classes}}"
@@ -66,6 +75,7 @@
             <!-- 辅导员管理所有班级，不区分「本班」 -->
             <text wx:if="{{item.isMine && !isCounselor}}" class="cl-tag mine">本班</text>
             <text wx:if="{{!item.isActive}}" class="cl-tag off">已停用</text>
+            <text wx:if="{{item.termLabel}}" class="cl-tag term">{{item.termLabel}}</text>
           </view>
           <view data-pressable wx:if="{{isSuper && item.isMine}}" class="cl-toggle" data-id="{{item.id}}" bindtap="onToggleActive" hover-class="press-dim" hover-stay-time="60">{{item.isActive ? '停用' : '启用'}}</view>
         </view>
@@ -87,9 +97,8 @@
       </aura-card>
     </view>
 
-    <!-- 筛选空态：选中的教职工还没有绑定任何班级 -->
-    <view wx:if="{{!classes.length && staffFilterId}}" class="cl-empty">该教职工还未绑定班级，点「教职工管理」给 TA 绑班</view>
-    <view wx:if="{{!classes.length && !staffFilterId}}" class="cl-empty">暂无班级</view>
+    <!-- 筛选空态：区分「无搜索结果 / 未绑班 / 暂无班级」 -->
+    <view wx:if="{{!classes.length}}" class="cl-empty">{{classEmptyText}}</view>
 
     <!-- 新建班级（超管 / 辅导员）/ 整表批量导入（超管 / 辅导员）/ 教职工管理（仅超管） -->
     <view data-pressable wx:if="{{canCreate}}" class="cl-add" bindtap="onOpenCreate" hover-class="cl-add-hover" hover-stay-time="60">
@@ -119,7 +128,9 @@
       </view>
       <view class="cl-field">
         <view class="cl-label">开学日期</view>
-        <input class="cl-input" value="{{createTermStart}}" placeholder="YYYY-MM-DD" placeholder-class="f-ph" bindinput="onCreateTerm" />
+        <picker mode="date" value="{{createTermStart}}" start="2000-01-01" end="2099-12-31" bindchange="onCreateTerm">
+          <view class="cl-input cl-picker {{createTermStart ? '' : 'ph'}}">{{createTermStart || '请选择开学日期'}}</view>
+        </picker>
       </view>
       <view class="cl-field">
         <view class="cl-label">学期周数</view>
@@ -167,6 +178,7 @@
       </view>
       <text wx:if="{{qrImg && qrEnv === 'trial'}}" class="cl-qr-env">当前是体验版码，只有「体验成员」扫码能进；正式版发布后会自动换成正式码</text>
       <text class="cl-qr-tip">同学可扫码，或直接输入上面的口令 / 邀请码加入本班</text>
+      <view data-pressable class="cl-copy-guide" catchtap="onCopyJoinGuide" hover-class="press-dim" hover-stay-time="60">复制入班指引话术</view>
     </view>
   </bottom-sheet>
 
@@ -187,7 +199,7 @@
         <view class="cl-label">绑定班级（可多选，之后可改）</view>
         <view class="cl-chips">
           <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
-            wx:for="{{classes}}"
+            wx:for="{{allClasses}}"
             wx:key="id"
             class="cl-bchip chip-motion {{staffCreatePicks[item.id] ? 'on' : ''}}"
             data-id="{{item.id}}"
@@ -204,6 +216,7 @@
         <view class="cl-code-head">{{staffCodeName}} 的绑定码</view>
         <view class="cl-code-val">{{staffCode}}</view>
         <view data-pressable class="cl-copy cl-code-copy" bindtap="onCopyStaffCode" hover-class="press-dim" hover-stay-time="60">复制绑定码</view>
+        <view data-pressable class="cl-copy-guide" catchtap="onCopyStaffCodeGuide" hover-class="press-dim" hover-stay-time="60">复制邀请话术</view>
         <view class="cl-code-tip">{{staffCodeHours}} 小时内有效，且只能用一次。把码给到本人，他在绑定页选「我是老师 / 辅导员」输入即可进入。</view>
       </view>
 
@@ -229,7 +242,7 @@
         <view wx:if="{{bindEditId === item.id}}" class="cl-bind-edit">
           <view class="cl-chips">
             <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable
-              wx:for="{{classes}}"
+              wx:for="{{allClasses}}"
               wx:for-item="c"
               wx:key="id"
               class="cl-bchip chip-motion {{bindDraft[c.id] ? 'on' : ''}}"

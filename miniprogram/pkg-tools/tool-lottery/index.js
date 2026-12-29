@@ -97,7 +97,9 @@ Page({
     const label = String(d.label || '');
     const cacheMismatch = !this._sourceKey && this._restoredSourceLabel != null
       && this._restoredSourceLabel !== label;
-    if ((this._sourceKey && this._sourceKey !== key) || cacheMismatch) {
+    // 2026-12-29 rework-1：反选/套用常用名单/模板等「同标识内容变更」由 d.reset 显式透传，
+    // 与切源同源清空旧 result/rounds/drawnIds，杜绝同名候选被旧 drawnIds 锁死（M5）
+    if ((this._sourceKey && this._sourceKey !== key) || cacheMismatch || !!d.reset) {
       this.setData({ result: [], history: [], rounds: [], roundGroups: [], roundLabel: '',
         allRoundCount: 0, drawnIds: [], remaining: 0, stampText: '', hasResult: false });
     }
