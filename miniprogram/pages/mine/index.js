@@ -264,9 +264,17 @@ Page({
           switched: !!(app.globalData.switched),
           demo: !!(app.globalData.demo),
           realIsSuper: !!(app.globalData.realIsSuper),
-          impersonateBanner: impersonate.bannerText()
-        }, this._feeFlags()));
-        if (cs) this._loadPending();
+          impersonateBanner: impersonate.bannerText(),
+          // 2026-12-29 每日巡检：冷启动异步登录就绪后补齐身份徽章与绑定开关（与 onShow/recheckAuth 同源 M1/M5）
+          bindOpen: !!(app.globalData.config && app.globalData.config.bindOpen !== false),
+          selfTag: this._selfRoleTag().text,
+          selfTier: this._selfRoleTag().tier
+        }, this._feeFlags()), () => this.load());
+        if (cs) {
+          this._loadPending();
+          this._loadAiSetting();
+        }
+        if (s) this._loadTestAccounts();
       });
     }
     if (app.globalData.openApps) {

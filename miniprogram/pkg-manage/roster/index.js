@@ -506,6 +506,9 @@ Page({
         const s2 = !!(app.isSuper && app.isSuper());
         const c2 = !!(p2 && p2.groupTag === 'X');
         const l2 = !!(app.canLeave && app.canLeave());
+        // 2026-12-29 每日巡检：记录旧权限闸，仅当身份翻转才补拉成员（防冷启动只读态残留 M1/M5）
+        const prevManage = this.data.canManage;
+        const prevSeeNo = this.data.canSeeNo;
         this.setData({
           isSuper: s2,
           isCounselor: c2,
@@ -521,6 +524,9 @@ Page({
           //    canLeave 还没算出来而直接 return —— 必须在这里补拉一次，
           //    否则班委首屏会看到「请假」入口却没有第二行统计（要退出重进才出现）。
           this._loadLeaveBoard();
+          // 登录就绪前 _loadMembers 走了 public:'read' 只读分支（缺绑定/学号/值日负荷），
+          // 权限闸一旦翻转必须复用 _loadMembers 既有 _rosterGen 代次守卫重拉一次。
+          if ((s2 || c2) !== prevManage || (s2 || c2 || l2) !== prevSeeNo) this._loadMembers();
           // 2026-12-05：模拟态降权 / 身份切换后不再具备未绑定筛查权限 ⇒ 自动回落 ALL，
           // 否则普通成员会被留在只有超管/辅导员才该看的筛查视图里。
           if (this.data.groupFilter === 'UNBOUND' && !(s2 || c2)) this._applyFilter('ALL');

@@ -139,6 +139,8 @@ Page({
     this.ui.selection = []; this.ui.shortPoints = []; this.ui.shortInput = ''; this.ui.rubricResult = null;
     this.ui.qCorrect = null; this.ui.sessionRight = 0; this.ui.sessionTotal = 0;
     this.ui.quizMode = mode; this.ui.quizModeLabel = res.modeLabel;
+    // 2026-12-29 每日巡检：回写实际生效的组卷筛选，跨入口「再来一组」不串题（M1/M5）
+    this.ui.quizCh = ch || 'ALL'; this.ui.quizType = type || 'ALL'; this.ui.quizLevel = level || 'ALL';
     this._switch('quiz');
     return true;
   },
@@ -184,6 +186,8 @@ Page({
           if (a.cardKw) this.ui.cardKw = a.cardKw;
           if (a.visualTab) this.ui.visualTab = a.visualTab;
           if (a.claimsCh) this.ui.claimsCh = a.claimsCh;
+          // 2026-12-29 每日巡检：秒搜跳重点论断复位仅看已标星，防落地 0 条空屏（与 _openCards 同源 M1/M5）
+          if (a.visualTab === 'claims' || a.claimsCh) this.ui.claimStarOnly = false;
           this._switch(a.view || 'home');
         }
         return;

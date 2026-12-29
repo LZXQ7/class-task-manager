@@ -662,10 +662,60 @@ function audit(overrides) {
     && ST.parseBackupText(wrapBackup({ memorized: { g1: 'yes' } })) === null,
     '损坏 gen.batches/usedIds/memorized 备份 fail-closed 返回 null（防 buildView gen 崩页）');
 
+  // ⑩ 2026-12-29 每日巡检 4 处纯前端缺陷真实 Page 交互回放（断言只增不减）
+  // 缺陷1：重点论断「仅看已标星」态下全局秒搜命中未标星论断须复位 claimStarOnly（防 0 条空屏）
+  page._switch('visual');
+  tap('vtab', { id: 'claims' });
+  tap('claimStarOnly');
+  chk(page.ui.claimStarOnly === true && page.data.visual.body.items.length === 0,
+    '重点论断仅看已标星且无标星时 0 条（复现前提成立）');
+  const claimHit = E.searchAll(String(D.CLAIMS[0].text).slice(0, 6))
+    .find(function (h) { return h.action && h.action.visualTab === 'claims'; });
+  chk(!!claimHit && !!claimHit.action.claimsCh, '全局秒搜按关键词命中重点论断');
+  page.data.searchResults = [claimHit];
+  tap('searchHit', { i: 0 });
+  const hitClaims = D.CLAIMS.filter(function (c) { return c.ch === claimHit.action.claimsCh; });
+  chk(page.ui.view === 'visual' && page.ui.visualTab === 'claims'
+    && page.ui.claimsCh === claimHit.action.claimsCh && page.ui.claimStarOnly === false
+    && page.data.visual.body.items.length === hitClaims.length && hitClaims.length > 0,
+    'searchHit 跳重点论断复位 claimStarOnly=false（不空屏）');
+
+  // 缺陷2：_startSession 成功组卷回写生效筛选，跨入口「再来一组」不串题；失败保持原筛选
+  page.ui.quizMode = 'random'; page.ui.quizCh = 'C1'; page.ui.quizType = 'single'; page.ui.quizLevel = '1';
+  const ch3 = D.CHAPTERS[2].id;
+  tap('chPractice', { id: ch3 });
+  chk(page.ui.view === 'quiz' && page.ui.quizMode === 'chapter'
+    && page.ui.quizCh === ch3 && page.ui.quizType === 'ALL' && page.ui.quizLevel === 'ALL',
+    '_startSession 成功回写生效筛选 chapter/章/ALL/ALL');
+  const againIds = page.ui.qList.slice();
+  tap('quizAgain');
+  chk(JSON.stringify(page.ui.qList) === JSON.stringify(againIds)
+    && page.ui.quizCh === ch3 && page.ui.quizType === 'ALL' && page.ui.quizLevel === 'ALL',
+    '跨入口 quizAgain 沿用生效筛选不串题');
+  page.ui.quizCh = 'C2'; page.ui.quizType = 'ALL'; page.ui.quizLevel = 'ALL';
+  chk(page._startSession('wrong', 'C1', 'single', '1') === false
+    && page.ui.quizCh === 'C2' && page.ui.quizType === 'ALL' && page.ui.quizLevel === 'ALL',
+    '组卷失败返回 false 时保持用户原筛选不改');
+
+  // 缺陷3：备份恢复深层字段 options/answer 与 wrong[].reasons 元素类型 fail-closed
+  const badDeepPatches = [
+    { batches: [{ no: 1, items: [{ id: 'g1', options: 'NOT_ARRAY' }] }] },
+    { batches: [{ no: 1, items: [{ id: 'g1', options: [123] }] }] },
+    { batches: [{ no: 1, items: [{ id: 'g1', answer: 123 }] }] }
+  ];
+  const stateBadReason = C.defaultState();
+  stateBadReason.wrong = { q001: { addedAt: NOW, reviews: 0, reasons: [123] } };
+  const goodDeepState = C.defaultState();
+  goodDeepState.gen.batches = [{ no: 1, items: [{ id: 'g1', options: ['A', 'B'], answer: 'A' }] }];
+  chk(badDeepPatches.every(function (p) { return ST.parseBackupText(wrapBackup(p)) === null; })
+    && ST.parseBackupText(JSON.stringify({ app: ST.BACKUP_APP, v: ST.BACKUP_V, savedAt: NOW, state: stateBadReason })) === null
+    && ST.parseBackupText(JSON.stringify({ app: ST.BACKUP_APP, v: ST.BACKUP_V, savedAt: NOW, state: goodDeepState })) !== null,
+    '损坏 options/answer/wrong[].reasons 备份 fail-closed，合法深层字段放行（防类似题页崩页）');
+
   return { bad, detail: { pool: C.allActivePool().length, nxtInterval: nxt.interval, mockTotal: um.length, batchNo: batch.no } };
 }
 
-console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 53 组内存变异自证）=====');
+console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 60 组内存变异自证）=====');
 const R = audit();
 let pass = 0, fail = 0;
 function report(bad, label) {
@@ -752,7 +802,27 @@ const MUTANTS = [
   ['变异50：_startStarredSession 退回自建 qList', () => mut('index.js', "    return this._startSession('starred', 'ALL', 'ALL', 'ALL');", "    this.ui.qList = ST.starredQuestionIds(this.S); this.ui.qIndex = 0; this.ui.quizMode = 'starred'; this.ui.quizModeLabel = '标星速刷'; this._switch('quiz'); return true;")],
   ['变异51：_openCards 漏复位 cardStarOnly', () => mut('index.js', "    this.ui.cardKw = kw || '';\n    this.ui.cardStarOnly = false;", "    this.ui.cardKw = kw || '';")],
   ['变异52：starGo 退回只置 cardStarOnly 不清旧筛选', () => mut('index.js', "case 'starGo': this._openCards('ALL', ''); this.ui.cardStarOnly = true; this._render(); return;", "case 'starGo': this.ui.cardStarOnly = true; this._switch('cards'); return;")],
-  ['变异53：backupRestore 漏清计时器', () => mut('index.js', '        this._clearMockDraft();\n        this._clearTimers();', '        this._clearMockDraft();')]
+  ['变异53：backupRestore 漏清计时器', () => mut('index.js', '        this._clearMockDraft();\n        this._clearTimers();', '        this._clearMockDraft();')],
+
+  // 1.0.9.93 每日巡检 4 处缺陷修复新增 7 组变异
+  ['变异54：searchHit 跳重点论断漏复位 claimStarOnly', () => mut('index.js',
+    "          if (a.visualTab === 'claims' || a.claimsCh) this.ui.claimStarOnly = false;\n", '')],
+  ['变异55：_startSession 漏回写 quizCh', () => mut('index.js',
+    "    this.ui.quizCh = ch || 'ALL'; this.ui.quizType = type || 'ALL'; this.ui.quizLevel = level || 'ALL';\n",
+    "    this.ui.quizType = type || 'ALL'; this.ui.quizLevel = level || 'ALL';\n")],
+  ['变异56：_startSession 漏回写 quizType', () => mut('index.js',
+    "    this.ui.quizCh = ch || 'ALL'; this.ui.quizType = type || 'ALL'; this.ui.quizLevel = level || 'ALL';\n",
+    "    this.ui.quizCh = ch || 'ALL'; this.ui.quizLevel = level || 'ALL';\n")],
+  ['变异57：_startSession 漏回写 quizLevel', () => mut('index.js',
+    "    this.ui.quizCh = ch || 'ALL'; this.ui.quizType = type || 'ALL'; this.ui.quizLevel = level || 'ALL';\n",
+    "    this.ui.quizCh = ch || 'ALL'; this.ui.quizType = type || 'ALL';\n")],
+  ['变异58：validStateShape 漏检 options 元素类型', () => mut('utils/stars.js',
+    "          && (s.options === undefined || (Array.isArray(s.options) && s.options.every(function (o) { return typeof o === 'string'; })))\n", '')],
+  ['变异59：validStateShape 漏检 answer 类型', () => mut('utils/stars.js',
+    "          && (s.answer === undefined || typeof s.answer === 'string');", '          && true;')],
+  ['变异60：validStateShape 漏检 wrong[].reasons 元素类型', () => mut('utils/stars.js',
+    "(x.reasons === undefined || (Array.isArray(x.reasons) && x.reasons.every(function (r) { return typeof r === 'string'; })))",
+    '(x.reasons === undefined || Array.isArray(x.reasons))')]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {

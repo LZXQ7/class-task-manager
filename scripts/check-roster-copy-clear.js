@@ -124,6 +124,52 @@ function judge(S) {
     '当前名单复制胶囊缺与 UNBOUND 互斥门控或 catchtap');
   p(/\.rb-viewbar-pill\.on\s*\{/.test(wxss) && /\.rb-copy-current\s*\{/.test(wxss),
     '缺排序胶囊选中态与当前名单复制胶囊样式');
+
+  /* 2026-12-29 每日巡检缺陷4：冷启动 authChecked=false 就绪后权限翻转补拉成员（断言只增不减） */
+  const ready = /if \(app && app\.globalData && !app\.globalData\.authChecked\) \{([\s\S]*?)\n    \}\n    this\._loadStats\(\);/.exec(js);
+  p(!!ready, '缺冷启动 authChecked=false 就绪补刷块');
+  if (ready) {
+    const rb = ready[1];
+    p(/const prevManage = this\.data\.canManage;\n\s*const prevSeeNo = this\.data\.canSeeNo;/.test(rb),
+      '就绪回调缺旧权限闸快照 prevManage/prevSeeNo');
+    p(/if \(\(s2 \|\| c2\) !== prevManage \|\| \(s2 \|\| c2 \|\| l2\) !== prevSeeNo\) this\._loadMembers\(\);/.test(rb),
+      '权限闸翻转未补调 _loadMembers()（全员误显「未绑定」、值日负荷排序失效）');
+    // 真跑就绪块：权限翻转补拉一次、未翻转不多拉、降权回落 ALL
+    function replayReady(o) {
+      let readyCb = null;
+      const app = {
+        globalData: { authChecked: false, profile: o.profile },
+        isSuper: () => o.s2, isAdmin: () => false,
+        canRosterEdit: () => false, canGrantPosition: () => false,
+        canLeave: () => o.l2,
+        ready: () => ({ then: (cb) => { readyCb = cb; } })
+      };
+      const ctx = {
+        data: { canManage: o.prevManage, canSeeNo: o.prevSeeNo, groupFilter: o.groupFilter || 'ALL' },
+        setData(patch, cb) { this.data = Object.assign({}, this.data, patch); if (typeof cb === 'function') cb(); },
+        _loadLeaveBoard() { this.calls.push('leaveBoard'); },
+        _loadMembers() { this.calls.push('members'); },
+        _applyFilter(scope) { this.calls.push('filter:' + scope); this.data.groupFilter = scope; },
+        calls: []
+      };
+      try {
+        new Function('app', 'return (function(){' + rb + '\n});')(app).call(ctx);
+        if (typeof readyCb === 'function') readyCb();
+      } catch (e) { out.push('冷启动回放异常：' + e.message); return ctx; }
+      return ctx;
+    }
+    const flip = replayReady({ s2: true, c2: false, l2: false, profile: { groupTag: 'A' }, prevManage: false, prevSeeNo: false });
+    p(flip.data.canManage === true && flip.data.canSeeNo === true
+      && flip.calls.filter((x) => x === 'members').length === 1,
+      '冷启动回放：权限闸翻转未补拉 _loadMembers() 一次');
+    const same = replayReady({ s2: true, c2: false, l2: true, profile: { groupTag: 'A' }, prevManage: true, prevSeeNo: true });
+    p(same.calls.filter((x) => x === 'members').length === 0,
+      '冷启动回放：权限闸未翻转时多发 _loadMembers()');
+    const demote = replayReady({ s2: false, c2: false, l2: false, profile: { groupTag: 'A' },
+      prevManage: true, prevSeeNo: true, groupFilter: 'UNBOUND' });
+    p(demote.data.canSeeNo === false && demote.calls.indexOf('filter:ALL') >= 0,
+      '冷启动回放：降权后未回落 ALL');
+  }
   return out;
 }
 
@@ -303,6 +349,14 @@ const MUT = [
   { n: '排序胶囊改 bindtap（冒泡误触行点击）', f: 'wxml', from: 'catchtap="onSortMode"', to: 'bindtap="onSortMode"' },
   { n: '当前名单复制与 UNBOUND 胶囊失去互斥', f: 'wxml', from: "wx:if=\"{{groupFilter !== 'UNBOUND' && viewMembers.length > 0}}\"", to: 'wx:if="{{viewMembers.length > 0}}"' },
   { n: '排序工具条样式被删', f: 'wxss', from: '.rb-viewbar-pill.on {\n', to: '.rb-viewbar-pill-off {\n' },
+  /* 2026-12-29 每日巡检缺陷4 新增变异（断言只增不减） */
+  { n: '冷启动就绪回调缺旧权限闸快照', f: 'js',
+    from: '        const prevManage = this.data.canManage;\n        const prevSeeNo = this.data.canSeeNo;\n', to: '' },
+  { n: '冷启动权限翻转漏补拉 _loadMembers()', f: 'js',
+    from: '          if ((s2 || c2) !== prevManage || (s2 || c2 || l2) !== prevSeeNo) this._loadMembers();\n', to: '' },
+  { n: '冷启动就绪无条件重拉 _loadMembers()（权限未翻转多发请求）', f: 'js',
+    from: 'if ((s2 || c2) !== prevManage || (s2 || c2 || l2) !== prevSeeNo) this._loadMembers();',
+    to: 'this._loadMembers();' }
 ];
 MUT.forEach((mu) => {
   const next = Object.assign({}, RAW);

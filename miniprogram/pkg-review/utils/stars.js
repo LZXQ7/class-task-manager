@@ -74,7 +74,7 @@ function validStateShape(st) {
   const wOk = Object.keys(st.wrong).every(function (k) {
     const x = st.wrong[k];
     return isPlainObj(x) && isNonNegNum(x.addedAt) && isNonNegNum(x.reviews)
-      && (x.reasons === undefined || Array.isArray(x.reasons))
+      && (x.reasons === undefined || (Array.isArray(x.reasons) && x.reasons.every(function (r) { return typeof r === 'string'; })))
       && (x.fromGen === undefined || typeof x.fromGen === 'boolean');
   });
   if (!wOk) return false;
@@ -87,7 +87,11 @@ function validStateShape(st) {
   // 防损坏备份放行后 buildView('gen') 抛 TypeError 崩页（M3）
   const bOk = g.batches.every(function (b) {
     return isPlainObj(b) && Number.isInteger(b.no) && b.no > 0 && Array.isArray(b.items)
-      && b.items.every(function (s) { return isPlainObj(s) && typeof s.id === 'string'; });
+      && b.items.every(function (s) {
+        return isPlainObj(s) && typeof s.id === 'string'
+          && (s.options === undefined || (Array.isArray(s.options) && s.options.every(function (o) { return typeof o === 'string'; })))
+          && (s.answer === undefined || typeof s.answer === 'string');
+      });
   });
   if (!bOk) return false;
   if (!g.usedIds.every(function (id) { return typeof id === 'string'; })) return false;

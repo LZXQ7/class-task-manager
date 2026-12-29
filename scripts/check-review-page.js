@@ -257,16 +257,25 @@ function audit(F) {
     && /starred: '标星速刷'/.test(F[QUIZ_JS] || ''),
     'quiz.js 补齐 MODE_LABEL.starred 与 startSessionPool starred 过滤');
   chk(/Number\.isInteger\(b\.no\) && b\.no > 0/.test(starsJs)
-    && /b\.items\.every\(function \(s\) \{ return isPlainObj\(s\) && typeof s\.id === 'string'; \}\)/.test(starsJs)
+    && /typeof s\.id === 'string'/.test(starsJs)
+    && /s\.options === undefined \|\| \(Array\.isArray\(s\.options\) && s\.options\.every/.test(starsJs)
+    && /s\.answer === undefined \|\| typeof s\.answer === 'string'/.test(starsJs)
     && /if \(!bOk\) return false;/.test(starsJs)
     && /g\.usedIds\.every\(function \(id\) \{ return typeof id === 'string'; \}\)/.test(starsJs)
-    && /validBoolMap\(g\.memorized\)/.test(starsJs),
-    'stars.js validStateShape 加固 gen.batches/usedIds/memorized 深层 fail-closed');
+    && /validBoolMap\(g\.memorized\)/.test(starsJs)
+    && /x\.reasons\.every\(function \(r\) \{ return typeof r === 'string'; \}\)/.test(starsJs),
+    'stars.js validStateShape 加固 gen.batches/usedIds/memorized/options/answer/reasons 深层 fail-closed');
+
+  // ⑭ 1.0.9.93 每日巡检 4 处纯前端缺陷修复静态契约（断言只增不减）
+  chk(/if \(a\.visualTab === 'claims' \|\| a\.claimsCh\) this\.ui\.claimStarOnly = false;/.test(js),
+    'searchHit 跳重点论断复位 claimStarOnly=false（不空屏）');
+  chk(/this\.ui\.quizCh = ch \|\| 'ALL'; this\.ui\.quizType = type \|\| 'ALL'; this\.ui\.quizLevel = level \|\| 'ALL';/.test(js),
+    '_startSession 成功组卷回写生效 quizCh/quizType/quizLevel（再来一组不串题）');
 
   return bad;
 }
 
-console.log('===== 门禁 check-review-page（自习室呈现契约 + 64 组内存变异自证）=====');
+console.log('===== 门禁 check-review-page（自习室呈现契约 + 69 组内存变异自证）=====');
 function load() {
   const F = {};
   FILES.forEach((rel) => { F[rel] = read(rel); });
@@ -357,7 +366,14 @@ const MUTANTS = [
   ['变异61：starGo 退回只置 cardStarOnly 不清旧筛选', (f) => { f[JS] = f[JS].replace("case 'starGo': this._openCards('ALL', ''); this.ui.cardStarOnly = true; this._render(); return;", "case 'starGo': this.ui.cardStarOnly = true; this._switch('cards'); return;"); }],
   ['变异62：backupRestore 漏清计时器', (f) => { f[JS] = f[JS].replace('        this._clearMockDraft();\n        this._clearTimers();', '        this._clearMockDraft();'); }],
   ['变异63：quiz.js 去掉 starred 模式标签与过滤', (f) => { f[QUIZ_JS] = f[QUIZ_JS].replace("  starred: '标星速刷'\n", '').replace("  if (mode === 'starred') pool = pool.filter(function (q) { return !!(S && S.stars && S.stars['q:' + q.id] === true); });\n", ''); }],
-  ['变异64：stars.js validStateShape 去掉 gen.batches 深层校验', (f) => { f[STARS_JS] = f[STARS_JS].replace('  if (!bOk) return false;\n', ''); }]
+  ['变异64：stars.js validStateShape 去掉 gen.batches 深层校验', (f) => { f[STARS_JS] = f[STARS_JS].replace('  if (!bOk) return false;\n', ''); }],
+
+  // 1.0.9.93 每日巡检 4 处缺陷修复新增 5 组变异
+  ['变异65：searchHit 跳重点论断漏复位 claimStarOnly', (f) => { f[JS] = f[JS].replace("          if (a.visualTab === 'claims' || a.claimsCh) this.ui.claimStarOnly = false;\n", ''); }],
+  ['变异66：_startSession 漏回写 quizCh/Type/Level', (f) => { f[JS] = f[JS].replace("    this.ui.quizCh = ch || 'ALL'; this.ui.quizType = type || 'ALL'; this.ui.quizLevel = level || 'ALL';\n", ''); }],
+  ['变异67：validStateShape 漏检 options 类型', (f) => { f[STARS_JS] = f[STARS_JS].replace("          && (s.options === undefined || (Array.isArray(s.options) && s.options.every(function (o) { return typeof o === 'string'; })))\n", ''); }],
+  ['变异68：validStateShape 漏检 answer 类型', (f) => { f[STARS_JS] = f[STARS_JS].replace("          && (s.answer === undefined || typeof s.answer === 'string');", '          && true;'); }],
+  ['变异69：validStateShape 漏检 wrong[].reasons 元素类型', (f) => { f[STARS_JS] = f[STARS_JS].replace("(x.reasons === undefined || (Array.isArray(x.reasons) && x.reasons.every(function (r) { return typeof r === 'string'; })))", '(x.reasons === undefined || Array.isArray(x.reasons))'); }]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {
