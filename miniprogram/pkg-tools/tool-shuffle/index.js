@@ -395,5 +395,56 @@ Page({
       ? this.data.groups
       : [{ list: this.data.rows }];
     rt.copyText(rt.shuffleText('随机排序', this.data.outputMode, list, this.data.stampText));
+  },
+
+  /* ---- 2026-12-30 方案3：仅重排未完成接力 + 单组/未完成名单一键复制 ---- */
+  /** 仅重排未完成：已完成原位锁死，退出互换态、清顺延栈并同步叫号台/进度/本地暂存 */
+  onReshuffleUndone() {
+    if (!this.data.hasResult) return;
+    const isGroup = this.data.outputMode === 'group';
+    const undone = isGroup
+      ? (this.data.groups || []).reduce((n, g) => n + ((g.list || []).filter((it) => !it.done).length), 0)
+      : (this.data.rows || []).filter((it) => !it.done).length;
+    if (undone < 2) {
+      wx.showToast({ title: '未完成不足 2 人，无需重排', icon: 'none' });
+      return;
+    }
+    const patch = isGroup
+      ? { groups: rt.reshuffleUndoneGroups(this.data.groups) }
+      : { rows: rt.reshuffleUndoneOrder(this.data.rows) };
+    this._clearDefer();
+    this.setData(Object.assign(patch, { swapMode: false, swapFirst: null }), () => {
+      this._recomputeProgress(); this._save();
+    });
+    rt.vibrate();
+  },
+
+  /** 复制未完成名单（全完成友好提示不写空串） */
+  onCopyUndone() {
+    if (!this.data.hasResult) {
+      wx.showToast({ title: '还没有排序结果', icon: 'none' });
+      return;
+    }
+    const text = rt.undoneSummaryText(this.data.outputMode, this.data.rows, this.data.groups, this.data.stampText);
+    if (!text) {
+      wx.showToast({ title: '本轮已全部完成，没有未完成名单', icon: 'none' });
+      return;
+    }
+    rt.copyText(text);
+  },
+
+  /** 均衡分组每组标题旁 catchtap 一键复制本组（隔离勾选与互换） */
+  onCopyGroup(e) {
+    const rawGi = ((e && e.currentTarget && e.currentTarget.dataset) || {}).gi;
+    const okGi = rawGi != null && rawGi !== '' && typeof rawGi !== 'boolean'
+      && /^\d+$/.test(String(rawGi).trim());
+    const gi = okGi ? Number(String(rawGi).trim()) : -1;
+    const g = okGi && gi < (this.data.groups || []).length ? (this.data.groups || [])[gi] : null;
+    const text = rt.singleGroupText(g, this.data.stampText);
+    if (!text) {
+      wx.showToast({ title: '该组暂无成员', icon: 'none' });
+      return;
+    }
+    rt.copyText(text);
   }
 });

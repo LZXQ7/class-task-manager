@@ -124,8 +124,26 @@ function overlapSummaryOf(hits) {
   return hits.map((h) => h.overlapRange + '（' + h.periodsText + '，' + h.statusText + '）').join('；');
 }
 
+/**
+ * 2026-12-30 方案2：按起始日推算快捷天数（含首尾）的结束日，夹紧 <=maxDate；
+ * 非法起始日 / 非 1..30 整数天数 fail-closed 返回 ''，纯日期运算零 wx/api 依赖。
+ */
+function calcEndDateByDays(startDate, days, maxDate) {
+  if (!isYmd(startDate)) return '';
+  const n = Number(days);
+  if (!Number.isInteger(n) || n < 1 || n > 30) return '';
+  const start = utcDay(startDate);
+  let end = start + (n - 1) * 86400000;
+  const max = isYmd(maxDate) ? utcDay(maxDate) : NaN;
+  if (isFinite(max) && end > max) end = max;
+  if (end < start) return '';
+  const d = new Date(end);
+  return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2);
+}
+
 module.exports = {
   isYmd, rangeDays, isReversed, daysLabelOf,
   normPeriods, periodsTextOf, periodsOverlap,
-  dateRangeOverlap, findOverlaps, overlapSummaryOf
+  dateRangeOverlap, findOverlaps, overlapSummaryOf,
+  calcEndDateByDays
 };

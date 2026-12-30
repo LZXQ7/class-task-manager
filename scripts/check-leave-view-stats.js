@@ -505,5 +505,123 @@ mut2('onPendingOnlyConflict 退回无参取反（双胶囊反转回归）',
     return c.data.pendingOnlyConflict === true;
   });
 
+/* ===== 2026-12-30 方案2：我的假条一键复制报备 ===== */
+console.log('\n── 2026-12-30 方案2：我的假条一键复制报备');
+const REPORT_WXSS = read('miniprogram/pkg-affairs/leave/index.wxss');
+check(/quickDaysOpts:\s*\[/.test(PAGE_JS) && /reasonQuickOpts:\s*\[/.test(PAGE_JS),
+  'data 含快捷时长与常用事由选项');
+check(/catchtap="onCopyMyReport"/.test(PAGE_WXML)
+  && /item\.status === 'PENDING' \|\| item\.status === 'APPROVED'/.test(PAGE_WXML),
+  '复制报备仅 PENDING/APPROVED 且 catchtap 隔离左滑与图片预览');
+check(/catchtap="onQuickDays"/.test(PAGE_WXML) && /catchtap="onReasonQuick"/.test(PAGE_WXML),
+  '快捷时长与常用事由胶囊 catchtap 接线');
+const REPORT_CSS = REPORT_WXSS.slice(REPORT_WXSS.indexOf('/* 2026-12-30 方案2'), REPORT_WXSS.indexOf('.lv-hint'));
+check(REPORT_CSS.length > 0 && !/#[0-9a-fA-F]{6}/.test(REPORT_CSS),
+  '方案2新增样式无硬编码十六进制色');
+check(!/AI|智能|模型/.test(VIEW_SRC + PAGE_JS + PAGE_WXML + REPORT_WXSS), '方案2纯函数与界面零技术字眼');
+
+const myRepItem = {
+  leaveId: 7, name: '张三20260907', startDate: '2026-12-30', endDate: '2026-12-31',
+  periodsText: '08:00–18:00', reasonText: '返乡13812345678', status: 'PENDING',
+  image: 'cloud://env-20260907/leave/13812345678.jpg', imgUrl: 'https://tmp.example.com/13812345678'
+};
+const myRepSnap = JSON.stringify(myRepItem);
+const myRep = view.myReportText(myRepItem);
+check(myRep.indexOf('【请假报备】') >= 0 && myRep.indexOf('张三20260907') < 0 && myRep.indexOf('20****07') >= 0
+  && myRep.indexOf('13812345678') < 0 && myRep.indexOf('13****78') >= 0,
+  '报备文案连续 6+ 位数字打码、零完整姓名/手机号');
+check(myRep.indexOf('2026-12-30~2026-12-31') >= 0 && myRep.indexOf('共2天') >= 0
+  && myRep.indexOf('08:00–18:00') >= 0 && myRep.indexOf('待审批') >= 0,
+  '报备文案含姓名/起止日期天数/合并时段/事由与状态');
+check(myRep.indexOf('cloud://') < 0 && myRep.indexOf('https://') < 0 && myRep.indexOf('fileID') < 0,
+  '报备文案零 fileID 与外链');
+check(view.myReportText(null) === '' && view.myReportText({}) === '', '空入参返回空串');
+check(JSON.stringify(myRepItem) === myRepSnap, '报备纯函数入参零污染');
+
+let rToast = '', rClip = '';
+const rWx = {
+  showToast(o) { rToast = o.title; },
+  setClipboardData(o) { rClip = o.data; if (o.success) o.success(); }
+};
+const rPage = loadPage(PAGE_JS, view, rWx);
+const rCtx = mkCtx({ myShown: [Object.assign({}, myRepItem)], myList: [Object.assign({}, myRepItem)] });
+rCtx._copyText = function (t) { rPage._copyText.call(this, t); };
+rPage.onCopyMyReport.call(rCtx, { currentTarget: { dataset: { id: 7 } } });
+check(rClip === myRep && rToast === '', '我的假条复制报备与纯函数文案严格同源');
+rClip = ''; rToast = '';
+rPage.onCopyMyReport.call(rCtx, { currentTarget: { dataset: { id: 999 } } });
+check(rClip === '' && rToast === '当前没有可复制的报备信息', '无匹配卡片友好提示不写空串');
+
+function patchMyReport(from, to) {
+  const i = VIEW_SRC.indexOf('function myReportText');
+  return VIEW_SRC.slice(0, i) + VIEW_SRC.slice(i).replace(from, to);
+}
+mut2('报备姓名不打码',
+  patchMyReport('const name = mask(String(x.name || \'\').trim());', "const name = String(x.name || '').trim();"),
+  (v) => loadView(v).myReportText(myRepItem).indexOf('张三20260907') >= 0);
+mut2('报备漏出假条 fileID 与外链',
+  VIEW_SRC.replace('  if (detail) lines.push(detail);', "  lines.push(String(x.image || ''));\n  lines.push(String(x.imgUrl || ''));\n  if (detail) lines.push(detail);"),
+  (v) => /cloud:\/\/|https:\/\//.test(loadView(v).myReportText(myRepItem)));
+mut2('复制报备改查 myList 真源（筛选态串行）',
+  PAGE_JS.replace('const item = (this.data.myShown || []).filter((x) => Number(x.leaveId) === id)[0];',
+    'const item = (this.data.myList || []).filter((x) => Number(x.leaveId) === id)[0];'),
+  (v) => {
+    const d = loadPage(v, view, rWx);
+    // myShown 仅含筛选后的 7 号；myList 另含一条同 id 的旧内容，若读真源必串行
+    const c = mkCtx({ myShown: [Object.assign({}, myRepItem)],
+      myList: [Object.assign({}, myRepItem, { name: '串行甲20260907', startDate: '2020-01-01', endDate: '2020-01-01' })] });
+    rClip = '';
+    d.onCopyMyReport.call(c, { currentTarget: { dataset: { id: 7 } } });
+    return rClip.indexOf('串行甲') >= 0;
+  });
+mut2('复制报备 catchtap 改 bindtap',
+  PAGE_WXML.replace('catchtap="onCopyMyReport"', 'bindtap="onCopyMyReport"'),
+  (v) => !/catchtap="onCopyMyReport"/.test(v));
+
+/* ===== 2026-12-30 rework-1：已通过假条不得误显修改重提（M3 静默死按钮） ===== */
+console.log('\n── 2026-12-30 rework-1：APPROVED 卡仅显示复制报备');
+const ACTIONS_OUTER = '<view wx:if="{{item.status === \'PENDING\' || item.status === \'APPROVED\' || item.status === \'REJECTED\' || item.status === \'CANCELLED\'}}" class="lv-row-actions">';
+check(PAGE_WXML.indexOf(ACTIONS_OUTER) >= 0, '我的假条操作栏仍锁 PENDING/APPROVED/REJECTED/CANCELLED 四态');
+check(/wx:elif="\{\{item\.status === 'REJECTED' \|\| item\.status === 'CANCELLED'\}\}"[^>]*catchtap="onRefill"/.test(PAGE_WXML),
+  '修改重提仅 REJECTED/CANCELLED 命中且 catchtap 接线');
+check(!/wx:else[^>]*catchtap="onRefill"/.test(PAGE_WXML), '修改重提不得用 wx:else 兜底吞掉 APPROVED');
+
+/** 按 WXML 真实分支顺序回放四态下操作栏可见按钮（支持 wx:if / wx:elif / wx:else 链） */
+function visibleActions(src, status) {
+  const start = src.indexOf(ACTIONS_OUTER);
+  const block = start >= 0 ? src.slice(start, src.indexOf('\n            </view>', start)) : '';
+  const re = /<view\s+([^>]*?)>([^<]*)<\/view>/g;
+  const evalCond = (attrs) => {
+    const c = /wx:(?:if|elif)="\{\{([^}]+)\}\}"/.exec(attrs);
+    if (!c) return false;
+    return c[1].split('||').some((part) => {
+      const mm = /item\.status\s*===\s*'([A-Z_]+)'/.exec(part.trim());
+      return mm ? mm[1] === status : false;
+    });
+  };
+  const out = [];
+  let chainDone = false;
+  let m;
+  while ((m = re.exec(block))) {
+    const attrs = m[1];
+    const isElse = /\bwx:else\b/.test(attrs);
+    const isElif = /wx:elif=/.test(attrs);
+    const ok = isElse ? !chainDone : (isElif ? (!chainDone && evalCond(attrs)) : evalCond(attrs));
+    if (!isElse && !isElif) chainDone = false;
+    if (ok) { out.push(m[2].trim()); chainDone = true; }
+  }
+  return out;
+}
+check(visibleActions(PAGE_WXML, 'PENDING').join(',') === '撤回,复制报备',
+  '回放 PENDING：撤回 + 复制报备');
+check(visibleActions(PAGE_WXML, 'APPROVED').join(',') === '复制报备',
+  '回放 APPROVED：仅复制报备，无误显修改重提');
+check(visibleActions(PAGE_WXML, 'REJECTED').join(',') === '修改重提'
+  && visibleActions(PAGE_WXML, 'CANCELLED').join(',') === '修改重提',
+  '回放 REJECTED/CANCELLED：仅修改重提');
+mut2('修改重提退回 wx:else 使 APPROVED 命中死按钮',
+  PAGE_WXML.replace("wx:elif=\"{{item.status === 'REJECTED' || item.status === 'CANCELLED'}}\"", 'wx:else'),
+  (v) => visibleActions(v, 'APPROVED').indexOf('修改重提') >= 0);
+
 if (failed) { console.log('[FAIL] 请假筛选统计门禁未通过：' + failed + ' 项'); process.exit(1); }
-console.log('[PASS] 请假筛选统计门禁 静态 + 纯函数回放 + 页面回放 + 31 组变异自证 全部通过');
+console.log('[PASS] 请假筛选统计门禁 静态 + 纯函数回放 + 页面回放 + 36 组变异自证 全部通过');

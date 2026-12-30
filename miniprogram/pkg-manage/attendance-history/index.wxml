@@ -93,11 +93,45 @@
       <view class="hs-stat-copy"><text class="hs-copy" catchtap="onCopyPhaseSummary">复制阶段汇总</text></view>
     </view>
 
+    <!-- 2026-12-30 方案1：按课次异常筛选 / 低出勤排序 / 课程汇总切换 -->
+    <view class="hs-sess-bar card">
+      <view class="hs-sess-row">
+        <text class="hs-quick-p {{onlyAnomalySession ? 'on' : ''}}" catchtap="onOnlyAnomalySessionTap">仅看异常课次</text>
+        <text class="hs-quick-p {{courseSummaryOn ? 'on' : ''}}" catchtap="onCourseSummaryToggle">按课程汇总</text>
+      </view>
+      <view class="hs-sess-row">
+        <text class="hs-sec-t">排序</text>
+        <text
+          wx:for="{{sessionSortOpts}}"
+          wx:key="key"
+          data-sort="{{item.key}}"
+          class="hs-quick-p {{sessionSort === item.key ? 'on' : ''}}"
+          catchtap="onSessionSort"
+          hover-class="press-shrink"
+          hover-start-time="0"
+          hover-stay-time="60"
+        >{{item.text}}</text>
+      </view>
+    </view>
+
+    <!-- 2026-12-30 方案1：课程横向汇总排行（低出勤优先） -->
+    <view wx:if="{{courseSummaryOn}}" class="hs-course card">
+      <view class="hs-course-t">课程汇总排行 · 低出勤优先</view>
+      <view wx:for="{{courseSummaryList}}" wx:key="courseName" class="hs-course-row">
+        <text class="hs-course-name">{{item.courseName}}</text>
+        <text class="hs-course-sess">{{item.sessions}} 次</text>
+        <view class="hs-rate-bar"><view class="hs-rate-fill" style="width: {{item.rate}}%"></view></view>
+        <text class="hs-rate-n">{{item.rateText}}</text>
+      </view>
+      <view wx:if="{{!courseSummaryList.length}}" class="hs-d-empty">暂无课程汇总</view>
+      <view class="hs-stat-copy"><text class="hs-copy" catchtap="onCopyCourseSummary">复制课程汇总</text></view>
+    </view>
+
     <skeleton wx:if="{{loading}}" type="list" rows="{{5}}" />
 
-    <view wx:if="{{!loading && list.length}}" class="hs-list">
+    <view wx:if="{{!loading && viewSessionList.length}}" class="hs-list">
       <view
-        wx:for="{{list}}"
+        wx:for="{{viewSessionList}}"
         wx:key="key"
         data-key="{{item.key}}"
         class="hs-row card"
@@ -146,10 +180,10 @@
     </view>
 
     <empty-state
-      wx:if="{{!loading && !list.length}}"
+      wx:if="{{!loading && !viewSessionList.length}}"
       icon="empty-box"
       title="暂无历史考勤"
-      desc="换日期区间或课次试试"
+      desc="{{onlyAnomalySession ? '当前区间无异常课次，关掉「仅看异常课次」试试' : '换日期区间或课次试试'}}"
       padding="{{40}}"
     />
     </block>

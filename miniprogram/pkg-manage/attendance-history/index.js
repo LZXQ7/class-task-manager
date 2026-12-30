@@ -80,6 +80,13 @@ Page({
     /** 2026-12-25 方案3：按课次汇总与单场出勤率（整数百分比，分母 0 兜底 0%） */
     phaseRate: 0,
     phaseRateText: '0%',
+    /** 2026-12-30 方案1：按课次异常预警排序与课程横向汇总（只派生展示副本，不改 list/stat 真源） */
+    onlyAnomalySession: false,
+    sessionSort: 'time',
+    sessionSortOpts: historyCopy.SESSION_SORT_OPTS,
+    courseSummaryOn: false,
+    viewSessionList: [],
+    courseSummaryList: [],
     // 行内展开明细
     expandedKey: '',
     detailLoading: false,
@@ -147,7 +154,10 @@ Page({
     this._memberDetailSeq = (this._memberDetailSeq || 0) + 1;
     this.setData({
       expandedKey: '', detailList: [], expandedMemberId: 0, memberDetailList: [],
-      searchKey: '', onlyAnomaly: false, viewMemberList: [], memberSort: 'anomaly'
+      searchKey: '', onlyAnomaly: false, viewMemberList: [], memberSort: 'anomaly',
+      // 2026-12-30 方案1：切视角/分组/区间/课次同步复位按课次筛选排序与汇总态
+      onlyAnomalySession: false, sessionSort: 'time', courseSummaryOn: false,
+      viewSessionList: [], courseSummaryList: []
     });
   },
 
@@ -155,6 +165,20 @@ Page({
     this._resetExpand();
     if (this.data.viewMode === 'member') this._loadMembers();
     else this._load();
+  },
+
+  /** 2026-12-30 方案1：按课次派生筛选排序列表与课程汇总排行，list/stat 真源一字不动 */
+  _applySessionView() {
+    const d = this.data;
+    const viewSessionList = historyCopy.filterSortSessions(d.list || [], {
+      onlyAnomaly: d.onlyAnomalySession, sortBy: d.sessionSort
+    });
+    const keep = d.expandedKey && viewSessionList.some((s) => s.key === d.expandedKey);
+    if (!keep && d.expandedKey) this._detailSeq = (this._detailSeq || 0) + 1;
+    this.setData(Object.assign({
+      viewSessionList,
+      courseSummaryList: historyCopy.aggregateByCourse(d.list || [])
+    }, keep ? {} : { expandedKey: '', detailList: [] }));
   },
 
   /** 2026-12-10：搜索 + 仅看异常只派生 viewMemberList，原始数据与顶部汇总一律不动
@@ -219,14 +243,14 @@ Page({
           loading: false, list, stat,
           phaseRate: historyCopy.attendanceRate(stat),
           phaseRateText: historyCopy.rateText(stat)
-        });
+        }, () => this._applySessionView());
       })
       .catch(() => {
         if (seq !== this._listSeq) return;
         this.setData({
           loading: false, list: [], stat: { normal: 0, leave: 0, late: 0, absent: 0 },
           phaseRate: 0, phaseRateText: '0%'
-        });
+        }, () => this._applySessionView());
       });
   },
 
@@ -455,6 +479,36 @@ Page({
       courseName: row.courseName,
       scopeText: row.scopeText,
       details: this.data.detailList
+    }));
+  },
+
+  /* ---- 2026-12-30 方案1：按课次异常预警排序 + 课程横向汇总 ---- */
+  onOnlyAnomalySessionTap() {
+    this.setData({ onlyAnomalySession: !this.data.onlyAnomalySession }, () => this._applySessionView());
+  },
+
+  onSessionSort(e) {
+    const key = String(((e && e.currentTarget && e.currentTarget.dataset) || {}).sort || 'time');
+    if (key === this.data.sessionSort) return;
+    this.setData({ sessionSort: key }, () => this._applySessionView());
+  },
+
+  onCourseSummaryToggle() {
+    this.setData({ courseSummaryOn: !this.data.courseSummaryOn }, () => this._applySessionView());
+  },
+
+  /** 复制课程汇总（catchtap，0 条友好提示不写空串） */
+  onCopyCourseSummary() {
+    const d = this.data;
+    if (!d.courseSummaryList || !d.courseSummaryList.length) {
+      util.toast('暂无课程汇总可复制');
+      return;
+    }
+    this._copyText(historyCopy.courseSummaryText({
+      className: d.className,
+      dateFrom: d.dateFrom,
+      dateTo: d.dateTo,
+      courses: d.courseSummaryList
     }));
   },
 

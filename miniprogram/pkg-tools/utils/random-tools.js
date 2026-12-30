@@ -493,6 +493,95 @@ function presetText(presets, idx) {
   return it ? it.text : '';
 }
 
+/* ---------------- 2026-12-30 方案3：仅重排未完成接力 + 单组/未完成名单一键复制 ---------------- */
+
+/** 连续 6+ 位数字打码（与历史考勤/请假同口径，零完整学号/手机号） */
+function maskLongDigits(s) {
+  return String(s == null ? '' : s).replace(/\d{6,}/g, (m) => m.slice(0, 2) + '****' + m.slice(-2));
+}
+
+/**
+ * 顺序排队「仅重排未完成」：已完成项原位锁死，仅在未完成槽位内无偏打乱并重编 no:1..N。
+ * 未完成 <2 fail-closed 返回副本，不改入参；rnd 可注入供门禁确定性回放。
+ */
+function reshuffleUndoneOrder(rows, rnd) {
+  const list = Array.isArray(rows) ? rows : [];
+  const out = list.map((r) => Object.assign({}, r));
+  const slots = [];
+  out.forEach((r, k) => { if (!(r && r.done)) slots.push(k); });
+  if (slots.length < 2) return out;
+  const items = shuffle(slots.map((k) => out[k]), rnd);
+  slots.forEach((k, j) => { out[k] = Object.assign({}, items[j]); });
+  return out.map((r, k) => Object.assign({}, r, { no: k + 1 }));
+}
+
+/**
+ * 均衡分组「仅重排未完成」：各组已完成项原位锁死，仅在跨组未完成槽位内无偏重洗，
+ * 各组人数守恒；若原已抽组长，重洗后仍维护每个非空组严格仅 1 位合法组长。
+ * 未完成 <2 fail-closed 返回副本，不改入参。
+ */
+function reshuffleUndoneGroups(groups, rnd) {
+  const list = (groups || []).map((g) => Object.assign({}, g, {
+    list: ((g && g.list) || []).map((it) => Object.assign({}, it))
+  }));
+  const slots = [];
+  list.forEach((g, gi) => (g.list || []).forEach((it, ri) => {
+    if (!(it && it.done)) slots.push({ gi, ri });
+  }));
+  if (slots.length < 2) return list;
+  const hadLeader = list.some((g) => (g.list || []).some((it) => it && it.leader));
+  const items = shuffle(slots.map((s) => list[s.gi].list[s.ri]), rnd);
+  slots.forEach((s) => { delete list[s.gi].list[s.ri].leader; });
+  slots.forEach((s, j) => { list[s.gi].list[s.ri] = Object.assign({}, items[j]); });
+  if (hadLeader) {
+    list.forEach((g) => {
+      const rows = g.list || [];
+      if (!rows.length || rows.some((it) => it && it.leader)) return;
+      const pick = rows.find((it) => !(it && it.done)) || rows[0];
+      if (pick) pick.leader = true;
+    });
+  }
+  return list;
+}
+
+/** 单组一键复制文本（含组长/已完成标记，连续 6+ 位数字打码，空组返回空串） */
+function singleGroupText(group, stamp) {
+  const g = group || {};
+  const rows = (g.list || []).filter((it) => it && it.name);
+  if (!rows.length) return '';
+  const lines = ['【' + (g.title || '本组') + ' · 随机排序】', '时间：' + (stamp || stampNow())];
+  rows.forEach((it, i) => {
+    lines.push((i + 1) + '. ' + maskLongDigits(String(it.name).trim())
+      + (it.leader ? '（组长）' : '')
+      + (it.done ? '（已完成）' : ''));
+  });
+  return lines.join('\n');
+}
+
+/** 未完成名单一键复制（按模式列剩余成员，脱敏；全完成返回空串） */
+function undoneSummaryText(mode, rows, groups, stamp) {
+  const lines = ['【随机排序 · 未完成名单】', '时间：' + (stamp || stampNow())];
+  let count = 0;
+  if (mode === 'group') {
+    (groups || []).forEach((g, gi) => {
+      const undone = ((g && g.list) || []).filter((it) => it && !it.done && it.name);
+      if (!undone.length) return;
+      lines.push((g.title || ('第' + (gi + 1) + '组')) + '（' + undone.length + ' 人）：');
+      undone.forEach((it) => {
+        count++;
+        lines.push('· ' + maskLongDigits(String(it.name).trim()) + (it.leader ? '（组长）' : ''));
+      });
+    });
+  } else {
+    const undone = (rows || []).filter((it) => it && !it.done && it.name);
+    if (!undone.length) return '';
+    lines.push('剩余 ' + undone.length + ' 位：');
+    undone.forEach((it, i) => { count++; lines.push((i + 1) + '. ' + maskLongDigits(String(it.name).trim())); });
+  }
+  if (!count) return '';
+  return lines.join('\n');
+}
+
 function copyText(text) {
   wx.setClipboardData({
     data: String(text || ''),
@@ -547,6 +636,11 @@ module.exports = {
   deletePreset,
   presetText,
   shuffleText,
+  maskLongDigits,
+  reshuffleUndoneOrder,
+  reshuffleUndoneGroups,
+  singleGroupText,
+  undoneSummaryText,
   copyText,
   vibrate
 };

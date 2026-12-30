@@ -147,7 +147,93 @@ function sessionAnomalyText(ctx) {
   return lines.join('\n');
 }
 
+/** 2026-12-30 方案1：按课次排序选项（时间倒序 / 低出勤优先 / 旷课降序） */
+const SESSION_SORT_OPTS = [
+  { key: 'time', text: '时间' },
+  { key: 'rate', text: '低出勤优先' },
+  { key: 'absent', text: '旷课降序' }
+];
+
+/**
+ * 2026-12-30 方案1：按课次异常筛选 + 排序（只派生展示副本，不改 list 真源）。
+ * · onlyAnomaly：仅留请假/迟到/旷课任一 > 0 的课次（不用四舍五入出勤率判，避免大班的 1 人异常被舍入成 100%）；
+ * · sortBy：rate 出勤率升序、absent 旷课降序，其余时间倒序（classDate/period 降序）；
+ * · 同值按原下标稳排，零新接口、零依赖 wx/api。
+ */
+function filterSortSessions(list, opts) {
+  const o = opts || {};
+  const rows = (list || []).map((r, i) => Object.assign({ _i: i }, r));
+  const filtered = o.onlyAnomaly
+    ? rows.filter((r) => (num(r.leave) + num(r.late) + num(r.absent)) > 0)
+    : rows;
+  const key = SESSION_SORT_OPTS.some((s) => s.key === o.sortBy) ? o.sortBy : 'time';
+  return filtered.sort((a, b) => {
+    if (key === 'rate') {
+      const d = attendanceRate(a) - attendanceRate(b);
+      if (d !== 0) return d;
+    } else if (key === 'absent') {
+      const d = num(b.absent) - num(a.absent);
+      if (d !== 0) return d;
+    }
+    const da = String(a.classDate || ''), db = String(b.classDate || '');
+    if (da !== db) return db > da ? 1 : -1;
+    const pa = num(a.period), pb = num(b.period);
+    if (pa !== pb) return pb - pa;
+    return num(a._i) - num(b._i);
+  });
+}
+
+/** 2026-12-30 方案1：按 courseName 横向汇总场次与四态计数，出勤率升序 / 缺勤降序排 */
+function aggregateByCourse(list) {
+  const map = {};
+  (list || []).forEach((r) => {
+    if (!r) return;
+    const name = String((r && r.courseName) || '').trim() || '未命名课程';
+    if (!Object.prototype.hasOwnProperty.call(map, name)) {
+      map[name] = { courseName: name, sessions: 0, normal: 0, leave: 0, late: 0, absent: 0 };
+    }
+    const g = map[name];
+    g.sessions += 1;
+    g.normal += num(r.normal);
+    g.leave += num(r.leave);
+    g.late += num(r.late);
+    g.absent += num(r.absent);
+  });
+  return Object.keys(map).map((k) => {
+    const g = map[k];
+    g.rate = attendanceRate(g);
+    g.rateText = rateText(g);
+    return g;
+  }).sort((a, b) => {
+    const d = a.rate - b.rate;
+    if (d !== 0) return d;
+    const ab = num(b.absent) - num(a.absent);
+    if (ab !== 0) return ab;
+    return a.courseName < b.courseName ? -1 : (a.courseName > b.courseName ? 1 : 0);
+  });
+}
+
+/** 2026-12-30 方案1：课程汇总排行发群文案（6+ 位数字打码，0 条返回空串） */
+function courseSummaryText(ctx) {
+  const c = ctx || {};
+  const rows = c.courses || [];
+  if (!rows.length) return '';
+  const lines = [c.className
+    ? ('【' + maskLongDigits(String(c.className).trim()) + ' · 课程考勤汇总】')
+    : '【课程考勤汇总】'];
+  if (c.dateFrom) lines.push('区间：' + String(c.dateFrom) + ' ~ ' + String(c.dateTo || ''));
+  rows.forEach((r, i) => {
+    lines.push((i + 1) + '. ' + maskLongDigits(String(r.courseName || '未命名课程').trim())
+      + '：' + num(r.sessions) + ' 次 · 出勤 ' + num(r.normal) + ' / 请假 ' + num(r.leave)
+      + ' / 迟到 ' + num(r.late) + ' / 旷课 ' + num(r.absent)
+      + ' · 出勤率 ' + rateText(r));
+  });
+  lines.push('（历史考勤只读汇总）');
+  return lines.join('\n');
+}
+
 module.exports = {
   phaseSummaryText, sessionAnomalyText,
-  maskLongDigits, attendanceRate, rateText, MEMBER_SORT_OPTS, sortMembers, memberAnomalyText
+  maskLongDigits, attendanceRate, rateText, MEMBER_SORT_OPTS, sortMembers, memberAnomalyText,
+  SESSION_SORT_OPTS, filterSortSessions, aggregateByCourse, courseSummaryText
 };

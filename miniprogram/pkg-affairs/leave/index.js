@@ -116,6 +116,8 @@ Page({
     /** 2026-12-13 方案3：今天/明天/后天单日快捷胶囊（date 在 onLoad 按当天算，打卡只高亮单日） */
     quickOpts: [],
     quickKey: '',
+    /** 2026-12-30 方案2：起日联动快捷时长胶囊（1/2/3 天） */
+    quickDaysOpts: [{ days: 1, text: '1天' }, { days: 2, text: '2天' }, { days: 3, text: '3天' }],
     leavePeriods: [],
     periodAllOn: true,
     periodAmOn: false,
@@ -128,6 +130,8 @@ Page({
     /** 选「其他」时才显示手填说明输入框（必填，2026-11-18 收紧） */
     reasonIsOther: true,
     reasonNote: '',
+    /** 2026-12-30 方案2：「其他」常用事由胶囊，点选回填且仍可编辑 */
+    reasonQuickOpts: ['返乡', '校外参赛', '实习面试', '家中有事'],
     imageFileId: '',
     imageThumb: '',
     submitting: false,
@@ -404,6 +408,24 @@ Page({
     });
   },
 
+  /** 2026-12-30 方案2：我的申请 PENDING/APPROVED 一键复制脱敏报备（catchtap 隔离左滑与假条预览） */
+  onCopyMyReport(e) {
+    const id = Number(((e && e.currentTarget && e.currentTarget.dataset) || {}).id) || 0;
+    const item = (this.data.myShown || []).filter((x) => Number(x.leaveId) === id)[0];
+    const text = leaveView.myReportText(item);
+    if (!text) {
+      wx.showToast({ title: '当前没有可复制的报备信息', icon: 'none' });
+      return;
+    }
+    wx.setClipboardData({
+      data: text,
+      fail: (err) => {
+        console.error('[leave] 复制报备失败', err && err.errMsg ? err.errMsg : err);
+        wx.showToast({ title: '复制失败，请重试', icon: 'none' });
+      }
+    });
+  },
+
   onSubTab(e) {
     const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.sub) || '';
     if (!key || key === this.data.subTab) return;
@@ -475,6 +497,17 @@ Page({
     const opt = (this.data.quickOpts || []).filter((x) => x.key === key)[0];
     if (!opt) return;
     this.setData({ startDate: opt.date, endDate: opt.date, quickKey: key }, () => this._loadConflicts());
+  },
+
+  /** 2026-12-30 方案2：起日联动快捷天数，同步结束日、快捷高亮、冲突预览与重叠软提醒 */
+  onQuickDays(e) {
+    const days = Number(((e && e.currentTarget && e.currentTarget.dataset) || {}).days) || 0;
+    const endDate = leaveRange.calcEndDateByDays(this.data.startDate, days, this.data.maxDate);
+    if (!endDate) { util.toast('请先选好开始日期'); return; }
+    this.setData({ endDate }, () => {
+      this._syncQuickHighlight();
+      this._loadConflicts();
+    });
   },
 
   /** 手动改 picker 后：仅当仍是今/明/后单日时保留高亮，否则取消（与日期真源同源派生） */
@@ -582,6 +615,13 @@ Page({
   onReasonTap(e) {
     const i = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.i) || 0);
     this._applyReason(i);
+  },
+
+  /** 2026-12-30 方案2：「其他」常用事由胶囊点选回填，仍可继续编辑 */
+  onReasonQuick(e) {
+    const text = String(((e && e.currentTarget && e.currentTarget.dataset) || {}).text || '').slice(0, 30);
+    if (!text) return;
+    this.setData({ reasonNote: text });
   },
 
   /** 「其他」的手填说明（必填，最多 30 字） */

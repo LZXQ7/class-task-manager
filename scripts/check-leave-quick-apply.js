@@ -245,5 +245,77 @@ mutate('已处理列表带别名却误改成 r.group_tag',
   { adjust: replaceFrom(S.adjust, 'm.group_tag AS groupTag', 'groupTag: r.groupTag,', 'groupTag: r.group_tag,', 2000) },
   'groupTagReviewedReplay');
 
-console.log('\n通过=' + pass + ' 漏放=' + miss + ' 主判据失败=' + problems.length);
-process.exit(problems.length || miss ? 1 : 0);
+/* ===== 2026-12-30 方案2：请假表单快捷时长 + 常用事由胶囊 ===== */
+console.log('\n── 2026-12-30 方案2：快捷时长与常用事由');
+let bPass = 0, bFail = 0;
+const bCheck = (c, m) => { if (c) { bPass++; console.log('  ✓ ' + m); } else { bFail++; console.log('  ✗ ' + m); } };
+const bMut = (name, patched, judge) => {
+  if (judge(patched)) { bPass++; console.log('  ✓ 变异被抓：' + name); }
+  else { bFail++; console.log('  ✗ 变异漏放：' + name); }
+};
+const LR_SRC = read('miniprogram/pkg-affairs/utils/leave-range-check.js');
+function loadRange(src) {
+  const mod = { exports: {} };
+  const sandbox = { module: mod, exports: mod.exports, console };
+  require('vm').runInNewContext(src, sandbox, { filename: 'leave-range-check.js' });
+  return mod.exports;
+}
+const lr = loadRange(LR_SRC);
+bCheck(/catchtap="onQuickDays"/.test(S.wxml) && /catchtap="onReasonQuick"/.test(S.wxml)
+  && /data-days="{{item\.days}}"/.test(S.wxml) && /data-text="{{item}}"/.test(S.wxml),
+  '快捷时长与常用事由胶囊 catchtap 与 dataset 接线');
+bCheck(lr.calcEndDateByDays('2026-12-30', 1, '2027-12-30') === '2026-12-30'
+  && lr.calcEndDateByDays('2026-12-30', 2, '2027-12-30') === '2026-12-31'
+  && lr.calcEndDateByDays('2026-12-30', 3, '2027-12-30') === '2027-01-01',
+  '按起始日推算 1/2/3 天含首尾、跨月正确');
+bCheck(lr.calcEndDateByDays('2026-12-30', 3, '2026-12-31') === '2026-12-31',
+  '结束日夹紧 <=maxDate');
+bCheck(lr.calcEndDateByDays('bad', 2, '2027-12-30') === ''
+  && lr.calcEndDateByDays('2026-12-30', 0, '2027-12-30') === ''
+  && lr.calcEndDateByDays('2026-12-30', 1.5, '2027-12-30') === ''
+  && lr.calcEndDateByDays('2026-12-30', 31, '2027-12-30') === '',
+  '非法起始日 / 非 1..30 整数天数 fail-closed 返回空串');
+
+function replayQuickDays(src) {
+  let patched = {}, calls = [];
+  const ctx = {
+    data: { startDate: '2026-12-30', endDate: '2026-12-30', maxDate: '2027-12-30', quickKey: 'today' },
+    setData(p, cb) { patched = p; if (cb) cb(); },
+    _syncQuickHighlight() { calls.push('highlight'); },
+    _loadConflicts() { calls.push('conflicts'); }
+  };
+  const toasts = [];
+  callMethod(src, 'onQuickDays', ctx, { currentTarget: { dataset: { days: 3 } } },
+    { leaveRange: lr, util: { toast: (t) => toasts.push(t) } });
+  return { patched, calls, toasts, ctx };
+}
+const qd = replayQuickDays(S.js);
+bCheck(qd.patched.endDate === '2027-01-01' && qd.calls.join(',') === 'highlight,conflicts',
+  'onQuickDays 推算结束日并同步快捷高亮与冲突/重叠联动');
+function replayReasonQuick(src) {
+  let patched = {};
+  const ctx = { data: { reasonNote: '' }, setData(p) { patched = p; } };
+  callMethod(src, 'onReasonQuick', ctx, { currentTarget: { dataset: { text: '校外参赛' } } }, {});
+  return patched;
+}
+bCheck(replayReasonQuick(S.js).reasonNote === '校外参赛', 'onReasonQuick 点选回填常用事由');
+
+bMut('快捷天数不夹紧 maxDate',
+  LR_SRC.replace('if (isFinite(max) && end > max) end = max;', ''),
+  (v) => loadRange(v).calcEndDateByDays('2026-12-30', 3, '2026-12-31') !== '2026-12-31');
+bMut('快捷天数非法入参不放行',
+  LR_SRC.replace("if (!Number.isInteger(n) || n < 1 || n > 30) return '';", ''),
+  (v) => loadRange(v).calcEndDateByDays('2026-12-30', 1.5, '2027-12-30') !== ''
+    || loadRange(v).calcEndDateByDays('2026-12-30', 31, '2027-12-30') !== '');
+bMut('onQuickDays 漏同步冲突与重叠联动',
+  S.js.replace('      this._syncQuickHighlight();\n      this._loadConflicts();', ''),
+  (v) => replayQuickDays(v).calls.length !== 2);
+bMut('常用事由胶囊断开',
+  S.wxml.replace('catchtap="onReasonQuick"', 'catchtap="onGone"'),
+  (v) => !/catchtap="onReasonQuick"/.test(v));
+bMut('onReasonQuick 漏回填事由',
+  S.js.replace('    this.setData({ reasonNote: text });', ''),
+  (v) => !replayReasonQuick(v).reasonNote);
+
+console.log('\n通过=' + (pass + bPass) + ' 漏放=' + (miss + bFail) + ' 主判据失败=' + problems.length);
+process.exit(problems.length || miss || bFail ? 1 : 0);

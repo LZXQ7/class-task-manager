@@ -125,6 +125,9 @@
   margin-top: 20rpx;
 }
 .sh-group-t {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 8rpx 0;
   font-size: 24rpx;
   line-height: 34rpx;
@@ -233,3 +236,11 @@
   color: var(--text-2); font-size: 22rpx;
 }
 .sh-callout-btn.primary { border-color: var(--brand); background: var(--brand); color: var(--text-white); font-weight: 600; }
+
+/* 2026-12-30 方案3：未完成接力操作栏与单组复制（全走主题令牌） */
+.sh-undone-bar { display: flex; flex-direction: row; flex-wrap: wrap; gap: 12rpx; margin-top: 14rpx; }
+.sh-group-copy {
+  font-size: 20rpx; font-weight: 400; color: var(--brand);
+  padding: 4rpx 12rpx; border: 1rpx solid var(--line-1); border-radius: var(--r-pill);
+  background: var(--glass-bg-strong);
+}

@@ -59,7 +59,8 @@ const page = loadPage(PAGE_JS, copy);
 const mkCtx = (data) => ({
   data: Object.assign({}, data),
   _payload(extra) { return Object.assign({ classId: 0 }, extra || {}); },
-  setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
+  setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); },
+  _applySessionView() { page._applySessionView.call(this); }
 });
 
 console.log('===== check-attendance-history-rank-rate：多维排序/单人复制/出勤率 =====');
@@ -319,5 +320,169 @@ mutate('_loadMembers 不递增列表请求序号',
     return x.data.memberList[0].name !== '新';
   });
 
+/* ===== 2026-12-30 方案1：按课次低出勤排序 + 课程横向汇总 ===== */
+console.log('\n── 2026-12-30 方案1：按课次异常筛选/排序与课程汇总');
+check(/onlyAnomalySession: false,[\s\S]{0,80}sessionSort: 'time'[\s\S]{0,120}courseSummaryList: \[\]/.test(PAGE_JS),
+  'data 含按课次筛选排序与课程汇总派生字段');
+check(/onlyAnomalySession: false, sessionSort: 'time', courseSummaryOn: false,/.test(PAGE_JS),
+  '_resetExpand 同步复位按课次筛选排序与汇总态');
+check(/catchtap="onOnlyAnomalySessionTap"/.test(PAGE_WXML) && /catchtap="onCourseSummaryToggle"/.test(PAGE_WXML)
+  && /catchtap="onSessionSort"/.test(PAGE_WXML) && /catchtap="onCopyCourseSummary"/.test(PAGE_WXML)
+  && /wx:for="{{viewSessionList}}"/.test(PAGE_WXML), '操作栏与课程汇总 catchtap 接线、课次列表遍历派生副本');
+check(/\.hs-course-row\s*\{[^}]*var\(--line-1\)/.test(PAGE_WXSS)
+  && !/#[0-9a-fA-F]{6}/.test(PAGE_WXSS), '课程汇总走主题令牌、无硬编码色');
+check(!/AI|智能|模型/.test(COPY_SRC + PAGE_JS + PAGE_WXML + PAGE_WXSS), '方案1纯函数与界面零技术字眼');
+
+const sessions = [
+  { sessionId: 1, classDate: '2026-12-08', period: 1, courseName: '高数', normal: 40, leave: 0, late: 0, absent: 0 },
+  { sessionId: 2, classDate: '2026-12-09', period: 2, courseName: '高数', normal: 35, leave: 2, late: 1, absent: 2 },
+  { sessionId: 3, classDate: '2026-12-10', period: 3, courseName: '英语', normal: 30, leave: 3, late: 2, absent: 5 },
+  { sessionId: 4, classDate: '2026-12-11', period: 1, courseName: '体育', normal: 38, leave: 1, late: 0, absent: 1 }
+];
+const sessSnap = JSON.stringify(sessions);
+check(copy.filterSortSessions(sessions, { sortBy: 'time' }).map((s) => s.sessionId).join(',') === '4,3,2,1',
+  '按课次时间倒序');
+check(copy.filterSortSessions(sessions, { sortBy: 'rate' }).map((s) => s.sessionId).join(',') === '3,2,4,1',
+  '按课次低出勤优先升序');
+check(copy.filterSortSessions(sessions, { sortBy: 'absent' }).map((s) => s.sessionId).join(',') === '3,2,4,1',
+  '按课次旷课降序');
+check(copy.filterSortSessions(sessions, { onlyAnomaly: true, sortBy: 'rate' }).map((s) => s.sessionId).join(',') === '3,2,4',
+  '仅看异常课次精准剔除全勤场次');
+check(copy.filterSortSessions(sessions, { sortBy: 'unknown' }).map((s) => s.sessionId).join(',') === '4,3,2,1',
+  '非法排序键回落时间倒序');
+const bigOne = [{ sessionId: 9, classDate: '2026-12-12', courseName: '大班', normal: 199, leave: 0, late: 0, absent: 1 }];
+check(copy.filterSortSessions(bigOne, { onlyAnomaly: true }).length === 1,
+  '出勤率四舍五入为 100% 时仍按四态计数保留异常课次');
+check(JSON.stringify(sessions) === sessSnap, '按课次筛选排序纯函数入参零污染');
+const courses = copy.aggregateByCourse(sessions);
+check(courses.map((c) => c.courseName).join(',') === '英语,高数,体育',
+  '课程汇总按综合出勤率升序排（英语<高数<体育）');
+check(courses[1].sessions === 2 && courses[1].normal === 75 && courses[1].leave === 2
+  && courses[1].late === 1 && courses[1].absent === 2 && courses[1].rate === 94,
+  '课程汇总按 courseName 归并场次与四态计数、综合出勤率正确');
+check(copy.aggregateByCourse([{ courseName: '', normal: 0, leave: 0, late: 0, absent: 0 }])[0].rate === 0,
+  '课程汇总分母 0 兜底 0% 不出现 NaN');
+const cText = copy.courseSummaryText({ className: '计算机20260907班', dateFrom: '2026-12-01', dateTo: '2026-12-31', courses });
+check(cText.indexOf('20260907') < 0 && cText.indexOf('20****07') >= 0
+  && cText.indexOf('课程考勤汇总') >= 0 && cText.indexOf('出勤率 75%') >= 0,
+  '课程汇总复制连续 6+ 位数字打码且与屏幕同源');
+check(copy.courseSummaryText({ courses: [] }) === '', '0 条课程汇总返回空串');
+
+const c1s = mkCtx({ list: sessions, stat: { normal: 143, leave: 6, late: 3, absent: 8 },
+  onlyAnomalySession: false, sessionSort: 'time', courseSummaryOn: false, viewSessionList: [], courseSummaryList: [] });
+page.onSessionSort.call(c1s, { currentTarget: { dataset: { sort: 'rate' } } });
+check(c1s.data.sessionSort === 'rate' && c1s.data.viewSessionList[0].sessionId === 3
+  && c1s.data.courseSummaryList.length === 3 && c1s.data.list === sessions,
+  '切排序只派生 viewSessionList 与 courseSummaryList，不改 list/stat 真源');
+page.onOnlyAnomalySessionTap.call(c1s);
+check(c1s.data.onlyAnomalySession === true && c1s.data.viewSessionList.length === 3,
+  '仅看异常课次切换派生展示副本');
+page.onCourseSummaryToggle.call(c1s);
+check(c1s.data.courseSummaryOn === true, '按课程汇总切换打开');
+toasts = []; clip = '';
+c1s._copyText = function (t) { page._copyText.call(this, t); };
+page.onCopyCourseSummary.call(c1s);
+check(clip === copy.courseSummaryText({ dateFrom: undefined, dateTo: undefined, courses: c1s.data.courseSummaryList }),
+  '复制课程汇总与课程汇总排行同源');
+const cReset = mkCtx({ onlyAnomalySession: true, sessionSort: 'absent', courseSummaryOn: true,
+  viewSessionList: sessions, courseSummaryList: courses });
+page._resetExpand.call(cReset);
+check(!cReset.data.onlyAnomalySession && cReset.data.sessionSort === 'time'
+  && !cReset.data.courseSummaryOn && !cReset.data.viewSessionList.length && !cReset.data.courseSummaryList.length,
+  '_resetExpand 复位按课次筛选排序与课程汇总态');
+toasts = []; clip = '';
+const cEmpty = mkCtx({ courseSummaryList: [] });
+cEmpty._copyText = function (t) { page._copyText.call(this, t); };
+page.onCopyCourseSummary.call(cEmpty);
+check(toasts.length === 1 && clip === '', '0 条课程汇总复制友好提示不写空串');
+
+/* ===== 2026-12-30 rework-1：空元素 fail-closed / 空态区分 / 展开态残留 ===== */
+console.log('\n── 2026-12-30 rework-1：课程汇总空元素与按课次空态展开态复位');
+check(/function aggregateByCourse\(list\) \{[\s\S]{0,120}if \(!r\) return;/.test(COPY_SRC),
+  'aggregateByCourse 首行 if (!r) return fail-closed');
+check(/desc="\{\{onlyAnomalySession \? '当前区间无异常课次，关掉「仅看异常课次」试试' : '换日期区间或课次试试'\}\}"/.test(PAGE_WXML),
+  '按课次空态区分仅看异常与普通无数据提示');
+check(/if \(!keep && d\.expandedKey\) this\._detailSeq = \(this\._detailSeq \|\| 0\) \+ 1;/.test(PAGE_JS)
+  && /keep \? \{\} : \{ expandedKey: '', detailList: \[\] \}/.test(PAGE_JS),
+  '_applySessionView 展开态失效时递增 _detailSeq 并清空 expandedKey/detailList');
+
+const dirty = [null, undefined, { courseName: '高数', normal: 40, leave: 0, late: 0, absent: 0 }];
+let aggOut = null;
+try { aggOut = copy.aggregateByCourse(dirty); } catch (e) { aggOut = null; }
+check(!!aggOut && aggOut.length === 1 && aggOut[0].courseName === '高数' && aggOut[0].normal === 40,
+  '回放：aggregateByCourse 遇 null/undefined 元素不崩溃且正常统计');
+check(copy.aggregateByCourse([null, undefined]).length === 0, '回放：全空元素返回空数组');
+
+const sessKeys = [
+  { key: '1@2026-12-08', sessionId: 1, classDate: '2026-12-08', period: 1, courseName: '高数', normal: 40, leave: 0, late: 0, absent: 0 },
+  { key: '2@2026-12-09', sessionId: 2, classDate: '2026-12-09', period: 2, courseName: '高数', normal: 35, leave: 2, late: 1, absent: 2 }
+];
+const cKeep = mkCtx({ list: sessKeys, onlyAnomalySession: false, sessionSort: 'time',
+  expandedKey: '1@2026-12-08', detailList: [{ name: '张三' }] });
+cKeep._detailSeq = 7;
+page._applySessionView.call(cKeep);
+check(cKeep.data.expandedKey === '1@2026-12-08' && cKeep.data.detailList.length === 1 && cKeep._detailSeq === 7,
+  '回放：展开课次仍在新视图时保留展开态与明细、不动 _detailSeq');
+const cStale = mkCtx({ list: sessKeys, onlyAnomalySession: true, sessionSort: 'time',
+  expandedKey: '1@2026-12-08', detailList: [{ name: '张三' }] });
+cStale._detailSeq = 7;
+page._applySessionView.call(cStale);
+check(cStale.data.viewSessionList.length === 1 && cStale.data.expandedKey === ''
+  && cStale.data.detailList.length === 0 && cStale._detailSeq === 8,
+  '回放：展开课次被剔除后递增 _detailSeq 并清空展开态与明细');
+
+mutate('低出勤排序忽略出勤率键',
+  COPY_SRC.replace("    if (key === 'rate') {\n      const d = attendanceRate(a) - attendanceRate(b);\n      if (d !== 0) return d;\n    }", "    if (key === 'rate') {\n      const d = 0;\n    }"),
+  (v) => loadCopy(v).filterSortSessions(sessions, { sortBy: 'rate' }).map((s) => s.sessionId).join(',') !== '3,2,4,1');
+mutate('课程汇总不归并场次',
+  COPY_SRC.replace('g.sessions += 1;', 'g.sessions += 0;'),
+  (v) => loadCopy(v).aggregateByCourse(sessions)[0].sessions === 0);
+mutate('课程汇总复制课程名不打码',
+  COPY_SRC.replace("maskLongDigits(String(r.courseName || '未命名课程').trim())", "String(r.courseName || '未命名课程').trim()"),
+  (v) => loadCopy(v).courseSummaryText({ courses: [{ courseName: '高数20260907', sessions: 1, normal: 40, leave: 0, late: 0, absent: 0 }] }).indexOf('20260907') >= 0);
+mutate('_resetExpand 不复位按课次筛选排序态',
+  PAGE_JS.replace('      onlyAnomalySession: false, sessionSort: \'time\', courseSummaryOn: false,\n      viewSessionList: [], courseSummaryList: []', ''),
+  (v) => {
+    const d = loadPage(v, copy);
+    const x = mkCtx({ onlyAnomalySession: true, sessionSort: 'absent', courseSummaryOn: true });
+    d._resetExpand.call(x);
+    return x.data.onlyAnomalySession || x.data.sessionSort !== 'time' || x.data.courseSummaryOn;
+  });
+mutate('复制课程汇总改冒泡',
+  PAGE_WXML.replace('catchtap="onCopyCourseSummary"', 'bindtap="onCopyCourseSummary"'),
+  (v) => !/catchtap="onCopyCourseSummary"/.test(v));
+mutate('按课次列表退回遍历真源 list',
+  PAGE_WXML.replace('wx:for="{{viewSessionList}}"', 'wx:for="{{list}}"'),
+  (v) => !/wx:for="{{viewSessionList}}"/.test(v));
+mutate('aggregateByCourse 去掉空元素 fail-closed',
+  COPY_SRC.replace('    if (!r) return;\n', ''),
+  (v) => {
+    try { loadCopy(v).aggregateByCourse([null, { courseName: '高数', normal: 40 }]); return false; }
+    catch (e) { return true; }
+  });
+mutate('按课次空态退回误导文案',
+  PAGE_WXML.replace("desc=\"{{onlyAnomalySession ? '当前区间无异常课次，关掉「仅看异常课次」试试' : '换日期区间或课次试试'}}\"", 'desc="换日期区间或课次试试"'),
+  (v) => v.indexOf('当前区间无异常课次') < 0);
+mutate('_applySessionView 展开态失效不递增 _detailSeq',
+  PAGE_JS.replace('    if (!keep && d.expandedKey) this._detailSeq = (this._detailSeq || 0) + 1;', ''),
+  (v) => {
+    const d = loadPage(v, copy);
+    const x = mkCtx({ list: sessKeys, onlyAnomalySession: true, sessionSort: 'time',
+      expandedKey: '1@2026-12-08', detailList: [{ name: '张三' }] });
+    x._detailSeq = 7;
+    d._applySessionView.call(x);
+    return x._detailSeq === 7;
+  });
+mutate('_applySessionView 展开态失效不清空展开与明细',
+  PAGE_JS.replace("    }, keep ? {} : { expandedKey: '', detailList: [] }));", '    }));'),
+  (v) => {
+    const d = loadPage(v, copy);
+    const x = mkCtx({ list: sessKeys, onlyAnomalySession: true, sessionSort: 'time',
+      expandedKey: '1@2026-12-08', detailList: [{ name: '张三' }] });
+    x._detailSeq = 7;
+    d._applySessionView.call(x);
+    return x.data.expandedKey === '1@2026-12-08' && x.data.detailList.length === 1;
+  });
+
 if (failed) { console.log('[FAIL] 历史考勤排序/出勤率门禁未通过：' + failed + ' 项'); process.exit(1); }
-console.log('[PASS] 历史考勤排序/出勤率门禁 静态 + 纯函数回放 + 页面回放 + 5 类异步竞态回放 + 12 组变异自证 全部通过');
+console.log('[PASS] 历史考勤排序/出勤率门禁 静态 + 纯函数回放 + 页面回放 + 5 类异步竞态回放 + 22 组变异自证 全部通过');

@@ -66,6 +66,20 @@
   line-height: 60rpx;
   padding: 0 24rpx;
 }
+/* 2026-12-30 方案2：快捷时长与常用事由胶囊（令牌色深浅同源） */
+.lv-quick-days, .lv-reason-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+.lv-quick-days .lv-chip, .lv-reason-quick .lv-chip {
+  min-width: 0;
+  height: 56rpx;
+  line-height: 56rpx;
+  padding: 0 20rpx;
+  font-size: 23rpx;
+}
 
 .lv-hint { margin-top: 12rpx; font-size: 22rpx; line-height: 32rpx; color: var(--text-3); }
 

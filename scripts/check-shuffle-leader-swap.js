@@ -49,6 +49,8 @@ function fails(S) {
     '缺抽组长/互换开关/待互换初值');
   need((js.match(/swapMode: false, swapFirst: null/g) || []).length >= 9,
     '切名单/顺序分组模式/改组数/重排/抽组长复位不全');
+  need(/onOutputChange[\s\S]{0,500}leaderOn: false, swapMode: false, swapFirst: null/.test(js),
+    'onOutputChange 未复位组长/互换态');
   need(js.indexOf('rt.pickGroupLeaders(this.data.groups)') >= 0, '抽组长未复用真源');
   need(js.indexOf('rt.swapGroupMembers(this.data.groups, first, { gi, ri })') >= 0, '互换未复用真源');
   need(js.indexOf('swapPending: !!(this.data.swapMode && first && first.gi === gi && first.ri === ri)') >= 0,

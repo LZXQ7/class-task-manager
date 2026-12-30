@@ -164,6 +164,30 @@ function conflictReportText(x) {
   return lines.join('\n');
 }
 
+/** 2026-12-30 方案2：我的假条一键复制报备文案（姓名/起止日期天数/合并时段/事由/状态，6+ 位打码、零 fileID/外链、空入参空串） */
+function myReportText(item) {
+  const x = item || {};
+  if (!x.startDate || !x.endDate) return '';
+  const mask = leaveCopy.maskLongDigits;
+  const name = mask(String(x.name || '').trim());
+  const start = mask(String(x.startDate).trim());
+  const end = mask(String(x.endDate).trim());
+  const n = daysOf(x);
+  const days = n > 0 ? (n === 1 ? '1天' : '共' + n + '天') : '';
+  const period = mask(String(x.periodsText || leaveRange.periodsTextOf(x.periods) || '').trim());
+  const reason = mask(String(x.reasonText || '').trim());
+  const st = STATUS_TEXT[x.status] || '';
+  const lines = ['【请假报备】'];
+  lines.push([name, start === end ? start : (start + '~' + end), days].filter(Boolean).join(' · '));
+  const detail = [
+    period ? ('时段：' + period) : '',
+    reason ? ('事由：' + reason) : '',
+    st ? ('状态：' + st) : ''
+  ].filter(Boolean).join('；');
+  if (detail) lines.push(detail);
+  return lines.join('\n');
+}
+
 module.exports = {
   MY_FILTERS,
   daysOf,
@@ -176,5 +200,6 @@ module.exports = {
   hasConflict,
   derivePendingShown,
   conflictReportText,
+  myReportText,
   maskLongDigits: leaveCopy.maskLongDigits
 };

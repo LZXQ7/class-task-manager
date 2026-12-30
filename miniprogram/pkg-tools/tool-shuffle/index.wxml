@@ -72,6 +72,11 @@
         <view data-pressable class="sh-filter {{onlyUndone ? 'on' : ''}}" catchtap="onOnlyUndoneTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">只看未完成</view>
         <view data-pressable class="sh-filter" catchtap="onRestoreChecks" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">重置勾选</view>
       </view>
+      <!-- 2026-12-30 方案3：仅重排未完成接力 + 复制未完成名单 -->
+      <view wx:if="{{hasResult}}" class="sh-undone-bar">
+        <view data-pressable class="sh-filter" catchtap="onReshuffleUndone" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">仅重排未完成</view>
+        <view data-pressable class="sh-filter" catchtap="onCopyUndone" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制未完成</view>
+      </view>
       <view wx:if="{{!hasResult}}" class="sh-empty">选好名单，点底部「开始排序」</view>
       <block wx:if="{{hasResult && outputMode === 'order'}}">
         <view
@@ -91,7 +96,7 @@
       </block>
       <block wx:if="{{hasResult && outputMode === 'group'}}">
         <view wx:for="{{groupsShown}}" wx:for-item="g" wx:key="title" class="sh-group">
-          <view class="sh-group-t">{{g.title}} · {{g.list.length}} 人</view>
+          <view class="sh-group-t">{{g.title}} · {{g.list.length}} 人<text data-pressable class="sh-group-copy" data-gi="{{g._gi}}" catchtap="onCopyGroup" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制本组</text></view>
           <view
             wx:for="{{g.list}}"
             wx:for-item="it"

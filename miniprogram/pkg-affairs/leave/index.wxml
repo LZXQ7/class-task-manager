@@ -45,6 +45,19 @@
               hover-stay-time="60"
             >{{item.text}}</view>
           </view>
+          <!-- 2026-12-30 方案2：起日联动快捷时长（1/2/3 天，夹紧 maxDate） -->
+          <view class="lv-quick-days">
+            <view
+              wx:for="{{quickDaysOpts}}"
+              wx:key="days"
+              data-pressable
+              data-days="{{item.days}}"
+              class="lv-chip"
+              catchtap="onQuickDays"
+              hover-class="press-dim"
+              hover-stay-time="60"
+            >{{item.text}}</view>
+          </view>
           <!-- 2026-12-22 方案1：天数即时统计 + 倒挂行内红字（纯本地派生） -->
           <view wx:if="{{dateReversed}}" class="lv-date-err">结束日期早于开始日期</view>
           <view wx:elif="{{leaveDaysText}}" class="lv-days-badge">{{leaveDaysText}}</view>
@@ -92,6 +105,19 @@
           </view>
           <!-- 选「其他」时补一句具体事由（必填，最多 30 字） -->
           <input wx:if="{{reasonIsOther}}" class="lv-input" value="{{reasonNote}}" placeholder="请填写具体事由（必填，最多 30 字）" placeholder-class="lv-input-ph" maxlength="30" bindinput="onReasonNoteInput" />
+          <!-- 2026-12-30 方案2：「其他」常用事由胶囊，点选回填且仍可编辑 -->
+          <view wx:if="{{reasonIsOther}}" class="lv-reason-quick">
+            <text
+              wx:for="{{reasonQuickOpts}}"
+              wx:key="*this"
+              data-pressable
+              data-text="{{item}}"
+              class="lv-chip {{reasonNote === item ? 'on' : ''}}"
+              catchtap="onReasonQuick"
+              hover-class="press-dim"
+              hover-stay-time="60"
+            >{{item}}</text>
+          </view>
         </view>
 
         <view class="lv-field">
@@ -184,10 +210,12 @@
             <view data-pressable wx:if="{{item.imgUrl || item.image}}" class="lv-thumb-wrap" data-fid="{{item.image}}" bindtap="onPreviewImage" hover-class="press-dim" hover-stay-time="60">
               <image class="lv-thumb" src="{{item.imgUrl}}" mode="aspectFill" />
             </view>
-            <view wx:if="{{item.status === 'PENDING' || item.status === 'REJECTED' || item.status === 'CANCELLED'}}" class="lv-row-actions">
+            <view wx:if="{{item.status === 'PENDING' || item.status === 'APPROVED' || item.status === 'REJECTED' || item.status === 'CANCELLED'}}" class="lv-row-actions">
               <view wx:if="{{item.status === 'PENDING'}}" data-pressable class="lv-link {{busyId === item.leaveId ? 'disabled' : ''}}" data-id="{{item.leaveId}}" bindtap="onWithdraw" hover-class="press-dim" hover-stay-time="60">撤回</view>
               <!-- 2026-12-13 方案3：驳回/撤回记录一键回填重提；catchtap 防与左滑删除/图片预览手势冲突 -->
-              <view wx:else data-pressable class="lv-link" data-id="{{item.leaveId}}" catchtap="onRefill" hover-class="press-dim" hover-stay-time="60">修改重提</view>
+              <view wx:elif="{{item.status === 'REJECTED' || item.status === 'CANCELLED'}}" data-pressable class="lv-link" data-id="{{item.leaveId}}" catchtap="onRefill" hover-class="press-dim" hover-stay-time="60">修改重提</view>
+              <!-- 2026-12-30 方案2：待审批/已通过卡片一键复制脱敏报备；catchtap 隔离左滑删除与假条预览 -->
+              <view wx:if="{{item.status === 'PENDING' || item.status === 'APPROVED'}}" data-pressable class="lv-link" data-id="{{item.leaveId}}" catchtap="onCopyMyReport" hover-class="press-dim" hover-stay-time="60">复制报备</view>
             </view>
           </view>
         </view>
