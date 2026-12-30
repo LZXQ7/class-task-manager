@@ -11,6 +11,7 @@ const MODE_LABEL = {
 };
 function startSessionPool(S, mode, ch, type, level, nowMs) {
   let pool = (mode === 'wrong' || mode === 'due' || mode === 'starred') ? C.allActivePool() : D.QUESTIONS.slice();
+  pool = pool.filter(function (q) { return D.isActiveType(q.type); });
   if (ch && ch !== 'ALL') pool = pool.filter(function (q) { return q.ch === ch || (ch === 'C21' && q.ch === 'C21'); });
   if (type && type !== 'ALL') pool = pool.filter(function (q) { return q.type === type; });
   if (level && level !== 'ALL') pool = pool.filter(function (q) { return q.level == +level; });

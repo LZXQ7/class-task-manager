@@ -1,11 +1,11 @@
 /**
- * 全真模拟考纯函数真源（12-25 真实卷面顺序 12 单选 + 8 多选 + 论述 + 资料分析 + 作文，90 分钟）。
+ * 全真模拟考纯函数真源（2026-12-30 起仅保留选择题：12 单选 + 8 多选 = 20 题，90 分钟）。
  */
 const C = require('./core');
 const G = require('./gen');
 const D = C.D;
 
-const PLAN = [['single', 12], ['multi', 8], ['essay', 1], ['material', 1], ['composition', 1]];
+const PLAN = [['single', 12], ['multi', 8]];
 function startMockItems(S) {
   const pool = D.GEN_POOL.slice();
   const pickByType = function (t, n) {
@@ -135,8 +135,10 @@ function isValidDraft(d) {
   if (!Array.isArray(d.items) || d.items.length !== MOCK_TOTAL) return false;
   for (let i = 0; i < d.items.length; i++) {
     const it = d.items[i];
+    const q = G.gqById(it && it.id);
     if (!isPlainObj(it) || typeof it.id !== 'string' || !it.id
-      || !Array.isArray(it.options) || typeof it.answer !== 'string' || !G.gqById(it.id)) return false;
+      || !Array.isArray(it.options) || typeof it.answer !== 'string'
+      || !q || !D.isActiveType(q.type)) return false;
   }
   if (!Number.isInteger(d.cur) || d.cur < 0 || d.cur >= MOCK_TOTAL) return false;
   if (!isPlainObj(d.pick) || !isPlainObj(d.text) || !isPlainObj(d.flags)) return false;

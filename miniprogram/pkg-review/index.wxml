@@ -228,7 +228,7 @@
     <block wx:if="{{view === 'quiz'}}">
       <view class="rv-card">
         <view class="rv-h2">选择与出题方式</view>
-        <view class="rv-small"><text class="rv-bold">题型口径（12-25 确认）：</text>单选、多选是选择题（有选项）；论述、资料分析都是主观题（不设选项），按分点提纲自评；无简答题与判断题。</view>
+        <view class="rv-small"><text class="rv-bold">题型口径（2026-12-30 更新）：</text>练习场仅保留单选题与多选题（有选项、即时判分），写作、材料分析与论述题已退出答题练习；背诵、模板与摘抄模块照常可用。</view>
         <picker mode="selector" range="{{quiz.setup.modeOptions}}" range-key="label" value="{{quiz.setup.modeIdx}}" data-act="quizField" data-field="quizMode" data-opt="quiz.setup.modeOptions" bindchange="onPicker"><view class="rv-pick">出题方式：{{quiz.setup.modeText}} ▾（到期 {{quiz.setup.due}} · 错题 {{quiz.setup.wrong}}）</view></picker>
         <picker mode="selector" range="{{quiz.setup.chOptions}}" range-key="label" value="{{quiz.setup.chIdx}}" data-act="quizField" data-field="quizCh" data-opt="quiz.setup.chOptions" bindchange="onPicker"><view class="rv-pick">章节：{{quiz.setup.chText}} ▾</view></picker>
         <picker mode="selector" range="{{quiz.setup.typeOptions}}" range-key="label" value="{{quiz.setup.typeIdx}}" data-act="quizField" data-field="quizType" data-opt="quiz.setup.typeOptions" bindchange="onPicker"><view class="rv-pick">题型：{{quiz.setup.typeText}} ▾</view></picker>
@@ -332,9 +332,9 @@
 
     <!-- ============ 8 全真模拟考 ============ -->
     <block wx:if="{{view === 'mock'}}">
-      <view class="rv-h1">🎯 全真考场模拟：按 12-25 最新卷面结构限时演练</view>
+      <view class="rv-h1">🎯 全真考场模拟：选择题限时演练</view>
       <block wx:if="{{mock.phase === 'intro'}}">
-        <view class="rv-sub">严格遵循真实卷面顺序：单选题（12 题）→ 多选题（8 题）→ 论述题（1 题）→ 资料分析（1 题，无选项）→ 作文题（1 题）；优先抽取未做过的新题，90 分钟倒计时 + 答题卡 + 存疑标旗。</view>
+        <view class="rv-sub">仅含选择题：单选题（12 题）→ 多选题（8 题），共 20 题；优先抽取未做过的新题，90 分钟倒计时 + 答题卡 + 存疑标旗。</view>
         <view wx:if="{{mock.draft}}" class="rv-card rv-alert gold">
           <view class="rv-bold">📝 发现上次未交卷的模考草稿</view>
           <view class="rv-small">继续上次模考（已答 {{mock.draft.answered}}/{{mock.draft.total}} · 剩 {{mock.draft.clock}}）</view>
@@ -345,7 +345,7 @@
         </view>
         <view class="rv-card"><view class="rv-h2">考前全真演练规则</view>
           <view class="rv-li"><text class="rv-li-n">1.</text><text>作答过程完全隐藏答案与解析，支持「⚑ 存疑标旗」稍后回头检查。</text></view>
-          <view class="rv-li"><text class="rv-li-n">2.</text><text>交卷后自动判定单选/多选得分，对主观题做采分点关键词命中率检测。</text></view>
+          <view class="rv-li"><text class="rv-li-n">2.</text><text>交卷后自动判定单选/多选得分，并给出章节失分热力。</text></view>
           <view class="rv-li"><text class="rv-li-n">3.</text><text>一键将本卷全部错题同步进「错题回顾」，直接进入考前间隔复习队列。</text></view>
           <view class="rv-btn primary" data-act="mockStart" catchtap="onTap">🎯 立即组卷开始全真模考（90 分钟）</view>
         </view>
@@ -386,7 +386,7 @@
           <view class="rv-sheet-grid">
             <view wx:for="{{mock.sheet}}" wx:key="i" class="{{item.cls}}" data-act="mockJump" data-i="{{item.i}}" catchtap="onTap">{{item.no}}</view>
           </view>
-          <view class="rv-small">1-12 单选 · 13-20 多选 · 21 论述 · 22 资料 · 23 作文 · 带 ⚑ 为存疑待查题</view>
+          <view class="rv-small">1-12 单选 · 13-20 多选 · 带 ⚑ 为存疑待查题</view>
         </view>
       </block>
     </block>
@@ -394,7 +394,7 @@
     <!-- ============ 9 类似题生成 ============ -->
     <block wx:if="{{view === 'gen'}}">
       <view class="rv-card rv-gen-hero"><view class="rv-h1">课后练习·类似题目生成器</view>
-        <view class="rv-small">以老师发放的 18 份课后练习 PPT、{{gen.refCount}} 道原题为母题，精编 {{gen.poolCount}} 道新题；最新口径（12-25 确认）：无简答题，单选/多选有选项，论述/资料分析/作文不设选项；大类顺序固定 单选→多选→论述→资料分析→作文。</view>
+        <view class="rv-small">以老师发放的 18 份课后练习 PPT、{{gen.refCount}} 道原题为母题，精编 {{gen.poolCount}} 道选择题；最新口径（2026-12-30 更新）：仅保留单选与多选（有选项、即时判分），大类顺序固定 单选→多选；背诵复习模式照常可用。</view>
       </view>
       <view class="rv-stepper">
         <view wx:for="{{gen.modeTabs}}" wx:key="id" class="rv-gen-tab {{item.on ? 'on' : ''}}" data-act="gen" data-op="mode" data-v="{{item.id}}" catchtap="onTap">{{item.label}}</view>

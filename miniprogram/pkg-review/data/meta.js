@@ -59,7 +59,8 @@ const META = {
   }
 };
 
-const TYPE_LABEL = { single:"单选题（客观）", multi:"多选题（客观）", essay:"论述题（主观）", case:"资料分析（主观）" };
+/* 练习场题型选项与 data/index.js 的 ACTIVE_TYPES 单一真源对齐（仅单选/多选） */
+const TYPE_LABEL = { single:"单选题（客观）", multi:"多选题（客观）" };
 
 /* 课后练习母题库：19 份 PPT 中 18 个专题共 419 道原题，用于溯源、对照与去重 */
 

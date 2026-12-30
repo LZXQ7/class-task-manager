@@ -94,12 +94,13 @@ function normalizeGenQ(g) {
   };
 }
 function allActivePool() {
-  return D.QUESTIONS.concat(D.GEN_QUESTIONS.filter(function (g) { return D.ACTIVE_GEN_TYPES.indexOf(g.type) >= 0; }).map(normalizeGenQ));
+  return D.QUESTIONS.filter(function (q) { return D.isActiveType(q.type); })
+    .concat(D.GEN_QUESTIONS.filter(function (g) { return D.isActiveType(g.type); }).map(normalizeGenQ));
 }
 function findAnyQuestion(id) {
-  const q1 = D.QUESTIONS.find(function (x) { return x.id === id; });
+  const q1 = D.QUESTIONS.find(function (x) { return x.id === id && D.isActiveType(x.type); });
   if (q1) return q1;
-  const g1 = D.GEN_QUESTIONS.find(function (x) { return x.id === id && D.ACTIVE_GEN_TYPES.indexOf(x.type) >= 0; });
+  const g1 = D.GEN_QUESTIONS.find(function (x) { return x.id === id && D.isActiveType(x.type); });
   return g1 ? normalizeGenQ(g1) : null;
 }
 function recordOutcome(S, qId, ok, opts, nowMs) {
@@ -142,11 +143,16 @@ function questionMastery(S, chId) {
   });
   return { done: done.length, total: qs.length, pct: done.length ? Math.round(right.length / qs.length * 100) : 0 };
 }
+/* 向后兼容：旧 xigai_review_v1 存储里可能残留已退出的主观题 ID，读数一律过滤、绝不物理删数据 */
+function isActiveQuestionId(id) { return !!findAnyQuestion(id); }
+function activeStatIds(S, map) {
+  return Object.keys((S && map) || {}).filter(isActiveQuestionId);
+}
 function overallMastery(S) {
   const pool = allActivePool();
   const cDone = D.CONCEPTS.filter(function (c) { return S.cardKnown[c.id] === true; }).length;
-  const qDone = Object.keys(S.qStats).filter(function (id) { return S.qStats[id].attempts > 0; }).length;
-  const qRight = Object.keys(S.qStats).filter(function (id) {
+  const qDone = activeStatIds(S, S.qStats).filter(function (id) { return S.qStats[id].attempts > 0; }).length;
+  const qRight = activeStatIds(S, S.qStats).filter(function (id) {
     const st = S.qStats[id];
     return st.correct > 0 && st.wrong === 0 && !st.shaky;
   }).length;
@@ -155,12 +161,12 @@ function overallMastery(S) {
   return Math.round((cPart * 0.45 + qPart * 0.55) * 100);
 }
 function dueCount(S, nowMs) {
-  return Object.keys(S.qStats).filter(function (id) { return isDue(S.qStats[id], nowMs) && S.qStats[id].attempts > 0; }).length;
+  return activeStatIds(S, S.qStats).filter(function (id) { return isDue(S.qStats[id], nowMs) && S.qStats[id].attempts > 0; }).length;
 }
 function shakyCount(S) {
-  return Object.keys(S.qStats).filter(function (id) { return S.qStats[id].shaky; }).length;
+  return activeStatIds(S, S.qStats).filter(function (id) { return S.qStats[id].shaky; }).length;
 }
-function wrongCount(S) { return Object.keys(S.wrong).length; }
+function wrongCount(S) { return activeStatIds(S, S.wrong).length; }
 
 /* Cloze 主动提取遮词引擎：返回 [{text, cloze}] 段落数组，供小程序 WXML 渲染（无 innerHTML） */
 const CHATTY_RE = /[，。！？、]|记住|考试|及格|老师|同学|一定|不要|不能|必须背|可能/;
@@ -250,6 +256,7 @@ module.exports = {
   D, STORE_KEY, INTERVALS, defaultState, normState, loadState, saveState, todayStr,
   addDays, examMs, daysToExam, isDue, getAdaptiveIntervals, computeNextReview,
   chName, chShort, srcList, letterOf, shuffle, normalizeGenQ, allActivePool, findAnyQuestion,
+  isActiveQuestionId, activeStatIds,
   recordOutcome, markShaky, conceptMastery, questionMastery, overallMastery,
   dueCount, shakyCount, wrongCount, clozeSegments, extractKeywords, analyzeRubric, gradeObjective
 };

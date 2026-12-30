@@ -4,7 +4,7 @@
  * ==============================================================================
  * 真源码加载 data/index.js 与 utils/{core,gen,quiz,blitz,mock,extras,views}.js，
  * 校验 12 板块 / 全量题库 / 考前自适应 SRS / 客观判分与主观采分点 / 模拟组卷 /
- * 类似题生成 / 入口跳转 / 4 项每日巡检缺陷 Page 交互回放，并跑 35 组内存变异自证（改坏必红，M2）。
+ * 类似题生成 / 入口跳转 / 4 项每日巡检缺陷 Page 交互回放，并跑 70 组内存变异自证（改坏必红，M2）。
  * 用法：node scripts/check-review-algorithms.js
  */
 'use strict';
@@ -63,17 +63,22 @@ function audit(overrides) {
     CHAPTERS: [D.CHAPTERS.length, 18], CONCEPTS: [D.CONCEPTS.length, 62], CLAIMS: [D.CLAIMS.length, 27],
     CONFUSES: [D.CONFUSES.length, 22], TIMELINE: [D.TIMELINE.length, 16], COMPARE: [D.COMPARE.length, 11],
     FLOW: [D.FLOW.length, 5], TEMPLATES: [D.TEMPLATES.length, 5], ARCHIVES: [D.ARCHIVES.length, 25],
-    UNVERIFIED: [D.UNVERIFIED.length, 8], QUESTIONS: [D.QUESTIONS.length, 103],
+    UNVERIFIED: [D.UNVERIFIED.length, 8], QUESTIONS: [D.QUESTIONS.length, 92],
+    RAW_QUESTIONS: [D.RAW_QUESTIONS.length, 103],
     REF_QUESTIONS: [D.REF_QUESTIONS.length, 419], GEN_QUESTIONS: [D.GEN_QUESTIONS.length, 196],
-    NAV: [D.NAV.length, 12], GEN_POOL: [D.GEN_POOL.length, 162]
+    NAV: [D.NAV.length, 12], GEN_POOL: [D.GEN_POOL.length, 108]
   };
   Object.keys(counts).forEach((k) => chk(counts[k][0] === counts[k][1], '数据规模 ' + k + '=' + counts[k][0] + '（应为 ' + counts[k][1] + '）'));
   chk(D.META.examDate === '2027-01-05', '考试日期真源 2027-01-05');
-  chk(D.META.examTypes.length === 5, '五类考试题型口径');
-  chk(C.allActivePool().length === 265, '双题库活跃池 103+162=265');
-  chk(D.QUESTIONS.every((q) => q.id && q.ch && q.q && q.type), '练习题字段齐全');
-  chk(D.GEN_QUESTIONS.every((q) => q.id && q.ch && q.stem && q.type && ((q.type === 'single' || q.type === 'multi') ? q.options : q.answerText)), '生成题字段齐全（客观有选项、主观有要点）');
-  chk(D.GEN_ORDER.join(',') === 'single,multi,essay,material,composition', '卷面大类顺序固定');
+  chk(D.META.examTypes.length === 5, '五类考试题型口径（背诵资料保留）');
+  chk(D.ACTIVE_TYPES.join(',') === 'single,multi', '答题练习活跃题型单一真源仅单选/多选');
+  chk(D.ACTIVE_GEN_TYPES.join(',') === 'single,multi' && D.GEN_ORDER.join(',') === 'single,multi', '类似题大类顺序收敛为单选→多选');
+  chk(Object.keys(D.TYPE_LABEL).join(',') === 'single,multi' && Object.keys(D.GEN_TYPE).join(',') === 'single,multi'
+    && Object.keys(D.GEN_REQ).join(',') === 'single,multi', '题型标签/要求仅单选/多选（无写作/材料分析/论述）');
+  chk(C.allActivePool().length === 200, '双题库活跃池 92+108=200');
+  chk(C.allActivePool().every((q) => D.ACTIVE_TYPES.indexOf(q.type) >= 0), '活跃池零主观题漏入');
+  chk(D.QUESTIONS.every((q) => q.id && q.ch && q.q && q.type && D.ACTIVE_TYPES.indexOf(q.type) >= 0), '练习活跃题字段齐全且纯选择题');
+  chk(D.GEN_QUESTIONS.every((q) => q.id && q.ch && q.stem && q.type && ((q.type === 'single' || q.type === 'multi') ? q.options : q.answerText)), '原始生成题字段齐全（主观题仅留作溯源、不入活跃池）');
 
   // ② 考前自适应 SRS（注入 nowMs 保证确定性）
   const now = new Date('2026-12-27T09:00:00+08:00').getTime();
@@ -137,11 +142,12 @@ function audit(overrides) {
   const bp = B.pickBlitz(Sbl, ub, bl.list[0].ch, now);
   chk(bp.ok === true && Sbl.blitz.bestCombo === 1, '闪电战定位命中与连击记账');
   const Sm = C.defaultState(), um = M.startMockItems(Sm);
-  chk(um.length === 23 && um.slice(0, 12).every((s) => G.gqById(s.id).type === 'single')
-    && G.gqById(um[12].id).type === 'multi' && G.gqById(um[22].id).type === 'composition', '模拟卷 12+8+1+1+1=23 题按卷面顺序');
+  chk(um.length === 20 && um.slice(0, 12).every((s) => G.gqById(s.id).type === 'single')
+    && um.slice(12).every((s) => G.gqById(s.id).type === 'multi'), '模拟卷 12+8=20 题纯选择题按卷面顺序');
   const uiMock = { items: um, pick: {}, text: {}, submitted: false, report: null };
   const rep = M.gradeMockExam(Sm, uiMock);
-  chk(rep.sTot === 12 && rep.mTot === 8 && rep.wrongIds.length === 20 && Object.keys(rep.subjRubrics).length === 3, '空卷交卷判分与失分章节统计');
+  chk(rep.sTot === 12 && rep.mTot === 8 && rep.wrongIds.length === 20 && Object.keys(rep.subjRubrics).length === 0,
+    '空卷交卷判分与失分章节统计（零主观题采分项）');
   chk(M.fmtClock(5400) === '90:00', '90 分钟倒计时格式');
 
   // ⑦ 全局秒搜 + 急救小抄 + 12 视图渲染数据
@@ -325,15 +331,58 @@ function audit(overrides) {
   tap('quizSubmit');
   chk(((page.S.qStats[objQ.id] && page.S.qStats[objQ.id].attempts) || 0) === objAttemptBefore + 1,
   'quizSubmit 防重入：重复提交不重复记账');
-  const essayQ = D.QUESTIONS.find((q) => q.type === 'essay' || q.type === 'case');
-  page.ui.qList = [essayQ.id]; page.ui.qIndex = 0; page.ui.submitted = false; page.ui.grading = true; page.ui.shortPoints = [];
-  const essayAttemptBefore = (page.S.qStats[essayQ.id] && page.S.qStats[essayQ.id].attempts) || 0;
-  tap('quizGradeShort');
-  chk(page.ui.grading === false && ((page.S.qStats[essayQ.id] && page.S.qStats[essayQ.id].attempts) || 0) === essayAttemptBefore + 1,
-  'quizGradeShort 首次自评正常记账');
-  tap('quizGradeShort');
-  chk(((page.S.qStats[essayQ.id] && page.S.qStats[essayQ.id].attempts) || 0) === essayAttemptBefore + 1,
-  'quizGradeShort 防重入：双击不重复累加 attempts');
+  // 2026-12-30 纯选择题收敛：旧主观题 ID 向后兼容 fail-closed + quizGradeShort 防重入回放
+  const legacySubj = D.RAW_QUESTIONS.find((q) => q.type === 'essay' || q.type === 'case');
+  chk(!!legacySubj && C.findAnyQuestion(legacySubj.id) === null
+    && C.isActiveQuestionId(legacySubj.id) === false,
+    '旧主观题 ID 在活跃池 findAnyQuestion 中 fail-closed 忽略（不物理删母题）');
+  const sLegacy = C.defaultState();
+  sLegacy.wrong[legacySubj.id] = { addedAt: NOW, reviews: 1, reasons: ['', '', ''] };
+  sLegacy.qStats[legacySubj.id] = { attempts: 1, correct: 0, wrong: 1, streak: 0, interval: 0, nextAt: NOW - 1000 };
+  sLegacy.stars['q:' + legacySubj.id] = true;
+  chk(C.wrongCount(sLegacy) === 0 && C.dueCount(sLegacy, NOW) === 0 && C.shakyCount(sLegacy) === 0
+    && ST.starredQuestionIds(sLegacy).length === 0
+    && V.buildView('wrong', sLegacy, uiStub, ug, ub, uiMock, NOW).total === 0
+    && V.buildView('progress', sLegacy, uiStub, ug, ub, uiMock, NOW).doneQs === 0
+    && E.buildCheatSheet(sLegacy, NOW).indexOf(legacySubj.q.slice(0, 12)) < 0,
+    '旧主观题残留 wrong/qStats/stars 在统计、错题、看板、急救小抄均向后兼容忽略');
+  // 1.0.9.96-rework-1：旧主观题残留 stars / gen.memorized 向后兼容计数收敛（不物理删旧数据）
+  sLegacy.stars[ST.starKey('c', D.CONCEPTS[0].id)] = true;
+  sLegacy.stars['claim:2'] = true;
+  const activeGqId = D.GEN_POOL[0].id;
+  sLegacy.gen.memorized[legacySubj.id] = true;
+  sLegacy.gen.memorized[activeGqId] = true;
+  sLegacy.gen.batches = [{ no: 1, items: [{ id: activeGqId }] }];
+  const genLegacyView = V.buildView('gen', sLegacy, uiStub, G.defaultUiGen(), ub, uiMock, NOW);
+  chk(ST.starCount(sLegacy) === 2 && V.metricsOf(sLegacy, NOW).star === 2
+    && genLegacyView.batch.doneMem === 1 && genLegacyView.batch.doneMem <= D.GEN_POOL.length
+    && sLegacy.stars['q:' + legacySubj.id] === true
+    && sLegacy.gen.memorized[legacySubj.id] === true,
+    '旧主观题残留 stars/gen.memorized 不计入 starCount、metrics.star 与 buildGen doneMem，概念卡/论断/活跃题计数不受影响且不物理删旧数据');
+  const coreLegacy = Object.assign({}, C, {
+    findAnyQuestion: (id) => (id === legacySubj.id ? legacySubj : C.findAnyQuestion(id))
+  });
+  let pageLegacyDef = null;
+  const reqMapLegacy = Object.assign({}, reqMap, { './utils/core': coreLegacy });
+  new Function('require', 'Page', 'getApp', 'wx', 'Date', 'setInterval', 'clearInterval', 'console', pageSrc)(
+    (spec) => reqMapLegacy[spec] || require(spec), (o) => { pageLegacyDef = o; },
+    () => ({ globalData: { statusBarHeight: 20, realIsSuper: true, demo: false }, isSuper: () => true, isRealSuper: () => true }),
+    wxStub, FakeDate, () => 1, () => {}, console
+  );
+  const pageLegacy = Object.assign({}, pageLegacyDef);
+  pageLegacy.data = Object.assign({}, pageLegacyDef.data);
+  pageLegacy.setData = page.setData;
+  pageLegacy.onLoad();
+  const tapLegacy = (act, extra) => pageLegacy.onTap({ currentTarget: { dataset: Object.assign({ act: act }, extra || {}) } });
+  pageLegacy.ui.qList = [legacySubj.id]; pageLegacy.ui.qIndex = 0; pageLegacy.ui.submitted = false;
+  pageLegacy.ui.grading = true; pageLegacy.ui.shortPoints = [];
+  const legacyAttemptBefore = (pageLegacy.S.qStats[legacySubj.id] && pageLegacy.S.qStats[legacySubj.id].attempts) || 0;
+  tapLegacy('quizGradeShort');
+  chk(pageLegacy.ui.grading === false && ((pageLegacy.S.qStats[legacySubj.id] && pageLegacy.S.qStats[legacySubj.id].attempts) || 0) === legacyAttemptBefore + 1,
+    'quizGradeShort 首次自评正常记账（旧主观题兼容分支回放）');
+  tapLegacy('quizGradeShort');
+  chk(((pageLegacy.S.qStats[legacySubj.id] && pageLegacy.S.qStats[legacySubj.id].attempts) || 0) === legacyAttemptBefore + 1,
+    'quizGradeShort 防重入：双击不重复累加 attempts');
   // 缺陷3：三处跨入口跳概念卡统一复位筛选态
   const dirtyCards = () => { page.ui.cardCh = 'C99'; page.ui.cardLevel = '3'; page.ui.cardKnown = '2'; page.ui.cardKw = '旧词'; };
   dirtyCards(); tap('chCards', { id: 'D0' });
@@ -383,17 +432,17 @@ function audit(overrides) {
   const uDraft = { active: true, submitted: false, items: um, cur: 4,
     pick: {}, text: {}, flags: {}, leftSec: 4321, paused: false, report: null };
   uDraft.pick[um[0].id] = ['A'];
-  uDraft.text[um[20].id] = '第一，坚持党的领导；第二，以人民为中心。';
+  uDraft.text[um[19].id] = '主观题文字（旧草稿兼容字段）';
   uDraft.flags[um[3].id] = true;
   const ser = M.serializeDraft(uDraft, NOW);
   chk(ser && M.isValidDraft(ser) && M.DRAFT_KEY === 'xigai_mock_draft_v1'
-    && ser.items.length === 23 && ser.cur === 4, '草稿序列化独立键 xigai_mock_draft_v1 与 23 题结构合法');
+    && ser.items.length === 20 && ser.cur === 4, '草稿序列化独立键 xigai_mock_draft_v1 与 20 题结构合法');
   const sum = M.draftSummary(ser);
-  chk(sum && sum.answered === 2 && sum.total === 23 && sum.clock === '72:01', '草稿摘要 answered/total/clock 准确');
+  chk(sum && sum.answered === 1 && sum.total === 20 && sum.clock === '72:01', '草稿摘要 answered/total/clock 准确');
   const restored = M.restoreMockFromDraft(ser);
   chk(restored && restored.active && !restored.submitted && restored.cur === 4
     && restored.leftSec === 4321 && restored.pick[um[0].id][0] === 'A'
-    && restored.text[um[20].id] === uDraft.text[um[20].id]
+    && restored.text[um[19].id] === uDraft.text[um[19].id]
     && restored.flags[um[3].id] === true && restored.items[0].options.join('|') === um[0].options.join('|'),
   '草稿恢复完整还原题号/选项/文字/标旗/倒计时');
   const realErr = console.error; console.error = () => {};
@@ -401,6 +450,15 @@ function audit(overrides) {
   chk(M.loadDraft(wxStub) === null, '草稿 JSON 损坏 fail-closed 忽略');
   pageStore[M.DRAFT_KEY] = JSON.stringify(Object.assign({}, ser, { items: [] }));
   chk(M.loadDraft(wxStub) === null, '草稿结构非法 fail-closed 忽略');
+  // 2026-12-30：旧 23 题或含主观题的草稿 fail-closed 忽略（不污染新卷）
+  const subjGen = D.GEN_QUESTIONS.find((q) => q.type === 'essay');
+  const legacyDraft = JSON.parse(JSON.stringify(ser));
+  legacyDraft.items[19] = { id: subjGen.id, answer: '', options: [] };
+  chk(M.isValidDraft(legacyDraft) === false, '20 题草稿混入主观题 fail-closed 忽略（D.isActiveType 守卫）');
+  legacyDraft.items = ser.items.concat([{ id: subjGen.id, answer: '', options: [] }]);
+  chk(M.isValidDraft(legacyDraft) === false, '旧 23 题草稿（含主观题）fail-closed 忽略');
+  pageStore[M.DRAFT_KEY] = JSON.stringify(legacyDraft);
+  chk(M.loadDraft(wxStub) === null, '旧 23 题草稿读取 fail-closed 忽略（不污染新卷）');
   // rework-1：深层类型 fail-closed，pick 非字符串数组 / text 非字符串 / flags 非布尔一律忽略（防 gradeMockExam 崩页）
   const badPick = JSON.parse(JSON.stringify(ser));
   badPick.pick[um[0].id] = 'A';
@@ -408,7 +466,7 @@ function audit(overrides) {
   chk(M.loadDraft(wxStub) === null && M.isValidDraft(badPick) === false,
     '草稿 pick[id] 非字符串数组 fail-closed 忽略（防 gradeMockExam 崩页）');
   const badText = JSON.parse(JSON.stringify(ser));
-  badText.text[um[20].id] = 123;
+  badText.text[um[19].id] = 123;
   pageStore[M.DRAFT_KEY] = JSON.stringify(badText);
   chk(M.loadDraft(wxStub) === null, '草稿 text 项非字符串 fail-closed 忽略');
   const badFlags = JSON.parse(JSON.stringify(ser));
@@ -459,27 +517,27 @@ function audit(overrides) {
   chk(!!pageStore[M.DRAFT_KEY], '交卷前存在草稿');
   page._gradeMock();
   chk(!pageStore[M.DRAFT_KEY] && page.mockDraft === null, '交卷评分后自动清理草稿');
-  // rework-1：onUnload（点返回销毁）在清定时器前强制冲刷草稿，400ms 节流窗内主观题文字与倒计时均不丢
+  // rework-1：onUnload（点返回销毁）在清定时器前强制冲刷草稿，400ms 节流窗内文字与倒计时均不丢
   delete pageStore[M.DRAFT_KEY];
   page.mockDraft = null;
   page._switch('mock');
   tap('mockStart');
   page.uiMock.leftSec = 4200;
-  page.uiMock.cur = 20;
+  page.uiMock.cur = 19;
   page._draftTextAt = NOW;
   page.onInput({ currentTarget: { dataset: { act: 'mockText' } }, detail: { value: '节流窗内新文字' } });
   const beforeUnload = pageStore[M.DRAFT_KEY] ? JSON.parse(pageStore[M.DRAFT_KEY]) : null;
-  chk(!!beforeUnload && beforeUnload.text[page.uiMock.items[20].id] !== '节流窗内新文字',
+  chk(!!beforeUnload && beforeUnload.text[page.uiMock.items[19].id] !== '节流窗内新文字',
     '400ms 节流窗内文本输入被节流跳过（前置条件）');
   page.onUnload();
   const afterUnload = pageStore[M.DRAFT_KEY] ? JSON.parse(pageStore[M.DRAFT_KEY]) : null;
   chk(!!afterUnload && afterUnload.leftSec === 4200
-    && afterUnload.text[page.uiMock.items[20].id] === '节流窗内新文字' && page._mockTimer === null,
+    && afterUnload.text[page.uiMock.items[19].id] === '节流窗内新文字' && page._mockTimer === null,
   'onUnload 清定时器前强制冲刷草稿（节流窗内文字与倒计时均不丢）');
   const Sx = page.S;
   C.recordOutcome(Sx, 'q001', false, {}, NOW);
-  const genWrong = D.GEN_QUESTIONS.find((q) => q.fromGen);
-  if (genWrong) C.recordOutcome(Sx, genWrong.id, false, { fromGen: true }, NOW);
+  const genWrong = D.GEN_POOL.find((q) => q.type === 'single');
+  C.recordOutcome(Sx, genWrong.id, false, { fromGen: true }, NOW);
   Sx.wrong.q001.reasons = ['考第一章', '', ''];
   page._switch('wrong');
   const wAll = page.data.wrong;
@@ -712,10 +770,42 @@ function audit(overrides) {
     && ST.parseBackupText(JSON.stringify({ app: ST.BACKUP_APP, v: ST.BACKUP_V, savedAt: NOW, state: goodDeepState })) !== null,
     '损坏 options/answer/wrong[].reasons 备份 fail-closed，合法深层字段放行（防类似题页崩页）');
 
+  // ⑮ 2026-12-30 纯选择题收敛反向锁（练习/模拟/类似题/闪电战/秒搜/标星零主观题）
+  const sPure = C.defaultState();
+  sPure.wrong[legacySubj.id] = { addedAt: NOW, reviews: 1 };
+  sPure.stars['q:' + legacySubj.id] = true;
+  ['random', 'chapter', 'quick', 'mock', 'due', 'wrong', 'starred'].forEach((mode) => {
+    const r = Q.startSessionPool(sPure, mode, 'ALL', 'ALL', 'ALL', NOW);
+    if (r) chk(r.ids.every((id) => {
+      const q = C.findAnyQuestion(id);
+      return q && (q.type === 'single' || q.type === 'multi');
+    }), '练习场 ' + mode + ' 模式零主观题漏入');
+  });
+  const gPure = G.defaultUiGen();
+  const bPure = G.generateBatch(C.defaultState(), gPure);
+  chk(!!bPure && bPure.items.every((s) => {
+    const q = G.gqById(s.id);
+    return q && D.ACTIVE_TYPES.indexOf(q.type) >= 0 && !!s.options;
+  }) && bPure.items.map((s) => G.gqById(s.id).type).join(',') === bPure.items.map((s) => G.gqById(s.id).type)
+    .sort((a, b) => D.GEN_ORDER.indexOf(a) - D.GEN_ORDER.indexOf(b)).join(','),
+  '类似题生成池与批次排序纯单选/多选（无主观题无缺选项）');
+  chk(G.gRenderCard(C.defaultState(), gPure, G.gqById(bPure.items[0].id), bPure.items[0], 1).isObj === true
+    && G.gExportText(C.defaultState(), gPure, true).indexOf('作答要求：') < 0,
+  '类似题卡片与导出文本纯客观选择题（无主观作答要求）');
+  const blPure = B.startBlitz(50);
+  chk(blPure.list.every((q) => D.ACTIVE_TYPES.indexOf(q.type) >= 0 && q.options.length > 0),
+    '闪电战 50 题抽池纯单选/多选（无主观题）');
+  chk(['论述', '作文', '主观题', '2060'].every((kw) =>
+    E.searchAll(kw).filter((h) => h.action && h.action.view === 'quiz')
+      .every((h) => { const q = C.findAnyQuestion(h.action.singleId); return q && D.ACTIVE_TYPES.indexOf(q.type) >= 0; })),
+  '全局秒搜题目结果零主观题漏入（背诵类资料不受影响）');
+  chk(D.GEN_TAGS.length > 0 && D.GEN_POOL.every((q) => D.ACTIVE_TYPES.indexOf(q.type) >= 0),
+    '类似题知识点标签与活跃池同源纯选择题');
+
   return { bad, detail: { pool: C.allActivePool().length, nxtInterval: nxt.interval, mockTotal: um.length, batchNo: batch.no } };
 }
 
-console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 60 组内存变异自证）=====');
+console.log('===== 门禁 check-review-algorithms（自习室核心算法 + Page 交互真跑回放 + 70 组内存变异自证）=====');
 const R = audit();
 let pass = 0, fail = 0;
 function report(bad, label) {
@@ -822,7 +912,25 @@ const MUTANTS = [
     "          && (s.answer === undefined || typeof s.answer === 'string');", '          && true;')],
   ['变异60：validStateShape 漏检 wrong[].reasons 元素类型', () => mut('utils/stars.js',
     "(x.reasons === undefined || (Array.isArray(x.reasons) && x.reasons.every(function (r) { return typeof r === 'string'; })))",
-    '(x.reasons === undefined || Array.isArray(x.reasons))')]
+    '(x.reasons === undefined || Array.isArray(x.reasons))')],
+
+  // 1.0.9.96 纯选择题收敛新增 8 组反向变异
+  ['变异61：ACTIVE_TYPES 放回论述题', () => mut('data/index.js', "const ACTIVE_TYPES = ['single', 'multi'];", "const ACTIVE_TYPES = ['single', 'multi', 'essay'];")],
+  ['变异62：QUESTIONS 出口漏过滤主观题', () => mut('data/index.js', 'const QUESTIONS = RAW_QUESTIONS.filter(function (q) { return isActiveType(q.type); });', 'const QUESTIONS = RAW_QUESTIONS;')],
+  ['变异63：GEN_POOL 放回主观题', () => mut('data/index.js', 'const GEN_POOL = GEN_QUESTIONS.filter(function (q) { return isActiveType(q.type); });', "const GEN_POOL = GEN_QUESTIONS.filter(function (q) { return ['single', 'multi', 'essay', 'material', 'composition'].indexOf(q.type) >= 0; });")],
+  ['变异64：TYPE_LABEL 放回主观题筛选项', () => mut('data/meta.js', 'const TYPE_LABEL = { single:"单选题（客观）", multi:"多选题（客观）" };', 'const TYPE_LABEL = { single:"单选题（客观）", multi:"多选题（客观）", essay:"论述题（主观）" };')],
+  ['变异65：allActivePool 类似题漏 isActiveType 过滤', () => mut('utils/core.js', 'D.GEN_QUESTIONS.filter(function (g) { return D.isActiveType(g.type); })', 'D.GEN_QUESTIONS')],
+  ['变异66：模拟卷 PLAN 放回主观题', () => mut('utils/mock.js', "const PLAN = [['single', 12], ['multi', 8]];", "const PLAN = [['single', 12], ['multi', 8], ['essay', 1], ['material', 1], ['composition', 1]];")],
+  ['变异67：isValidDraft 漏非选择题守卫', () => mut('utils/mock.js', '|| !q || !D.isActiveType(q.type)) return false;', '|| !q) return false;')],
+  ['变异68：views.js buildWrong 漏历史主观题 ID 过滤', () => mut('utils/views.js', 'const ids = C.activeStatIds(S, S.wrong);', 'const ids = Object.keys(S.wrong);')],
+
+  // 1.0.9.96-rework-1 旧主观题向后兼容计数 2 组反向变异
+  ['变异69：stars.js starCount 退回统计全部 true 键（幽灵标星数）', () => mut('utils/stars.js',
+    "    return stars[k] === true && (k.indexOf('q:') !== 0 || C.isActiveQuestionId(k.slice(2)));",
+    '    return stars[k] === true;')],
+  ['变异70：views.js buildGen doneMem 退回统计全部已背键（分子超分母）', () => mut('utils/views.js',
+    '    return S.gen.memorized[k] && q && D.isActiveType(q.type);',
+    '    return S.gen.memorized[k];')]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {

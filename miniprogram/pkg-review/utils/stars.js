@@ -27,7 +27,11 @@ function toggleStar(S, key) {
 
 function starCount(S) {
   const stars = (S && S.stars) || {};
-  return Object.keys(stars).filter(function (k) { return stars[k] === true; }).length;
+  // 旧主观题退出活跃池后，历史 S.stars 中的 q:<旧题ID> 仅作向后兼容留存，
+  // 不计入标星总数（与 starredQuestionIds / starred 速刷同源），概念卡/论断计数不变（M1/M5）
+  return Object.keys(stars).filter(function (k) {
+    return stars[k] === true && (k.indexOf('q:') !== 0 || C.isActiveQuestionId(k.slice(2)));
+  }).length;
 }
 
 function starredKeysOf(S, kind) {

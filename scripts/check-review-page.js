@@ -27,12 +27,14 @@ const GEN_JS = 'pkg-review/utils/gen.js';
 const BLITZ_JS = 'pkg-review/utils/blitz.js';
 const QUIZ_JS = 'pkg-review/utils/quiz.js';
 const STARS_JS = 'pkg-review/utils/stars.js';
+const DATA_INDEX = 'pkg-review/data/index.js';
+const DATA_META = 'pkg-review/data/meta.js';
 const CI_WXML = 'pages/classinfo/index.wxml';
 const CI_WXSS = 'pages/classinfo/index.wxss';
 const CI_JS = 'pages/classinfo/index.js';
 const MINE_WXML = 'pages/mine/index.wxml';
 const MINE_JS = 'pages/mine/index.js';
-const FILES = [WXML, WXSS, JS, VIEWS_JS, CORE_JS, MOCK_JS, GEN_JS, BLITZ_JS, QUIZ_JS, STARS_JS, CI_WXML, CI_WXSS, CI_JS, MINE_WXML, MINE_JS];
+const FILES = [WXML, WXSS, JS, VIEWS_JS, CORE_JS, MOCK_JS, GEN_JS, BLITZ_JS, QUIZ_JS, STARS_JS, DATA_INDEX, DATA_META, CI_WXML, CI_WXSS, CI_JS, MINE_WXML, MINE_JS];
 const stripCss = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
 /** 按选择器精确抽 CSS 块（锚点含选择器本身，防宽泛词代理假绿 M2） */
 function blockOf(src, sel) {
@@ -272,10 +274,32 @@ function audit(F) {
   chk(/this\.ui\.quizCh = ch \|\| 'ALL'; this\.ui\.quizType = type \|\| 'ALL'; this\.ui\.quizLevel = level \|\| 'ALL';/.test(js),
     '_startSession 成功组卷回写生效 quizCh/quizType/quizLevel（再来一组不串题）');
 
+  // ⑮ 1.0.9.96 纯选择题收敛静态契约（练习/模拟/类似题零主观题口径，背诵模块不变）
+  const dataIndexJs = F[DATA_INDEX] || '', dataMetaJs = F[DATA_META] || '';
+  chk(/const ACTIVE_TYPES = \['single', 'multi'\];/.test(dataIndexJs)
+    && /const QUESTIONS = RAW_QUESTIONS\.filter\(function \(q\) \{ return isActiveType\(q\.type\); \}\);/.test(dataIndexJs)
+    && /const GEN_ORDER = ACTIVE_TYPES\.slice\(\);/.test(dataIndexJs),
+  'data/index.js ACTIVE_TYPES 单一真源派生 QUESTIONS/GEN_ORDER');
+  chk(/const TYPE_LABEL = \{ single:"单选题（客观）", multi:"多选题（客观）" \};/.test(dataMetaJs),
+  'data/meta.js TYPE_LABEL 仅单选/多选');
+  chk(/const PLAN = \[\['single', 12\], \['multi', 8\]\];/.test(mockJs)
+    && /\|\| !q \|\| !D\.isActiveType\(q\.type\)\) return false;/.test(mockJs),
+  'mock.js PLAN 20 题纯选择题 + isValidDraft 非选择题 fail-closed');
+  chk(/pool = pool\.filter\(function \(q\) \{ return D\.isActiveType\(q\.type\); \}\);/.test(F[QUIZ_JS] || '')
+    && /C\.activeStatIds\(S, S\.wrong\)/.test(viewsJs),
+  'quiz.js 组卷纯选择题过滤 + views.js 错题统计向后兼容过滤');
+  chk(wxml.indexOf('论述、资料分析都是主观题') < 0
+    && wxml.indexOf('21 论述') < 0 && wxml.indexOf('23 作文') < 0
+    && wxml.indexOf('大类顺序固定 单选→多选→论述') < 0
+    && wxml.indexOf('仅保留单选题与多选题') >= 0
+    && wxml.indexOf('共 20 题') >= 0,
+  'WXML 练习/模拟/类似题口径收敛为纯选择题（背诵模块文案保留）');
+  chk(/全真模拟卷已生成（20 题，90 分钟）/.test(js), 'index.js 模拟卷开考提示 20 题');
+
   return bad;
 }
 
-console.log('===== 门禁 check-review-page（自习室呈现契约 + 69 组内存变异自证）=====');
+console.log('===== 门禁 check-review-page（自习室呈现契约 + 75 组内存变异自证）=====');
 function load() {
   const F = {};
   FILES.forEach((rel) => { F[rel] = read(rel); });
@@ -373,7 +397,15 @@ const MUTANTS = [
   ['变异66：_startSession 漏回写 quizCh/Type/Level', (f) => { f[JS] = f[JS].replace("    this.ui.quizCh = ch || 'ALL'; this.ui.quizType = type || 'ALL'; this.ui.quizLevel = level || 'ALL';\n", ''); }],
   ['变异67：validStateShape 漏检 options 类型', (f) => { f[STARS_JS] = f[STARS_JS].replace("          && (s.options === undefined || (Array.isArray(s.options) && s.options.every(function (o) { return typeof o === 'string'; })))\n", ''); }],
   ['变异68：validStateShape 漏检 answer 类型', (f) => { f[STARS_JS] = f[STARS_JS].replace("          && (s.answer === undefined || typeof s.answer === 'string');", '          && true;'); }],
-  ['变异69：validStateShape 漏检 wrong[].reasons 元素类型', (f) => { f[STARS_JS] = f[STARS_JS].replace("(x.reasons === undefined || (Array.isArray(x.reasons) && x.reasons.every(function (r) { return typeof r === 'string'; })))", '(x.reasons === undefined || Array.isArray(x.reasons))'); }]
+  ['变异69：validStateShape 漏检 wrong[].reasons 元素类型', (f) => { f[STARS_JS] = f[STARS_JS].replace("(x.reasons === undefined || (Array.isArray(x.reasons) && x.reasons.every(function (r) { return typeof r === 'string'; })))", '(x.reasons === undefined || Array.isArray(x.reasons))'); }],
+
+  // 1.0.9.96 纯选择题收敛新增 6 组变异
+  ['变异70：ACTIVE_TYPES 放回论述题', (f) => { f[DATA_INDEX] = f[DATA_INDEX].replace("const ACTIVE_TYPES = ['single', 'multi'];", "const ACTIVE_TYPES = ['single', 'multi', 'essay'];"); }],
+  ['变异71：QUESTIONS 出口漏过滤主观题', (f) => { f[DATA_INDEX] = f[DATA_INDEX].replace('const QUESTIONS = RAW_QUESTIONS.filter(function (q) { return isActiveType(q.type); });', 'const QUESTIONS = RAW_QUESTIONS;'); }],
+  ['变异72：TYPE_LABEL 放回主观题筛选项', (f) => { f[DATA_META] = f[DATA_META].replace('const TYPE_LABEL = { single:"单选题（客观）", multi:"多选题（客观）" };', 'const TYPE_LABEL = { single:"单选题（客观）", multi:"多选题（客观）", essay:"论述题（主观）" };'); }],
+  ['变异73：mock.js PLAN 放回主观题', (f) => { f[MOCK_JS] = f[MOCK_JS].replace("const PLAN = [['single', 12], ['multi', 8]];", "const PLAN = [['single', 12], ['multi', 8], ['essay', 1]];"); }],
+  ['变异74：WXML 模拟卷说明退回 23 题', (f) => { f[WXML] = f[WXML].replace('仅含选择题：单选题（12 题）→ 多选题（8 题），共 20 题', '21 论述 · 22 资料 · 23 作文'); }],
+  ['变异75：index.js 模拟卷 toast 退回 23 题', (f) => { f[JS] = f[JS].replace('全真模拟卷已生成（20 题，90 分钟）', '全真模拟卷已生成（23 题，90 分钟）'); }]
 ];
 console.log('── 反向变异自证（改坏必红）');
 MUTANTS.forEach(([name, make]) => {

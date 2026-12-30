@@ -24,7 +24,7 @@ function metricsOf(S, nowMs) {
   return {
     countdown: days > 0 ? days + ' 天' : (days === 0 ? '今天' : '已过期'),
     mastery: C.overallMastery(S) + '%',
-    done: Object.keys(S.qStats).filter(function (id) { return S.qStats[id].attempts > 0; }).length + ' / ' + C.allActivePool().length,
+    done: C.activeStatIds(S, S.qStats).filter(function (id) { return S.qStats[id].attempts > 0; }).length + ' / ' + C.allActivePool().length,
     wrong: C.wrongCount(S),
     star: ST.starCount(S)
   };
@@ -49,7 +49,7 @@ function weakestOf(S) {
 function buildHome(S, ui, nowMs) {
   const m = C.overallMastery(S);
   const totalPool = C.allActivePool().length;
-  const doneCnt = Object.keys(S.qStats).filter(function (id) { return S.qStats[id].attempts > 0; }).length;
+  const doneCnt = C.activeStatIds(S, S.qStats).filter(function (id) { return S.qStats[id].attempts > 0; }).length;
   const due = C.dueCount(S, nowMs), wr = C.wrongCount(S), sh = C.shakyCount(S);
   const weakest = weakestOf(S)[0];
   const srs = C.getAdaptiveIntervals(nowMs);
@@ -274,7 +274,12 @@ function buildGen(S, ui, uiGen) {
   G.gensure(S);
   const batch = G.gcurrentBatch(S, uiGen);
   const items = G.gOrderedItems(batch);
-  const doneMem = Object.keys(S.gen.memorized).filter(function (k) { return S.gen.memorized[k]; }).length;
+  // 旧主观题退出活跃池后，历史 S.gen.memorized 中的旧题 ID 仅作向后兼容留存，
+  // 不计入已背计数，保证 0 <= doneMem <= D.GEN_POOL.length（M1/M5）
+  const doneMem = Object.keys(S.gen.memorized).filter(function (k) {
+    const q = G.gqById(k);
+    return S.gen.memorized[k] && q && D.isActiveType(q.type);
+  }).length;
   const live = batch ? G.gLiveStat(batch, uiGen) : { total: 0, done: 0, right: 0 };
   const dist = D.GEN_ORDER.map(function (t) {
     const n = items.filter(function (x) { const q = G.gqById(x.id); return q && q.type === t; }).length;
@@ -317,7 +322,7 @@ function buildGen(S, ui, uiGen) {
   };
 }
 function buildWrong(S, ui, nowMs) {
-  const ids = Object.keys(S.wrong);
+  const ids = C.activeStatIds(S, S.wrong);
   const due = ids.filter(function (id) { return C.isDue(S.qStats[id], nowMs); });
   const all = ids.map(function (id) {
     const q = C.findAnyQuestion(id);
@@ -370,7 +375,7 @@ function buildWrong(S, ui, nowMs) {
 }
 function buildProgress(S, ui, nowMs) {
   const learned = D.CONCEPTS.filter(function (c) { return S.cardKnown[c.id] === true; }).length;
-  const doneQs = Object.keys(S.qStats).filter(function (id) { return S.qStats[id].attempts > 0; }).length;
+  const doneQs = C.activeStatIds(S, S.qStats).filter(function (id) { return S.qStats[id].attempts > 0; }).length;
   const weak = weakestOf(S).map(function (x) {
     const cm = C.conceptMastery(S, x.c.id), qm = C.questionMastery(S, x.c.id);
     return {

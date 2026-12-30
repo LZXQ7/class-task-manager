@@ -1,6 +1,7 @@
 /**
  * 自习室知识库统一出口（单一真源：data/*.js 由《习概期末复习助手.html》完整提取）。
- * 常量口径与源 HTML 完全一致：12 导航板块、18 章地图、5 类真实卷面题型、专题标签。
+ * 常量口径与源 HTML 完全一致：12 导航板块、18 章地图、专题标签；
+ * 2026-12-30 起答题与练习仅保留单选/多选（ACTIVE_TYPES 单一真源），原始题库保留供溯源。
  */
 const meta = require('./meta');
 const chapters = require('./chapters');
@@ -23,7 +24,11 @@ const FLOW = visual.FLOW;
 const TEMPLATES = visual.TEMPLATES;
 const ARCHIVES = archives.ARCHIVES;
 const UNVERIFIED = archives.UNVERIFIED;
-const QUESTIONS = questions.QUESTIONS;
+/* 答题与练习唯一活跃题型真源（2026-12-30：仅单选/多选，主观题退出练习链路） */
+const ACTIVE_TYPES = ['single', 'multi'];
+function isActiveType(t) { return ACTIVE_TYPES.indexOf(t) >= 0; }
+const RAW_QUESTIONS = questions.QUESTIONS;
+const QUESTIONS = RAW_QUESTIONS.filter(function (q) { return isActiveType(q.type); });
 const REF_QUESTIONS = refQuestions.REF_QUESTIONS;
 const GEN_QUESTIONS = genQuestions.GEN_QUESTIONS;
 
@@ -46,17 +51,14 @@ const CH_MAP = {};
 CHAPTERS.forEach(function (c) { CH_MAP[c.id] = c; });
 CH_MAP['C21'] = { id: 'C21', num: '考试总纲', title: '考试安排与口径更新', short: '题型与纠正', block: '通用' };
 
-const ACTIVE_GEN_TYPES = ['single', 'multi', 'essay', 'material', 'composition'];
-const GEN_ORDER = ['single', 'multi', 'essay', 'material', 'composition'];
-const GEN_TYPE = { single: '单选题', multi: '多选题', essay: '论述题', material: '资料分析', composition: '作文题' };
+const ACTIVE_GEN_TYPES = ACTIVE_TYPES.slice();
+const GEN_ORDER = ACTIVE_TYPES.slice();
+const GEN_TYPE = { single: '单选题', multi: '多选题' };
 const GEN_REQ = {
   single: '作答要求：选出唯一正确选项。',
-  multi: '作答要求：选出全部正确选项，多选、少选、错选均不得分。',
-  essay: '作答要求：按“总论断＋分点论证”写出 200—300 字论述，标序号（1、2、3、4），不要整段糊。',
-  material: '作答要求：资料分析为主观题，不设选项。先 30 秒判断材料落在哪一章，再结合材料分点作答，观点＋材料缺一不可，标序号。',
-  composition: '作答要求：自拟题目，总分总结构、观点明确、论证充分、语言规范，按规定字数成文；先写立意与分论点提纲。'
+  multi: '作答要求：选出全部正确选项，多选、少选、错选均不得分。'
 };
-const GEN_POOL = GEN_QUESTIONS.filter(function (q) { return GEN_ORDER.indexOf(q.type) >= 0; });
+const GEN_POOL = GEN_QUESTIONS.filter(function (q) { return isActiveType(q.type); });
 const TOPIC_LABEL = {
   1: '专题一｜导论（总纲）', 2: '专题二｜新时代（第一章）', 3: '专题三｜中国式现代化（第二章）',
   4: '专题四｜党的全面领导（第三章）', 5: '专题五｜以人民为中心（第四章）', 6: '专题六｜改革开放（第五章）',
@@ -69,6 +71,6 @@ const GEN_TAGS = Array.from(new Set(GEN_POOL.map(function (q) { return q.tag; })
 
 module.exports = {
   META, TYPE_LABEL, CHAPTERS, CONCEPTS, CLAIMS, CONFUSES, TIMELINE, COMPARE, FLOW,
-  TEMPLATES, ARCHIVES, UNVERIFIED, QUESTIONS, REF_QUESTIONS, GEN_QUESTIONS,
+  TEMPLATES, ARCHIVES, UNVERIFIED, ACTIVE_TYPES, isActiveType, QUESTIONS, RAW_QUESTIONS, REF_QUESTIONS, GEN_QUESTIONS,
   NAV, CH_MAP, ACTIVE_GEN_TYPES, GEN_ORDER, GEN_TYPE, GEN_REQ, GEN_POOL, TOPIC_LABEL, GEN_TAGS
 };

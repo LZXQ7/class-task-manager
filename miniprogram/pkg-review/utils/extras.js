@@ -66,7 +66,7 @@ function buildCheatSheet(S, nowMs) {
   D.TIMELINE.slice(0, 12).forEach(function (t) { lines.push('· ' + t.y + '：' + t.tag + '（' + t.desc.slice(0, 36) + '）'); });
   D.META.teacherRules.forEach(function (r, i) { lines.push((i + 1) + '. ' + r); });
   lines.push('');
-  const wrongIds = Object.keys(S.wrong);
+  const wrongIds = C.activeStatIds(S, S.wrong);
   lines.push('三、个人当前错题急救清单（共 ' + wrongIds.length + ' 道）');
   if (!wrongIds.length) lines.push('当前无错题记录，可先做一轮摸底或模考后再看个人错题清单。');
   wrongIds.slice(0, 18).forEach(function (id, i) {

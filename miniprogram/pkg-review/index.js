@@ -589,7 +589,7 @@ Page({
     this._startMockClock();
     this._saveMockDraft(false);
     this._render();
-    this._toast('全真模拟卷已生成（23 题，90 分钟），请开始作答！');
+    this._toast('全真模拟卷已生成（20 题，90 分钟），请开始作答！');
   },
   _gradeMock() {
     if (this._mockTimer) { clearInterval(this._mockTimer); this._mockTimer = null; }
