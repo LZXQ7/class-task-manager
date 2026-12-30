@@ -223,8 +223,8 @@ mutate('变异9 onRowTap 顺序模式不清撤回栈', 'js',
   'this._clearDefer();\n    const rows = this.data.rows.map((it, i) => (i === ri ? Object.assign({}, it, { done: !it.done }) : it));',
   'const rows = this.data.rows.map((it, i) => (i === ri ? Object.assign({}, it, { done: !it.done }) : it));');
 mutate('变异10 切源清结果不置 callout: null', 'js',
-  "leaderOn: false, swapMode: false, swapFirst: null, callout: null\n      });\n      this._clearDefer();",
-  "leaderOn: false, swapMode: false, swapFirst: null\n      });\n      this._clearDefer();");
+  "leaderOn: false, swapMode: false, swapFirst: null, callout: null\n      });\n      // 2026-12-30 每日巡检缺陷3：同步写空缓存，否则退出重进同数据源复活旧 rows（M1/M5）\n      this._save();\n      this._clearDefer();",
+  "leaderOn: false, swapMode: false, swapFirst: null\n      });\n      // 2026-12-30 每日巡检缺陷3：同步写空缓存，否则退出重进同数据源复活旧 rows（M1/M5）\n      this._save();\n      this._clearDefer();");
 mutate('变异11 切输出模式不置 callout: null', 'js',
   "leaderOn: false, swapMode: false, swapFirst: null, callout: null\n    });\n    this._clearDefer();\n  },\n\n  onGroupByChange",
   "leaderOn: false, swapMode: false, swapFirst: null\n    });\n    this._clearDefer();\n  },\n\n  onGroupByChange");

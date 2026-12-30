@@ -76,6 +76,9 @@ Page({
         leaderOn: !!last.leaderOn,
         hasResult: !!(last.outputMode === 'group' ? (last.groups || []).length : (last.rows || []).length)
       }, () => this._recomputeProgress());
+      // 2026-12-30 每日巡检缺陷3：记下缓存所属数据源，首次 onSourceChange 据此核对，
+      // 防别的数据源恢复的旧数字范围 rows 串进本源；旧缓存无 sourceLabel 时留空平滑兼容（M5）
+      this._restoredSourceLabel = last.sourceLabel ? String(last.sourceLabel) : '';
     }
   },
 
@@ -92,17 +95,25 @@ Page({
     this.setData({ sourceItems: d.items || [], sourceLabel: d.label || '' });
     // 2026-12-16：自定义区清空后 mode|label 不变，须靠 empty 标志判源失效（M5）
     const key = String(d.mode || '') + '|' + String(d.label || '') + '|' + (d.empty ? '0' : '1');
+    // 2026-12-30 每日巡检缺陷3：首次 change 与 onLoad 恢复缓存的 sourceLabel 核对（与抽奖同源），
+    // 仅当旧缓存有非空 sourceLabel 且不等于当前 label 时判不匹配，平滑兼容无该字段老缓存（M5）
+    const label = String(d.label || '');
+    const cacheMismatch = !this._sourceKey && this._restoredSourceLabel
+      && this._restoredSourceLabel !== label;
     // 2026-12-29 rework-1：反选/套用常用名单/模板由 d.reset 显式透传，与切源同源清空旧 rows/callout（M5）
-    if ((this._sourceKey && this._sourceKey !== key) || !!d.reset) {
+    if ((this._sourceKey && this._sourceKey !== key) || cacheMismatch || !!d.reset) {
       // 切班/切组/切数据源：结果与过滤态一并复位，杜绝旧结果串到新名单（M5）
       this.setData({
         rows: [], groups: [], rowsShown: [], groupsShown: [],
         doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false,
         leaderOn: false, swapMode: false, swapFirst: null, callout: null
       });
+      // 2026-12-30 每日巡检缺陷3：同步写空缓存，否则退出重进同数据源复活旧 rows（M1/M5）
+      this._save();
       this._clearDefer();
     }
     this._sourceKey = key;
+    this._restoredSourceLabel = null; // 仅首次核对，之后一律以 _sourceKey 为准
   },
 
   /** 进度与展示过滤从底层 rows/groups 派生，原序号 no/组序 title 与复制全文一字不动（M1/M5） */
@@ -309,7 +320,8 @@ Page({
       rows: this.data.rows,
       groups: this.data.groups,
       stampText: this.data.stampText,
-      leaderOn: this.data.leaderOn
+      leaderOn: this.data.leaderOn,
+      sourceLabel: this.data.sourceLabel
     });
   },
 

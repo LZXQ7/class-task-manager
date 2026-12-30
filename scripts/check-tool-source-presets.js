@@ -196,17 +196,19 @@ function judge(S) {
   const change = { detail: events[0].detail };
   const lotBody = methodBody(S.lot, 'onSourceChange');
   const shBody = methodBody(S.sh, 'onSourceChange');
-  p(!!lotBody && !!shBody, '双工具页 onSourceChange 方法体缺失');
+  const shSaveBody = methodBody(S.sh, '_save');
+  p(!!lotBody && !!shBody && !!shSaveBody, '双工具页 onSourceChange 或排序 _save 方法体缺失');
+  const shSave = function () { runMethod(shSaveBody, this, { rt }); };
   const lotCtx = {
     data: { rolling: false }, _sourceKey: '', _restoredSourceLabel: null,
     _stopRoll() {}, _recomputeRemaining() { this._remaining = this.data.sourceItems.length; },
     setData(patch) { Object.assign(this.data, patch); }
   };
-  const shCtx = { data: {}, _sourceKey: '', _clearDefer() {}, setData(patch) { Object.assign(this.data, patch); } };
-  runMethod(lotBody, lotCtx, {}, change);
-  runMethod(shBody, shCtx, {}, change);
-  runMethod(lotBody, lotCtx, {}, change);
-  runMethod(shBody, shCtx, {}, change);
+  const shCtx = { data: {}, _sourceKey: '', _clearDefer() {}, _save: shSave, setData(patch) { Object.assign(this.data, patch); } };
+  runMethod(lotBody, lotCtx, { rt }, change);
+  runMethod(shBody, shCtx, { rt }, change);
+  runMethod(lotBody, lotCtx, { rt }, change);
+  runMethod(shBody, shCtx, { rt }, change);
   const lotIds = lotCtx.data.sourceItems.map(x => x.id).join(',');
   const shIds = shCtx.data.sourceItems.map(x => x.id).join(',');
   p(lotIds === 'm:2,m:4' && shIds === 'm:2,m:4', '反选后抽奖/排序双页参与集合未同步受益');
@@ -227,8 +229,8 @@ function judge(S) {
   p(p2.events.length === 1 && p2.events[0].detail.items.length === 2,
     '套用预设未走 _emit 或候选数错误');
   const presetChange = { detail: p2.events[0].detail };
-  runMethod(lotBody, lotCtx, {}, presetChange);
-  runMethod(shBody, shCtx, {}, presetChange);
+  runMethod(lotBody, lotCtx, { rt }, presetChange);
+  runMethod(shBody, shCtx, { rt }, presetChange);
   p(lotCtx.data.sourceItems.length === 2 && shCtx.data.sourceItems.length === 2,
     '套用常用名单后抽奖/排序双页未同步');
   const cnt = p2.inst.data.presets.length;
@@ -247,17 +249,17 @@ function judge(S) {
   };
   const shCtx2 = {
     data: { rows: [{ no: 1 }], callout: { current: { no: 1 } }, hasResult: true },
-    _sourceKey: '', _clearDefer() {},
+    _sourceKey: '', _clearDefer() {}, _save: shSave,
     setData(patch) { Object.assign(this.data, patch); }
   };
   // 同标识、reset=false（模拟 onMemberTap 单点排除）：保留既有不清空旧结果行为
-  runMethod(lotBody, lotCtx2, {}, { detail: Object.assign({}, change.detail, { reset: false }) });
-  runMethod(shBody, shCtx2, {}, { detail: Object.assign({}, change.detail, { reset: false }) });
+  runMethod(lotBody, lotCtx2, { rt }, { detail: Object.assign({}, change.detail, { reset: false }) });
+  runMethod(shBody, shCtx2, { rt }, { detail: Object.assign({}, change.detail, { reset: false }) });
   p(lotCtx2.data.hasResult === true && shCtx2.data.hasResult === true,
     '单点排除不应清空旧结果（既有行为被破坏）');
   // 反选 reset=true：与切源同源清空旧 result/rounds/drawnIds/rows/callout
-  runMethod(lotBody, lotCtx2, {}, change);
-  runMethod(shBody, shCtx2, {}, change);
+  runMethod(lotBody, lotCtx2, { rt }, change);
+  runMethod(shBody, shCtx2, { rt }, change);
   p(lotCtx2.data.result.length === 0 && lotCtx2.data.rounds.length === 0
     && lotCtx2.data.drawnIds.length === 0 && lotCtx2.data.hasResult === false
     && shCtx2.data.rows.length === 0 && shCtx2.data.callout === null && shCtx2.data.hasResult === false,
@@ -279,6 +281,81 @@ function judge(S) {
   const p4 = mkInst(def, { mode: 'class', group: 'ALL', members: [], manualExcluded: {}, autoExcluded: {} });
   p4.inst.onInvertExcluded();
   p(p4.events.length === 0, '空组反选仍误发 change 清空双页结果');
+
+  /* ---- 2026-12-30 每日巡检缺陷3 回放：清空同步写空缓存 + 跨源恢复核对 ---- */
+  const lotLoadBody = methodBody(S.lot, 'onLoad');
+  const shLoadBody = methodBody(S.sh, 'onLoad');
+  const envPage = { rt, options: { classId: 7 }, theme: { mount() {} }, getApp: () => ({ globalData: { statusBarHeight: 20 } }) };
+  // 预置同班旧缓存：同 sourceLabel 下残留旧 drawnIds/result/rows
+  store[rt.STORE_LOTTERY] = {
+    classId: 7, result: [{ id: 'm:1', name: '示例成员01' }], history: [], rounds: [{ roundNo: 1 }],
+    drawnIds: ['m:1'], remaining: 0, stampText: '', sourceLabel: '组A'
+  };
+  store[rt.STORE_SHUFFLE] = {
+    classId: 7, outputMode: 'order', groupBy: 'count', groupValue: '4',
+    rows: [{ no: 1, name: '示例成员01' }], groups: [], stampText: '', leaderOn: false, sourceLabel: '组A'
+  };
+  const lotCtx3 = {
+    data: { classId: 7, rolling: false }, _sourceKey: '', _restoredSourceLabel: null,
+    _stopRoll() {}, _recomputeRemaining() {},
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
+  };
+  const shCtx3 = {
+    data: { classId: 7 }, _sourceKey: '', _restoredSourceLabel: null, _clearDefer() {}, _save: shSave,
+    _recomputeProgress() {}, setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
+  };
+  runMethod(lotLoadBody, lotCtx3, envPage, { classId: 7 });
+  runMethod(shLoadBody, shCtx3, envPage, { classId: 7 });
+  p(lotCtx3._restoredSourceLabel === '组A' && shCtx3._restoredSourceLabel === '组A',
+    'onLoad 未记下缓存所属 sourceLabel');
+  // 首次 change 到同 sourceLabel 且 reset=true（反选/套用常用名单）：清空内存态并同步写空缓存
+  const resetChange = { detail: Object.assign({}, change.detail, { label: '组A', reset: true }) };
+  runMethod(lotBody, lotCtx3, { rt }, resetChange);
+  runMethod(shBody, shCtx3, { rt }, resetChange);
+  const lastLot = rt.readLast(rt.STORE_LOTTERY, 7);
+  const lastSh = rt.readLast(rt.STORE_SHUFFLE, 7);
+  p(lastLot && lastLot.result.length === 0 && lastLot.drawnIds.length === 0
+      && lastLot.sourceLabel === '组A',
+    '抽奖 reset 清空未同步写空 STORE_LOTTERY 缓存');
+  p(lastSh && lastSh.rows.length === 0 && lastSh.groups.length === 0
+      && lastSh.sourceLabel === '组A',
+    '排序 reset 清空未同步写空 STORE_SHUFFLE 缓存（_save 未写 sourceLabel）');
+  // 退出重进同 sourceLabel 源：不得复活旧 drawnIds/hasResult/rows
+  const lotCtx4 = {
+    data: { classId: 7 }, _sourceKey: '', _restoredSourceLabel: null,
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
+  };
+  const shCtx4 = {
+    data: { classId: 7 }, _sourceKey: '', _restoredSourceLabel: null, _clearDefer() {}, _save: shSave,
+    _recomputeProgress() {}, setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
+  };
+  runMethod(lotLoadBody, lotCtx4, envPage, { classId: 7 });
+  runMethod(shLoadBody, shCtx4, envPage, { classId: 7 });
+  p(lotCtx4.data.hasResult === false && lotCtx4.data.drawnIds.length === 0
+      && lotCtx4.data.result.length === 0,
+    '抽奖 reset 后退出重进同 sourceLabel 仍复活旧 drawnIds/hasResult');
+  p(shCtx4.data.hasResult === false && shCtx4.data.rows.length === 0,
+    '排序 reset 后退出重进同 sourceLabel 仍复活旧 rows');
+  // 首次 change 到不同 sourceLabel（缓存=组A，当前=组B）：须凭 _restoredSourceLabel 判 cacheMismatch 清空旧 rows
+  const shCtx5 = {
+    data: { classId: 7, rows: [{ no: 1 }], hasResult: true }, _sourceKey: '', _restoredSourceLabel: '组A',
+    _clearDefer() {}, _save: shSave, _recomputeProgress() {},
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
+  };
+  runMethod(shBody, shCtx5, { rt }, { detail: { mode: 'class', label: '组B', items: [], empty: false } });
+  p(shCtx5.data.rows.length === 0 && shCtx5.data.hasResult === false,
+    '排序页首次跨源 change 未凭 _restoredSourceLabel 判 cacheMismatch 清空旧 rows');
+  p(rt.readLast(rt.STORE_SHUFFLE, 7).sourceLabel === '组B'
+      && rt.readLast(rt.STORE_SHUFFLE, 7).rows.length === 0,
+    '排序页跨源核对未同步写空缓存');
+  // 老缓存无 sourceLabel：_restoredSourceLabel 为空，首次同标识 change 不误清历史结果（平滑兼容）
+  const shCtx6 = {
+    data: { classId: 7, rows: [{ no: 1 }], hasResult: true }, _sourceKey: '', _restoredSourceLabel: '',
+    _clearDefer() {}, _save: shSave, setData(patch) { Object.assign(this.data, patch); }
+  };
+  runMethod(shBody, shCtx6, { rt }, { detail: { mode: 'class', label: '组B', items: [], empty: false } });
+  p(shCtx6.data.hasResult === true && shCtx6.data.rows.length === 1,
+    '老缓存无 sourceLabel 时被误判跨源清空（平滑兼容被破坏）');
 
   return out;
 }
@@ -324,8 +401,8 @@ mutate('变异11 _emit 不透传 reset 标志', 'js',
 mutate('变异12 抽奖页不响应 reset', 'lot',
   '|| cacheMismatch || !!d.reset)', '|| cacheMismatch)');
 mutate('变异13 排序页不响应 reset', 'sh',
-  'if ((this._sourceKey && this._sourceKey !== key) || !!d.reset) {',
-  'if (this._sourceKey && this._sourceKey !== key) {');
+  'if ((this._sourceKey && this._sourceKey !== key) || cacheMismatch || !!d.reset) {',
+  'if ((this._sourceKey && this._sourceKey !== key) || cacheMismatch) {');
 mutate('变异14 addPreset 放行纯分隔符空名单', 'rt',
   'if (!t || parseCustom(t).length === 0)', 'if (!t)');
 mutate('变异15 normalizePresets 放行空预设', 'rt',
@@ -340,6 +417,22 @@ mutate('变异18 删除预设漏下标校验', 'js',
   "      const i = Number(raw) || 0;\n      const next = rt.deletePreset");
 mutate('变异19 空组反选误弹成功', 'js',
   'if (r.invertedCount === 0) {', 'if (false) {');
+// 2026-12-30 每日巡检缺陷3：清空写缓存 + 跨源核对反向变异
+mutate('变异20 抽奖清空漏写空缓存', 'lot',
+  "      rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {\n        result: [], history: [], rounds: [], drawnIds: [], remaining: 0, stampText: '', sourceLabel: label\n      });",
+  '      /* 清空未写缓存 */');
+mutate('变异21 排序 _save 漏写 sourceLabel', 'sh',
+  '      leaderOn: this.data.leaderOn,\n      sourceLabel: this.data.sourceLabel',
+  '      leaderOn: this.data.leaderOn');
+mutate('变异22 排序 onLoad 漏记 _restoredSourceLabel', 'sh',
+  "      this._restoredSourceLabel = last.sourceLabel ? String(last.sourceLabel) : '';",
+  '      /* 未记缓存源 */');
+mutate('变异23 排序 onSourceChange 漏判 cacheMismatch', 'sh',
+  '    const cacheMismatch = !this._sourceKey && this._restoredSourceLabel\n      && this._restoredSourceLabel !== label;',
+  '    const cacheMismatch = false;');
+mutate('变异24 排序清空漏写空缓存', 'sh',
+  '      this._save();\n      this._clearDefer();',
+  '      this._clearDefer();');
 
 console.log(failed === 0 ? '✅ check-tool-source-presets 全部通过' : '❌ check-tool-source-presets 失败 ' + failed + ' 项');
 process.exit(failed === 0 ? 0 : 1);

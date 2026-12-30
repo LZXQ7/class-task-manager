@@ -102,6 +102,10 @@ Page({
     if ((this._sourceKey && this._sourceKey !== key) || cacheMismatch || !!d.reset) {
       this.setData({ result: [], history: [], rounds: [], roundGroups: [], roundLabel: '',
         allRoundCount: 0, drawnIds: [], remaining: 0, stampText: '', hasResult: false });
+      // 2026-12-30 每日巡检缺陷3：内存态清空同步写空缓存，否则退出重进同 sourceLabel 源会复活旧 drawnIds/hasResult（M1/M5）
+      rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {
+        result: [], history: [], rounds: [], drawnIds: [], remaining: 0, stampText: '', sourceLabel: label
+      });
     }
     this._sourceKey = key;
     this._restoredSourceLabel = null; // 仅首次核对，之后一律以 _sourceKey 为准

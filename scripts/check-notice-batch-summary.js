@@ -233,6 +233,30 @@ function judge(S) {
     p(clips0.length === 0 && toasts0.length === 1 && toasts0[0].indexOf('没有通知') >= 0,
       'onCopyBatchSummary 0 条未拒绝复制旧汇总');
   }
+
+  /* ---- 2026-12-30 每日巡检缺陷2 回放：onShow 切班同步收敛真源与顶栏计数 ---- */
+  const onShowBody = methodBody(S.js, 'onShow');
+  const syncCountsBody = methodBody(S.js, '_syncCounts');
+  p(!!onShowBody && !!syncCountsBody, 'onShow / _syncCounts 方法体缺失');
+  if (onShowBody && syncCountsBody) {
+    const ctx = {
+      _viewClassId: 11, _loadGen: 3, _onlyStarred: true, _starSet: { 1: true },
+      _all: LIST.map((x) => Object.assign({}, x, { acked: false, isPublisher: false, forMe: true })),
+      _readKeep: { 1: true }, _retriedOnce: true, _passed: 4,
+      data: { filters: FILTERS, filterCounts: { all: 2 }, unreadCount: 2 },
+      setData(patch) { Object.assign(this.data, patch); },
+      _syncCounts() { runMethod(syncCountsBody, this, { isUnreadForMe: isUnread }); },
+      load() { this._loaded = true; }
+    };
+    runMethod(onShowBody, ctx, { getApp: () => ({ globalData: { viewClassId: 22 } }) });
+    p(ctx._all.length === 0 && Object.keys(ctx._readKeep).length === 0
+        && ctx._retriedOnce === false && ctx._passed === 0,
+      'onShow 切班未同步清空 _all/_readKeep/_retriedOnce/_passed');
+    p(ctx.data.unreadCount === 0 && ctx.data.filterCounts.all === 0,
+      'onShow 切班未调用 _syncCounts 清零顶栏未读计数');
+    p(ctx._loaded === true && ctx._loadGen === 4 && ctx._onlyStarred === false,
+      'onShow 切班未递增代次并进入 load()');
+  }
   return out;
 }
 
@@ -279,6 +303,13 @@ mutate('变异13 复制改回读过期 filterSummaryText', 'js',
 mutate('变异14 onReadAll 漏同步摘要条', 'js',
   'this.setData(Object.assign({ list: rows }, this._deriveSummary(rows, this.data.activeFilter, this.data.onlyUnread, this.data.keyword)), () => this._restackSoon());\n        this._syncCounts();',
   'this.setData({ list: rows }, () => this._restackSoon());\n        this._syncCounts();');
+// 2026-12-30 每日巡检缺陷2：onShow 切班状态收敛反向变异
+mutate('变异15 onShow 切班漏清 _all', 'js', '      this._all = [];\n', '');
+mutate('变异16 onShow 切班漏清 _readKeep', 'js', '      this._readKeep = {};\n', '');
+mutate('变异17 onShow 切班漏复位 _retriedOnce', 'js', '      this._retriedOnce = false;\n', '');
+mutate('变异18 onShow 切班漏复位 _passed', 'js', '      this._passed = 0;\n', '');
+mutate('变异19 onShow 切班漏调 _syncCounts', 'js',
+  '      this._syncCounts();\n      this.load();', '      this.load();');
 
 console.log(failed === 0 ? '✅ check-notice-batch-summary 全部通过' : '❌ check-notice-batch-summary 失败 ' + failed + ' 项');
 process.exit(failed === 0 ? 0 : 1);

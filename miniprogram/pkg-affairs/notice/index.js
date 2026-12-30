@@ -271,6 +271,13 @@ Page({
       this.setData({ ackDetailShow: false, ackDetailCanCopy: false, ackDetailId: 0, ackDetailFull: false, ackSearchKw: '', ackHasSearch: false, ackSearchHits: [], ackSearchCount: 0 });
       // 2026-12-29 rework-1：切班即刻清空旧列表与摘要条，杜绝异步重拉前跨班复制泄露 A 班内容（M3/M5）
       this.setData({ viewClassId: gView, viewClassName: '', navTitle: '通知', onlyStarred: false, list: [], hasActiveFilter: false, filterDesc: '', filterSummaryText: '' });
+      // 2026-12-30 每日巡检缺陷2：同步收敛 _all/_readKeep/_retriedOnce/_passed 与顶栏未读计数，
+      // 否则 load() 以旧班 _all 误判 hasContent=true（闪假空态、失败不自动重试、筛选/已读串旧班）(M1/M3/M5)
+      this._all = [];
+      this._readKeep = {};
+      this._retriedOnce = false;
+      this._passed = 0;
+      this._syncCounts();
       this.load();
     }
   },

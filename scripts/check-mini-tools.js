@@ -387,6 +387,10 @@ function judge(X) {
   const lotSrcBlock = methodBlock(X.lotJs, 'onSourceChange');
   expect(/if \(this\.data\.rolling\)/.test(lotSrcBlock) && /this\._stopRoll\(\)/.test(lotSrcBlock),
     'lotSourceStopRoll', p);
+  const lotWrites = [];
+  const rtSpy = Object.assign({}, rt, {
+    writeLast: (key, cid, payload) => lotWrites.push({ key, cid, payload })
+  });
   const staleCtx = {
     data: { rolling: true, sourceItems: [], sourceLabel: '', result: [{ id: 'old' }],
       history: [{ id: 'old' }], drawnIds: ['old'], remaining: 3, stampText: '旧', hasResult: true },
@@ -396,11 +400,14 @@ function judge(X) {
   };
   staleCtx._restoredSourceLabel = 'A组名单';
   callMethod(X.lotJs, 'onSourceChange', staleCtx,
-    { detail: { mode: 'class', label: '全体名单', items: [{ id: 1 }] } });
+    { detail: { mode: 'class', label: '全体名单', items: [{ id: 1 }] } }, { rt: rtSpy });
   expect(staleCtx._stopped === true && staleCtx.data.rolling === false
     && staleCtx.data.result.length === 0 && staleCtx.data.history.length === 0
     && staleCtx.data.drawnIds.length === 0 && staleCtx.data.remaining === 0
     && staleCtx.data.stampText === '' && staleCtx.data.hasResult === false, 'lotSourceCacheReset', p);
+  expect(lotWrites.length === 1 && lotWrites[0].key === rt.STORE_LOTTERY
+    && lotWrites[0].payload.drawnIds.length === 0 && lotWrites[0].payload.result.length === 0
+    && lotWrites[0].payload.sourceLabel === '全体名单', 'lotSourceCacheWrite', p);
   const sameCtx = {
     data: { rolling: false, sourceItems: [], sourceLabel: '', result: [{ id: 'keep' }],
       history: [], drawnIds: [], remaining: 1, stampText: '今', hasResult: true },
@@ -410,8 +417,9 @@ function judge(X) {
   };
   sameCtx._restoredSourceLabel = '全体名单';
   callMethod(X.lotJs, 'onSourceChange', sameCtx,
-    { detail: { mode: 'class', label: '全体名单', items: [] } });
-  expect(sameCtx.data.hasResult === true && sameCtx.data.result[0].id === 'keep' && sameCtx._stopped !== true,
+    { detail: { mode: 'class', label: '全体名单', items: [] } }, { rt: rtSpy });
+  expect(sameCtx.data.hasResult === true && sameCtx.data.result[0].id === 'keep'
+    && sameCtx._stopped !== true && lotWrites.length === 1,
     'lotSourceCacheKept', p);
   return p;
 }
@@ -569,6 +577,10 @@ mutate('切源不再中止在途滚动（旧源结果写进新源）',
 mutate('切源不再核对恢复缓存的数据源（跨源串池）',
   { lotJs: S.lotJs.replace('&& this._restoredSourceLabel !== label;', '&& false;') },
   'lotSourceCacheReset');
+mutate('抽奖清空不再同步写空缓存（退出重进复活旧 drawnIds）',
+  { lotJs: S.lotJs.replace(
+    "      rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {\n        result: [], history: [], rounds: [], drawnIds: [], remaining: 0, stampText: '', sourceLabel: label\n      });", '') },
+  'lotSourceCacheWrite');
 
 console.log('\n通过=' + pass + ' 漏放=' + miss + ' 主判据失败=' + problems.length);
 process.exit(problems.length || miss ? 1 : 0);

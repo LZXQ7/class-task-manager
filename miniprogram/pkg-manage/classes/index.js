@@ -137,12 +137,27 @@ Page({
     const p = (app && app.globalData && app.globalData.profile) || null;
     const isSuper = !!(app && app.isSuper && app.isSuper());
     const groupX = !!(p && p.groupTag === 'X');
+    const prevSuper = !!this.data.isSuper;
+    const prevClassId = this._myClassId;
+    const myClassId = (p && p.classId) || 1;
+    this._myClassId = myClassId;
     this.setData({
       isSuper,
       isCounselor: groupX,
       canCross: isSuper || groupX,
       canCreate: isSuper || groupX,
       canDelete: isSuper || groupX
+    }, () => {
+      // 冷启动 authChecked=false 时 onLoad 先 _load()，回包 isSuper=false 跳过 _loadStaff()；
+      // app.ready() 就绪把 isSuper 翻真后须补拉教职工，否则顶部教职工筛选恒空（M1/M5）
+      if (!prevSuper && isSuper && !(this.data.staffList || []).length) this._loadStaff();
+      // profile 就绪后本班 classId 变化，按新身份重算只读全量 isMine 并刷新展示视图（M1/M5）
+      if (this._allClasses && prevClassId != null && Number(myClassId) !== Number(prevClassId)) {
+        this._allClasses = this._allClasses.map(c => Object.assign({}, c, {
+          isMine: Number(c.id) === Number(myClassId)
+        }));
+        this.setData({ allClasses: this._allClasses }, () => this._applyFilter());
+      }
     });
     if (!this._roleSynced && app && app.globalData && !app.globalData.authChecked && typeof app.ready === 'function') {
       this._roleSynced = true;
@@ -156,6 +171,7 @@ Page({
       .then((list) => {
         const app = getApp();
         const myClassId = (app.globalData.profile && app.globalData.profile.classId) || 1;
+        this._myClassId = myClassId;
         this._allClasses = util.sortClasses(list).map(c => Object.assign({}, c, {
           isMine: Number(c.id) === Number(myClassId)
         }));

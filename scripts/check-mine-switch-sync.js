@@ -123,6 +123,26 @@ function replayReady(src, opts) {
   return { bad, patches };
 }
 
+/** 真跑 load() 方法体，核验统计缓存键按 profile.classId 分域（2026-12-30 每日巡检缺陷1） */
+async function replayStatsKey(src, profile) {
+  const body = methodBody(src, 'load');
+  if (!body) return { bad: ['load 方法体抽不到'], keys: [] };
+  const keys = [];
+  const app = { globalData: { profile } };
+  const wx = {
+    getStorageSync: (k) => { keys.push(k); return null; },
+    setStorageSync: (k) => keys.push(k)
+  };
+  const api = { dutyMyStats: () => Promise.resolve({ termCount: 1 }) };
+  const self = { data: { isCounselor: false }, setData() {} };
+  const fn = new Function('getApp', 'wx', 'api', 'return function(force){' + body + '\n};')(
+    () => app, wx, api
+  );
+  fn.call(self, false);
+  await Promise.resolve();
+  return { bad: [], keys };
+}
+
 async function fails(src) {
   const out = [];
   const a = await replay(src, { id: 9, groupTag: 'X', position: '辅导员' }, { text: '辅导员', tier: 'X' });
@@ -133,6 +153,21 @@ async function fails(src) {
   const d = replayReady(src, { profile: { id: 21, groupTag: 'A' }, roleTag: { text: '成员', tier: 'A' }, isSuper: false, canSchedule: false });
   out.push.apply(out, c.bad.map((m) => '冷启动超管/排班员：' + m));
   out.push.apply(out, d.bad.map((m) => '冷启动普通成员：' + m));
+  const k1 = await replayStatsKey(src, { id: 42, classId: 42 });
+  const k2 = await replayStatsKey(src, { id: 42, classId: 7 });
+  const k3 = await replayStatsKey(src, { id: 42, class_id: 7 });
+  if (k1.bad.length || k2.bad.length || k3.bad.length) out.push('load 统计缓存键方法体缺失');
+  else {
+    if (!k1.keys.length || k1.keys.some((k) => k !== 'mnStats:42:42')) {
+      out.push('统计缓存键未按驼峰 classId 拼装（应 mnStats:42:42，实际 ' + k1.keys.join(',') + '）');
+    }
+    if (!k2.keys.length || k2.keys.some((k) => k !== 'mnStats:7:42')) {
+      out.push('统计缓存键未按 classId 分域（应 mnStats:7:42）');
+    }
+    if (!k3.keys.length || k3.keys.some((k) => k !== 'mnStats:7:42')) {
+      out.push('统计缓存键未兼容旧 class_id 兜底');
+    }
+  }
   return out;
 }
 
@@ -152,7 +187,10 @@ async function fails(src) {
     ['变异6：ready 回调去掉 selfTag/selfTier', '          selfTag: this._selfRoleTag().text,\n          selfTier: this._selfRoleTag().tier\n', ''],
     ['变异7：ready setData 回调去掉 this.load()', '          selfTier: this._selfRoleTag().tier\n        }, this._feeFlags()), () => this.load());', '          selfTier: this._selfRoleTag().tier\n        }, this._feeFlags()));'],
     ['变异8：ready 回调 cs 真漏 _loadAiSetting()', '          this._loadPending();\n          this._loadAiSetting();', '          this._loadPending();'],
-    ['变异9：ready 回调 s 真漏 _loadTestAccounts()', '        if (s) this._loadTestAccounts();', '']
+    ['变异9：ready 回调 s 真漏 _loadTestAccounts()', '        if (s) this._loadTestAccounts();', ''],
+    ['变异10：统计缓存键退回不存在的 class_id',
+      "('mnStats:' + Number(p.classId || p.class_id || 0) + ':' + p.id)",
+      "('mnStats:' + p.class_id + ':' + p.id)"]
   ];
   for (const [name, from, to] of MUTANTS) {
     if (SRC.indexOf(from) < 0) { fail++; console.log('  [NG] ' + name + ' => 变异锚点缺失'); continue; }

@@ -223,6 +223,48 @@ function judge(S) {
     runMethod(staffBody, c2, { classesView: v, wx, util });
     p(clips.length === 2 && clips[1].indexOf('ABCD1234') >= 0, 'onCopyStaffCodeGuide 未写入邀请话术');
   }
+
+  /* ---- 2026-12-30 每日巡检缺陷4 回放：冷启动异步身份就绪补拉教职工 + 本班 isMine 重算 ---- */
+  const loadBody = methodBody(S.js, '_load');
+  const roleBody = methodBody(S.js, '_syncRole');
+  p(!!loadBody && !!roleBody, '_load / _syncRole 方法体缺失');
+  if (loadBody && roleBody) {
+    const staffCalls = [], filterCalls = [];
+    let superNow = false, readyCb = null;
+    const app = {
+      globalData: { profile: null, authChecked: false },
+      isSuper: () => superNow,
+      ready: () => ({ then: (cb) => { readyCb = cb; return { catch: () => {} }; }, catch: () => {} })
+    };
+    const ctx = {
+      data: { isSuper: false, staffList: [], staffFilterId: 0, classKw: '' },
+      setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); },
+      _loadStaff() { staffCalls.push(true); },
+      _applyFilter() { filterCalls.push(true); },
+      _syncRole() { runMethod(roleBody, this, { getApp: () => app }); }
+    };
+    const api = { classList: () => syncThen([{ id: 1, name: '一班' }, { id: 7, name: '七班' }]) };
+    const util = { sortClasses: (l) => l };
+    // 冷启动 onLoad 先 _load()：profile 为空 → myClassId=1、isSuper=false 跳过 _loadStaff
+    runMethod(loadBody, ctx, { getApp: () => app, api, util });
+    p(ctx._myClassId === 1 && ctx._allClasses[0].isMine === true
+        && ctx._allClasses[1].isMine === false && staffCalls.length === 0,
+      '_load 冷启动基线或 _myClassId 记录错误');
+    // onShow 先按未就绪身份同步（挂 ready 回调）
+    runMethod(roleBody, ctx, { getApp: () => app });
+    p(typeof readyCb === 'function', '_syncRole 未在 authChecked=false 时挂 app.ready() 补刷');
+    // app.ready() 就绪：profile 到达 classId=7、isSuper 翻真
+    staffCalls.length = 0; filterCalls.length = 0;
+    superNow = true;
+    app.globalData.authChecked = true;
+    app.globalData.profile = { id: 42, classId: 7 };
+    if (typeof readyCb === 'function') readyCb();
+    p(ctx.data.isSuper === true && staffCalls.length === 1,
+      '_syncRole 身份翻真后未补调 _loadStaff()');
+    p(ctx._allClasses[0].isMine === false && ctx._allClasses[1].isMine === true
+        && ctx.data.allClasses[1].isMine === true && filterCalls.length === 1,
+      '_syncRole 本班 classId 变化后未重算 _allClasses/allClasses isMine 并重跑 _applyFilter()');
+  }
   return out;
 }
 
@@ -274,6 +316,13 @@ mutate('变异13 新建绑班多选改回遍历 classes', 'wxml',
 mutate('变异14 行内绑班编辑器改回遍历 classes', 'wxml',
   'wx:for="{{allClasses}}"\n              wx:for-item="c"',
   'wx:for="{{classes}}"\n              wx:for-item="c"');
+// 2026-12-30 每日巡检缺陷4：冷启动异步身份就绪补刷反向变异
+mutate('变异15 _syncRole 身份翻真漏补拉教职工', 'js',
+  '      if (!prevSuper && isSuper && !(this.data.staffList || []).length) this._loadStaff();', '');
+mutate('变异16 _syncRole 漏重算 isMine', 'js',
+  '        this._allClasses = this._allClasses.map(c => Object.assign({}, c, {\n          isMine: Number(c.id) === Number(myClassId)\n        }));', '');
+mutate('变异17 _load 回包漏记 _myClassId 基线', 'js',
+  '        this._myClassId = myClassId;\n', '');
 
 console.log(failed === 0 ? '✅ check-classes-view 全部通过' : '❌ check-classes-view 失败 ' + failed + ' 项');
 process.exit(failed === 0 ? 0 : 1);

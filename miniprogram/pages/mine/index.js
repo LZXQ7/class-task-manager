@@ -334,7 +334,9 @@ Page({
     }
     const app = getApp();
     const p = app.globalData.profile || null;
-    const cacheKey = p ? ('mnStats:' + p.class_id + ':' + p.id) : '';
+    // profile 仅含驼峰 classId（cloudfunctions/auth 下发），旧写法读 class_id 恒 undefined
+    // 致所有账号共用 mnStats:undefined:<id> 缓存键（M3/M5）；统一按 classId 分域
+    const cacheKey = p ? ('mnStats:' + Number(p.classId || p.class_id || 0) + ':' + p.id) : '';
     if (cacheKey) {
       const cached = wx.getStorageSync(cacheKey);
       if (cached && cached.termCount != null) {
