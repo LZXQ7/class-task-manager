@@ -460,11 +460,18 @@
 .cd-picker.placeholder {
   color: var(--text-3);
 }
+/* 倒数日弹层底部操作条：让开原生悬浮 tabBar（占位 98rpx）+ 底部安全区。
+   .sheet-footer 已自带 padding: 20rpx 32rpx 0（上/左右留白 + 上边框），
+   底部让位由本内容自声明，故左右不再叠加 32rpx（防按钮偏窄）。
+   双行兼容：前一行老引擎回退，后一行 max(env, 32px) 兜底安卓无安全区机型；
+   写法与 components/duty-sheet/index.wxss .ds-foot / pages/home/index.wxss .ci-foot 同源。 */
 .f-actions {
   display: flex;
   gap: 20rpx;
   align-items: stretch;
-  padding: 16rpx 32rpx 32rpx;
+  padding: 16rpx 0 32rpx;
+  padding-bottom: calc(114rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(114rpx + max(env(safe-area-inset-bottom), 32px));
 }
 .f-cancel,
 .f-save,
