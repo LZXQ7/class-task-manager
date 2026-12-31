@@ -492,12 +492,25 @@ function incomingOf(shifts, week) {
  * @param {object} d duty 行（需含 session_id / day_of_week / period / class_date）
  * @param {object} shifts week.loadSessionShifts() 的结果
  * @param {number} wk 该 duty 行**自己**的周次（不是当前周！）
+ * @param {object} [cfg] 可选 class 配置；与 cal 同时传入时按 classDateOf 匹配调休后真实日期
+ * @param {object} [cal] 可选 week.loadCalendar() 结果；缺失时回落旧 actualDow 口径（向后兼容）
  */
-function dutySlotOf(d, shifts, wk) {
+function dutySlotOf(d, shifts, wk, cfg, cal) {
   const base = resolveSlot(d.session_id, d.day_of_week, d.period, wk, shifts);
-  const actualDow = weekdayOf(String(d.class_date).slice(0, 10));
-  const inc = incomingOf(shifts, wk).find(o =>
-    Number(o.sessionId) === Number(d.session_id) && Number(o.toDay) === Number(actualDow));
+  const date = String(d.class_date || '').slice(0, 10);
+  const actualDow = weekdayOf(date);
+  // 2026-12-31：与写入侧 common/schedule-core.js manualSlotOf 同源——法定节假日调休周
+  // （cal.shiftFrom，如周三 10-07 调休至周六 10-10）叠加跨周调入到周三的补课时，
+  // duty 行 class_date 的 weekdayOf=6 与课表 toDay=3 恒不等，按 actualDow 匹配必失配；
+  // 传入 cfg && cal 时改按 classDateOf(cfg, wk, toDay, cal) === date 匹配真实上课日期。
+  // 未传 cfg/cal 时保持旧 actualDow 回落，兼容旧调用与既有门禁三参回放。
+  const inc = incomingOf(shifts, wk).find(o => {
+    if (Number(o.sessionId) !== Number(d.session_id)) return false;
+    if (cfg && cal) {
+      return !!date && classDateOf(cfg, wk, Number(o.toDay) || Number(d.day_of_week), cal) === date;
+    }
+    return Number(o.toDay) === Number(actualDow);
+  });
   // 2026-12-31：先按 actualDow 匹配本周跨周调入，命中即返回补课落位（含临时教室）。
   // 旧实现先 `if (!base) return null`，当本周原课 OFF / 调出（resolveSlot 为 null）
   // 但另有别的周同一课次跨周调入到本周时，会把这条补课值日行的展示落位直接丢弃，

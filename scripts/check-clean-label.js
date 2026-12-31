@@ -210,6 +210,11 @@ else bad('auth.login 没回传 remindBlock（「我的」页拿不到失效状�
     const pool = {
       query: (sql, args) => {
         if (/FROM duty/.test(sql)) { dates.push(String(args[0])); return Promise.resolve([o.rows || dutyRows]); }
+        // 2026-12-31：remindDuty 按 class_id 缓存 cfg 传给 dutySlotOf，桩补班级配置行，
+        // 与真 week.getConfig 契约对齐（否则 class 表空行会让 getConfig 抛「未初始化」）。
+        if (/FROM [`']?class[`']? WHERE id/.test(sql) || /FROM class_config/.test(sql)) {
+          return Promise.resolve([[{ id: 1, term_start: '2026-09-07', total_weeks: 20, period_time: [] }]]);
+        }
         stmts.push({ sql: String(sql), args: args || [] });
         return Promise.resolve([{ affectedRows: 1 }]);
       }

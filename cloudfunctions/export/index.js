@@ -47,9 +47,13 @@ const routes = {
       );
       // 临时调课后的真实节次：duty 表不含节次，得解析才准。
       // 2026-11-11 跨周值日随课搬移 ⇒ 用 dutySlotOf（shift 挂在源周，裸 resolveSlot 查不到）。
-      const shifts = await week.loadSessionShifts(pool, classId);
+      // 2026-12-31：并行取回校历，补传 cfg/cal 以匹配法定调休周叠加跨周补课。
+      const [shifts, cal] = await Promise.all([
+        week.loadSessionShifts(pool, classId),
+        week.loadCalendar(pool)
+      ]);
       rows.forEach((d) => {
-        const slot = week.dutySlotOf(d, shifts, wk);
+        const slot = week.dutySlotOf(d, shifts, wk, cfg, cal);
         if (!slot) return;
         d.period = slot.period;
         // 2026-12-17：本周临时教室优先，导出 CSV 与课表/值日页同源

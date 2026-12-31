@@ -46,6 +46,7 @@ async function deriveMyDuties(pool, classId, memberId) {
   const cfg = await week.getConfig(pool, classId);
   const periods = week.periodMap(cfg);
   const shifts = await week.loadSessionShifts(pool, classId);   // P1-5：补传班级，避免扫全表
+  const cal = await week.loadCalendar(pool);   // 60s 热缓存，供 dutySlotOf 匹配调休周真实日期
   const [rows] = await pool.query(
     `SELECT d.id, d.session_id, d.class_date, d.week, d.status,
             s.kind AS sessionKind, s.day_of_week, s.period, s.group_scope,
@@ -64,7 +65,8 @@ async function deriveMyDuties(pool, classId, memberId) {
     const status = week.effectiveStatus(d, periods);
     if (dutyBucket(status) === 'other') continue; // 换走的行不计入本人值日
     // 2026-11-11：跨周调课随课搬到目标周的值日行，shift 仍挂在源周 key ⇒ dutySlotOf
-    const slot = week.dutySlotOf(d, shifts, d.week)
+    // 2026-12-31：补传 cfg/cal，匹配法定调休周叠加跨周补课的真实上课日期
+    const slot = week.dutySlotOf(d, shifts, d.week, cfg, cal)
       || { day: d.day_of_week, period: d.period };
     list.push({
       id: d.id,
@@ -103,6 +105,7 @@ const routes = {
       // 临时调课：某节课这一周可能被取消或挪到别的日子 / 节次。
       // duty 表只存日期，节次与星期都要靠 resolveSlot 解析才准。
       const shifts = await week.loadSessionShifts(pool, classId);   // 按班取，避免别班的调课串进来
+      const cal = await week.loadCalendar(pool);   // 2026-12-31：供 dutySlotOf 匹配法定调休周（下方 mainTasks 复用）
 
       // P1-5：班级名已含在 week.getConfig 的返回值里（SELECT * FROM class），
       // 原「再查一次 class 表」是重复查询，直接复用 cfg.name。
@@ -124,7 +127,7 @@ const routes = {
       if (todayRow) {
         const d = todayRow;
         // 2026-11-11：跨周调课随课搬到目标周的值日行，shift 仍挂在源周 key ⇒ dutySlotOf
-        const slot = week.dutySlotOf(d, shifts, d.week)
+        const slot = week.dutySlotOf(d, shifts, d.week, cfg, cal)
           || { day: d.day_of_week, period: d.period };
         // 同伴
         const [peers] = await pool.query(
@@ -158,7 +161,7 @@ const routes = {
         const tomorrowRow = myDutyRows.find(r => String(r.class_date).slice(0, 10) === tomorrow);
         if (tomorrowRow) {
           const d = tomorrowRow;
-          const slot = week.dutySlotOf(d, shifts, d.week)
+          const slot = week.dutySlotOf(d, shifts, d.week, cfg, cal)
             || { day: d.day_of_week, period: d.period };
           const [peers] = await pool.query(
             `SELECT m.name, m.group_tag FROM duty d JOIN member m ON m.id = d.member_id
@@ -198,7 +201,7 @@ const routes = {
         );
         if (nRows.length) {
           const d = nRows[0];
-          const slot = week.dutySlotOf(d, shifts, d.week)
+          const slot = week.dutySlotOf(d, shifts, d.week, cfg, cal)
             || { day: d.day_of_week, period: d.period };
           const [peers] = await pool.query(
             `SELECT m.name, m.group_tag FROM duty d JOIN member m ON m.id = d.member_id
@@ -265,17 +268,16 @@ const routes = {
       // ⚠️ 必须按 `s.class_id` 过滤（v0.7.32 问题①）：`course`/`session` 在 migrate-multiclass.sql
       //    里加了 class_id，别班也各有自己的课表。这里曾漏掉该条件 ⇒ 首页「今日/明日课次」
       //    把**所有班**的课次混在一起（当时只有 示例班级A 有课，于是人人看到 示例班级A 的课表）。
-      /* P1-5：第一批并行 —— 课次与校历互不依赖。 */
+      /* P1-5：校历 cal 已在上方取回（60s 缓存），直接复用，不重复查库。 */
       const mainTasks = [
         pool.query(
           `SELECT s.id, s.day_of_week, s.period, s.week_rule, s.weeks, s.group_scope, c.name, c.room, c.teacher
              FROM session s JOIN course c ON c.id = s.course_id
             WHERE s.class_id = ? AND s.kind <> 'CLEAN'
             ORDER BY s.day_of_week, s.period`, [classId]
-        ).then(r => r[0]),
-        week.loadCalendar(pool)
+        ).then(r => r[0])
       ];
-      const [sessions, cal] = await Promise.all(mainTasks);
+      const [sessions] = await Promise.all(mainTasks);
       const myTag = me.group_tag;
 
       /**
@@ -526,8 +528,9 @@ const routes = {
       /* v1.0.8.72：详情加载加速 —— 原实现 7-10 次 DB 往返**全串行**（用户反馈「点开很慢」）。
          第一批 4 项互相独立（班级配置 / 主记录 / 调课表 / 操作日志），改 Promise.all 并行；
          peers 与 reassign 依赖主记录 d，放第二批。鉴权 getContext 在路由层，不在这里。 */
-      const [cfgResult, rowsResult, shiftsResult, logsResult, clsResult] = await Promise.all([
+      const [cfgResult, calResult, rowsResult, shiftsResult, logsResult, clsResult] = await Promise.all([
         week.getConfig(pool, classId),
+        week.loadCalendar(pool),
         pool.query(
           `SELECT d.*, s.day_of_week, s.period, s.group_scope, s.week_rule, s.kind AS sessionKind,
                   c.name AS courseName, c.room, c.teacher,
@@ -549,6 +552,7 @@ const routes = {
         pool.query('SELECT name FROM `class` WHERE id = ?', [classId])
       ]);
       const cfg = cfgResult;
+      const cal = calResult;
       const rows = rowsResult[0];
       const logs = logsResult[0];
       const className = (clsResult[0] && clsResult[0][0] && clsResult[0][0].name) || '';
@@ -558,7 +562,7 @@ const routes = {
       // 临时调课后的真实落位（节次可能变了；duty 表里没有节次这一列）
       // 2026-11-11：跨周搬移行用 dutySlotOf 反查补课格，裸 resolveSlot 会退回源周节次
       // 2026-11-20：调课表已在上批并行取回，shiftsResult 直接复用，不再单独 await
-      const slot = week.dutySlotOf(d, shiftsResult, d.week)
+      const slot = week.dutySlotOf(d, shiftsResult, d.week, cfg, cal)
         || { day: d.day_of_week, period: d.period };
       // 第二批：peers 依赖 d.session_id/week，与上面的结果无依赖但只能现在查
       const [peers] = await pool.query(

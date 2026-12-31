@@ -130,9 +130,10 @@ async function testShiftScope() {
 
   /* ============ ③ 接线层：全部按班传 classId ============ */
   console.log('── ③ 接线层（loadSessionShifts 全量按班）');
+  // 2026-12-31：包含 Promise.all 数组内并行的调用（仍须按班传 classId）
   const callLines = SCHED.split('\n')
     .map((l, i) => ({ l, n: i + 1 }))
-    .filter(x => /await week\.loadSessionShifts\(/.test(x.l));
+    .filter(x => /week\.loadSessionShifts\(/.test(x.l));
   check(callLines.length === 10, 'schedule 10 处业务调用 loadSessionShifts（现 ' + callLines.length + ' 处）');
   check(callLines.every(x => /loadSessionShifts\((pool|conn|db),\s*classId\)/.test(x.l)),
     'schedule 全部 10 处均按班传 classId（第 ' + callLines.map(x => x.n).join(',') + ' 行）');
@@ -228,8 +229,8 @@ async function testShiftScope() {
   /* ============ ⑥ 反向变异自证（4 处缺陷逐项退回必红） ============ */
   console.log('── ⑥ 跨周调入闭环反向变异自证');
   const weekBroken = loadModule(WEEK.replace(
-    '  const base = resolveSlot(d.session_id, d.day_of_week, d.period, wk, shifts);\n  const actualDow',
-    '  const base = resolveSlot(d.session_id, d.day_of_week, d.period, wk, shifts);\n  if (!base) return null;\n  const actualDow'
+    '  const base = resolveSlot(d.session_id, d.day_of_week, d.period, wk, shifts);\n  const date =',
+    '  const base = resolveSlot(d.session_id, d.day_of_week, d.period, wk, shifts);\n  if (!base) return null;\n  const date ='
   ), 'week-broken.js', {});
   check(weekBroken.dutySlotOf(dutyRowInc, incOffPlus, 7) === null,
     '变异被抓：dutySlotOf 退回先判 if(!base) return null → 原课 OFF 时丢弃补课落位');

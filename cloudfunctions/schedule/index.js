@@ -1213,7 +1213,7 @@ async function toDraftIfPublished(pool, wk, classId) {
  * 解析一次，否则值日页会显示「老时间」。日期不用在这里改：class_date 已经
  * 在写入调课时同步改过了。
  */
-async function loadWeekDuties(pool, wk, shifts, classId) {
+async function loadWeekDuties(pool, wk, shifts, classId, cfg, cal) {
   const [rows] = await pool.query(
     `       SELECT d.id, d.session_id, d.week, d.class_date, d.member_id, d.status, d.source, d.done_at,
               s.day_of_week, s.period, s.group_scope, s.kind AS sessionKind,
@@ -1236,7 +1236,8 @@ async function loadWeekDuties(pool, wk, shifts, classId) {
   return rows.map((d) => {
     // 2026-11-11：跨周调课搬过来的值日行，session_shift 仍挂在源周 key，
     // 裸 resolveSlot(目标周) 查不到会退回原星期 / 节次 ⇒ 必须用 dutySlotOf。
-    const slot = week.dutySlotOf(d, shifts, wk);
+    // 2026-12-31：补传 cfg/cal 以匹配法定调休周叠加跨周补课的真实上课日期。
+    const slot = week.dutySlotOf(d, shifts, wk, cfg, cal);
     if (!slot) return d;
     // 2026-12-17：仅换教室时日期/节次不变，但要把生效教室带下去给值日详情展示
     const roomPatch = slot.roomChanged
@@ -1482,8 +1483,11 @@ const routes = {
       if (!admin && !published) {
         return { status: 'DRAFT', unpublished: true, days: [], warnings: [] };
       }
-      const shifts = await week.loadSessionShifts(pool, classId);
-      const rows = await loadWeekDuties(pool, wk, shifts, classId);
+      const [shifts, cal] = await Promise.all([
+        week.loadSessionShifts(pool, classId),
+        week.loadCalendar(pool)
+      ]);
+      const rows = await loadWeekDuties(pool, wk, shifts, classId, cfg, cal);
       const dayMap = {};
       rows.forEach(d => {
         const date = String(d.class_date).slice(0, 10);
@@ -1556,7 +1560,7 @@ const routes = {
       });
 
       // 本周已排值日（换出的不计入：这些人已经不再负责该课次）
-      const duties = (await loadWeekDuties(pool, wk, shifts, classId)).filter(d => d.status !== 'SWAPPED_OUT');
+      const duties = (await loadWeekDuties(pool, wk, shifts, classId, cfg, cal)).filter(d => d.status !== 'SWAPPED_OUT');
       // 2026-12-31：按 `${session_id}#${date}` 精确归组课次日期（向后兼容无日期兜底）。
       // 旧实现只按 session_id 归组，同一课次本周既有常规课又有跨周调入补课时，
       // 会把常规课已排的人复制显示到补课格（两格 filled 相同）。

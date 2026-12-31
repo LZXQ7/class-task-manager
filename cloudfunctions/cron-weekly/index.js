@@ -581,7 +581,7 @@ async function remindDuty(pool, when) {
   const date = isToday ? week.todayStr() : week.fmtDate(new Date(Date.now() + DAY_MS));
   const lead = isToday ? '今天' : '明天';
   const [rows] = await pool.query(
-    `SELECT d.id, d.week, m.id AS memberId, m.openid, m.name,
+    `SELECT d.id, d.week, d.class_id AS classId, m.id AS memberId, m.openid, m.name,
             s.id AS sessionId, s.day_of_week, s.period, s.kind AS sessionKind,
             c.name AS courseName, c.room AS room
        FROM duty d
@@ -594,12 +594,18 @@ async function remindDuty(pool, when) {
     [date]
   );
   // 2026-12-17：订阅提醒里的教室也要跟随本周临时换教室（与课表/值日/导出同源）
-  const shifts = await week.loadSessionShifts(pool);
+  // 2026-12-31：并行取回公共校历 cal，并按 class_id 缓存 cfg 传给 dutySlotOf，
+  // 以匹配法定调休周叠加跨周补课的真实上课日期（与写入侧 manualSlotOf 同源）。
+  const [shifts, cal] = await Promise.all([
+    week.loadSessionShifts(pool),
+    week.loadCalendar(pool)
+  ]);
   if (!rows.length) return { when, date, receivers: 0, sent: 0, refused: 0, failed: 0 };
+  const cfgByClass = new Map();
 
   // 按 openid 聚合：一个人当天可能既上课值日、又要打扫 410
   const byOpenid = new Map();
-  rows.forEach((r) => {
+  for (const r of rows) {
     const cur = byOpenid.get(r.openid) || { name: r.name, memberIds: [], items: [], courses: [], cleanCourses: [] };
     if (!cur.memberIds.includes(Number(r.memberId))) cur.memberIds.push(Number(r.memberId));
     if (r.sessionKind === 'CLEAN') {
@@ -615,9 +621,11 @@ async function remindDuty(pool, when) {
     } else {
       // 「第2节410」= 具体课次 + 教室。教室字段（course.room）可能为空 ——
       // 空着就只写节次，不允许拿课程名去顶（课名另有「课程名称」那一格，不必重复）。
+      const cid = Number(r.classId) || 1;
+      if (!cfgByClass.has(cid)) cfgByClass.set(cid, await week.getConfig(pool, cid));
       const slot = week.dutySlotOf(
         { session_id: r.sessionId, day_of_week: r.day_of_week, period: r.period, class_date: date },
-        shifts, r.week
+        shifts, r.week, cfgByClass.get(cid), cal
       );
       const room = (slot && slot.roomChanged)
         ? String(slot.toRoom).trim()
@@ -626,7 +634,7 @@ async function remindDuty(pool, when) {
       if (r.courseName) cur.courses.push(r.courseName);
     }
     byOpenid.set(r.openid, cur);
-  });
+  }
 
   const f = REMIND_FIELDS;
   let sent = 0, refused = 0, failed = 0;
