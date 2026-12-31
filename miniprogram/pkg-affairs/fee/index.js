@@ -98,6 +98,9 @@ Page({
       { key: 'with', text: '有凭证' },
       { key: 'without', text: '无凭证' }
     ],
+    /* 2026-12-31 方案2：支出用途构成统计（默认收起、只读整数分派生，切班复位收起） */
+    feeCategoryOpen: false,
+    feeCategory: { totalCents: 0, totalText: '0', totalCount: 0, rows: [] },
     feeSummaryText: ''
   },
 
@@ -239,8 +242,13 @@ Page({
     const v = String(voucher == null ? 'all' : voucher);
     const byVoucher = v === 'all' ? list : list.filter(r => v === 'with' ? feeMoney.hasVoucher(r) : !feeMoney.hasVoucher(r));
     const kw = String(keyword || '').trim().toLowerCase();
+    /* 2026-12-31 方案2 rework：点类别回填的 key 经 normalizeNoteKey 剥离标点/空白/量词，
+       与原始子串 indexOf 同源匹配（key 非空才启用），保证点任意非禁用类别均准确筛出该类全部记录；
+       普通关键词搜索仍走原子串/经手人逻辑，向后兼容（M1 单一真源）。 */
+    const normKw = feeMoney.normalizeNoteKey(kw);
     const matched = kw ? byVoucher.filter((r) =>
       String(r.note || '').toLowerCase().indexOf(kw) >= 0 ||
+      (!!normKw && String(feeMoney.normalizeNoteKey(r.note)).indexOf(normKw) >= 0) ||
       String(r.operatorName || '').toLowerCase().indexOf(kw) >= 0 ||
       ms.matchName(r.operatorName, kw)
     ) : byVoucher;
@@ -308,6 +316,8 @@ Page({
          不污染 feeClass/feeMonthOpen 真源（M5）。 */
       feeRankedRows: feeMoney.sortByAmountDesc(matched),
       feeHandler: handler,
+      /* 2026-12-31 方案2：支出用途构成与当前筛选 matched 同源，整数分守恒 */
+      feeCategory: feeMoney.byNoteCategorySummary(matched),
       /* 只读摘要：全期对账 + 当前凭证筛选态，随每次重算同步刷新 */
       feeSummaryText: feeMoney.reconcileSummary(fund).text + ' ｜ ' + feeMoney.voucherSummary(fund.records, voucher).text
     };
@@ -422,6 +432,7 @@ Page({
     // 2026-12-09：切班复位月度折叠态（默认只展最近 1 月）
     this.setData({ feeViewClassId: id, feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month', feeAmountRank: false });
     this.setData({ feeHandlerOpen: {} });
+    this.setData({ feeCategoryOpen: false });
     this._clearMiniFocus();
     this._loadFee(true);
   },
@@ -429,6 +440,7 @@ Page({
   onTypeSwitch() {
     this.setData({ feeType: 'class', feeView: 'list', feeViewAnim: 'vp-anim', feeAmount: '', feeNote: '', feeImages: [], feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month', feeAmountRank: false });
     this.setData({ feeHandlerOpen: {} });
+    this.setData({ feeCategoryOpen: false });
     this._clearMiniFocus();
     this._syncActive();
     if (getApp().track) getApp().track.action('fee_open', 'class');
@@ -586,6 +598,34 @@ Page({
       success: () => util.toast('当前明细已复制'),
       fail: (e) => {
         console.error('[fee] 复制当前明细失败', e && (e.errMsg || e.stack) ? (e.errMsg || e.stack) : e);
+        util.toast('复制失败，请重试');
+      }
+    });
+  },
+  /** 2026-12-31 方案2：支出构成折叠/展开（默认收起，切班复位） */
+  onFeeCategoryToggle() {
+    this.setData({ feeCategoryOpen: !this.data.feeCategoryOpen });
+  },
+  /** 2026-12-31 方案2：点类别回填 feeSearch 筛出对应明细与凭证；归并「其他」/空备注仅查看 */
+  onFeeCategoryTap(e) {
+    const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    const key = String(ds.key || '');
+    if (ds.disabled === '1' || !key) {
+      util.toast('该类别包含多个用途，仅可查看');
+      return;
+    }
+    this.setData({ feeSearch: key, feeHandlerOpen: {} }, () => this._refreshGroups());
+    this._clearMiniFocus();
+  },
+  /** 2026-12-31 方案2：复制支出构成公示（脱敏、零外链、空返回空串） */
+  onFeeCategoryCopy() {
+    const text = feeMoney.categoryCopyText(this.data.feeCategory, '班费');
+    if (!text) { util.toast('暂无可复制的支出构成'); return; }
+    wx.setClipboardData({
+      data: text,
+      success: () => util.toast('支出构成已复制'),
+      fail: (e) => {
+        console.error('[fee] 复制支出构成失败', e && (e.errMsg || e.stack) ? (e.errMsg || e.stack) : e);
         util.toast('复制失败，请重试');
       }
     });

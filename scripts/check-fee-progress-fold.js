@@ -138,8 +138,11 @@ function fails(S) {
   if (refresh2 && deriveBody && foldBody2) {
     // 2026-12-16 方案3：_deriveGroups 新增第三参 voucher（默认 all），回放签名同步
     // 1.0.9.67：经手人姓名拼音首字母命中复用 member-search 单一真源，回放注入真源。
-    const derive = new Function('ms', 'return function(records, keyword, voucher){' + deriveBody + '\n};')(
-      require(path.join(ROOT, 'miniprogram/utils/member-search.js')));
+    // 2026-12-31 方案2 rework：_deriveGroups 新增 feeMoney.normalizeNoteKey 同源匹配，
+    // 回放注入真实 fee-money.js 单一真源（含 hasVoucher / normalizeNoteKey），断言不变。
+    const derive = new Function('ms', 'feeMoney', 'return function(records, keyword, voucher){' + deriveBody + '\n};')(
+      require(path.join(ROOT, 'miniprogram/utils/member-search.js')),
+      require(path.join(ROOT, 'miniprogram/pkg-affairs/utils/fee-money.js')));
     // 2026-12-16 方案3：_refreshGroups 同步刷新只读汇总摘要，回放注入 feeMoney 单一真源替身
     const feeMoneyStub = {
       reconcileSummary: () => ({ text: '' }),
@@ -151,7 +154,9 @@ function fails(S) {
       // 2026-12-19 方案②：按人汇总替身（断言不变，真函数由 check-fee-handler-summary 真跑）
       byHandlerSummary: () => ({ totalCents: 0, totalText: '0', totalCount: 0, rows: [] }),
       // 2026-12-26 方案2：大额排行替身（真函数由 check-fee-amount-rank 真跑）
-      sortByAmountDesc: (r) => Array.isArray(r) ? r : []
+      sortByAmountDesc: (r) => Array.isArray(r) ? r : [],
+      // 2026-12-31 方案2：支出构成替身（真函数由 check-fee-category-summary 真跑）
+      byNoteCategorySummary: () => ({ totalCents: 0, totalText: '0', totalCount: 0, rows: [] })
     };
     const runRefresh = new Function('feeMoney', 'return function(){' + refresh2 + '\n};')(feeMoneyStub);
     const runFold = new Function('return function(e){' + foldBody2 + '\n};')();

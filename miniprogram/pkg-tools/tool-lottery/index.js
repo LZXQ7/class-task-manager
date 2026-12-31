@@ -38,7 +38,11 @@ Page({
     drawnIds: [],
     remaining: 0,
     stampText: '',
-    hasResult: false
+    hasResult: false,
+    /* 2026-12-31 方案3：极速直出开关（默认关保留滚动仪式感）+ 剩余候选速查（页内态不落 storage） */
+    fastDraw: false,
+    remainingShow: false,
+    remainingNames: []
   },
 
   onLoad(options) {
@@ -88,7 +92,7 @@ Page({
       this._stopRoll();
       this.setData({ rolling: false });
     }
-    this.setData({ sourceItems: d.items || [], sourceLabel: d.label || '' });
+    this.setData({ sourceItems: d.items || [], sourceLabel: d.label || '', remainingShow: false });
     // 2026-12-16：自定义区清空后 mode|label 不变，须靠 empty 标志判源失效（M5）
     const key = String(d.mode || '') + '|' + String(d.label || '') + '|' + (d.empty ? '0' : '1');
     // 数据源一变，上一份奖池/中奖记录立即失效：不让 A 班的已抽名单串到 B 班（M5）。
@@ -116,14 +120,13 @@ Page({
   /** 剩余候选 = 当前名单扣除已抽 id（不放回口径）；sourceItems 与 drawnIds 是唯一真源（M1/M5） */
   _recomputeRemaining() {
     const items = this.data.sourceItems || [];
-    if (!this.data.noRepeat) {
-      this.setData({ remaining: items.length });
-      return;
-    }
     const drawn = {};
-    (this.data.drawnIds || []).forEach((id) => { drawn[id] = true; });
-    const remaining = items.filter((it) => !drawn[it.id]).length;
-    this.setData({ remaining });
+    (this.data.drawnIds || []).forEach((id) => { drawn[String(id)] = true; });
+    const left = this.data.noRepeat ? items.filter((it) => !drawn[String(it.id)]) : items.slice();
+    this.setData({
+      remaining: left.length,
+      remainingNames: left.map((it) => String((it && it.name) || '')).filter(Boolean)
+    });
   },
 
   /** 人数上限：与 − / ＋ 步进按钮同一口径，避免两套上限（M1） */
@@ -175,6 +178,56 @@ Page({
     this.setData({ noRepeat: !!(e && e.detail && e.detail.value) }, () => this._recomputeRemaining());
   },
 
+  /** 2026-12-31 方案3：极速直出开关（默认关） */
+  onFastDrawChange(e) {
+    if (this.data.rolling) return;
+    this.setData({ fastDraw: !!(e && e.detail && e.detail.value) });
+  },
+  /** 2026-12-31 方案3：剩余候选 N 人折叠/展开（页内态，不落 storage） */
+  onRemainingToggle() {
+    this.setData({ remainingShow: !this.data.remainingShow });
+  },
+  /** 2026-12-31 方案3：单人弃权替补（仅替换本轮第 idx 位，原中奖者保留不放回标记） */
+  onReplaceWinner(e) {
+    if (this.data.rolling || !this.data.hasResult) return;
+    const rawIdx = ((e && e.currentTarget && e.currentTarget.dataset) || {}).idx;
+    const okIdx = rawIdx != null && rawIdx !== '' && typeof rawIdx !== 'boolean'
+      && /^\d+$/.test(String(rawIdx).trim());
+    const idx = okIdx ? Number(String(rawIdx).trim()) : -1;
+    const inst = this.selectComponent('#toolSource');
+    const items = (inst && inst.getItems()) || this.data.sourceItems || [];
+    const res = rt.replaceLotteryWinner(this.data.rounds || [], this.data.drawnIds || [], items, this.data.noRepeat, idx);
+    if (!res) {
+      wx.showToast({ title: '剩余候选不足，无法替补', icon: 'none' });
+      return;
+    }
+    const last = res.rounds[res.rounds.length - 1];
+    const result = ((last && last.winners) || []).map((w, i) => Object.assign({ key: 'cur_' + i }, w));
+    this.setData({
+      result,
+      rounds: res.rounds,
+      roundGroups: res.groups,
+      history: res.history,
+      allRoundCount: res.rounds.length,
+      drawnIds: res.drawnIds,
+      remaining: res.remaining,
+      hasResult: true
+    }, () => {
+      this._recomputeRemaining();
+      rt.vibrate();
+      rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {
+        result: this.data.result,
+        history: this.data.history,
+        rounds: this.data.rounds,
+        drawnIds: this.data.drawnIds,
+        remaining: this.data.remaining,
+        stampText: this.data.stampText,
+        sourceLabel: this.data.sourceLabel
+      });
+    });
+    wx.showToast({ title: '已换一位：' + res.winner.name, icon: 'none' });
+  },
+
   _stopRoll() {
     if (this._rollTimer) {
       clearInterval(this._rollTimer);
@@ -206,6 +259,11 @@ Page({
     }
     this._stopRoll();
     this.setData({ rolling: true, rollName: pool[0].name, hasResult: false });
+    // 2026-12-31 方案3：极速直出跳过 SLOW_DOWN 滚动定时器直接定格（_finishDraw 内含轻震动）
+    if (this.data.fastDraw) {
+      this._finishDraw(items);
+      return;
+    }
     this._rollTimer = setInterval(() => {
       const p = pool.length ? pool : items;
       this.setData({ rollName: p[Math.floor(Math.random() * p.length)].name });
@@ -295,7 +353,7 @@ Page({
   onResetPool() {
     if (this.data.rolling) return;
     this.setData({ result: [], history: [], rounds: [], roundGroups: [], roundLabel: '',
-      allRoundCount: 0, drawnIds: [], remaining: 0, stampText: '', hasResult: false }, () => this._recomputeRemaining());
+      allRoundCount: 0, drawnIds: [], remaining: 0, stampText: '', hasResult: false, remainingShow: false }, () => this._recomputeRemaining());
     rt.writeLast(rt.STORE_LOTTERY, this.data.classId, {
       result: [], history: [], rounds: [], drawnIds: [], remaining: 0, stampText: '', sourceLabel: this.data.sourceLabel
     });

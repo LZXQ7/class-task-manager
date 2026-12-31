@@ -76,6 +76,40 @@ function sortByLoad(items, hints) {
 }
 
 /**
+ * 2026-12-31 方案1：选人弹层可选置顶 + 本周未排直选（双页同源只读展示层）
+ * ------------------------------------------------------------
+ * 对标 Jira/Linear 指派器「可用优先置顶 + 空搜索直出推荐」与排班换班「仅看本周空闲」。
+ * 保留 sortByLoad 签名与行为一字不动（既有门禁锚点），另起纯函数派生直点列表：
+ *   - 可选成员（!disabled）严格置顶、不可选（请假/跨组/已在本课）沉底；
+ *   - 同组内按本周已排次数升序稳排（原下标保序），不改入参；
+ *   - filterMode: unassigned（本周 0 次且可选）/ available（全部可选）/ all（全班）；
+ *   - 返回 { list, counts: { unassigned, available, all } }，供三态轻胶囊与计数。
+ */
+function derivePickerQuickList(items, hints, filterMode) {
+  /* 过滤/跳过 null 或 undefined 空元素，防 weekOf(it) 裸读 it.id 抛 TypeError 崩溃（M3） */
+  const arr = (Array.isArray(items) ? items : []).filter((it) => it != null);
+  const h = hints || {};
+  const weekOf = (it) => Number((h[it.id] || {}).week) || 0;
+  const counts = { unassigned: 0, available: 0, all: arr.length };
+  arr.forEach((it) => {
+    if (it && !it.disabled) {
+      counts.available += 1;
+      if (weekOf(it) === 0) counts.unassigned += 1;
+    }
+  });
+  const mode = ['unassigned', 'available', 'all'].indexOf(filterMode) >= 0 ? filterMode : 'unassigned';
+  const list = arr.map((it, i) => ({
+    it, i, w: weekOf(it), off: !!it.disabled
+  })).filter((x) => {
+    if (mode === 'all') return true;
+    if (x.off) return false;
+    return mode === 'available' ? true : x.w === 0;
+  }).sort((a, b) => (Number(a.off) - Number(b.off)) || (a.w - b.w) || (a.i - b.i))
+    .map((x) => x.it);
+  return { list, counts };
+}
+
+/**
  * 按人查排（2026-12-21 方案3 · 双页同源只读展示层）
  * ------------------------------------------------------------
  * 对标 Jira/Linear 看板按负责人过滤 + Notion/Airtable 视图过滤不改源：
@@ -251,5 +285,5 @@ function deriveBoardConflicts(daysRaw, kind) {
 }
 
 module.exports = {
-  slotNeed, deriveGaps, loadHints, hintSub, sortByLoad, filterBoardByPerson, deriveWorkload, deriveBoardConflicts
+  slotNeed, deriveGaps, loadHints, hintSub, sortByLoad, derivePickerQuickList, filterBoardByPerson, deriveWorkload, deriveBoardConflicts
 };

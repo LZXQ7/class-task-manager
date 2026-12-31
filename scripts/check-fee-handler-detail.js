@@ -45,7 +45,8 @@ function fails(S) {
 
   // 静态锁：页面展开态与复位
   need(js.indexOf('feeHandlerOpen: {}') >= 0, '缺按人展开态初值');
-  need((js.match(/feeHandlerOpen: \{\}/g) || []).length >= 7, '切班/切类型/搜索/凭证/切月复位不全');
+  need(['onFeeClassPick', 'onTypeSwitch', 'onFeeSearchInput', 'onFeeSearchClear', 'onFeeVoucher', 'onFeeViewSwitch', 'onFeeCategoryTap']
+    .every(fn => new RegExp(fn + '[\\s\\S]{0,400}feeHandlerOpen: \\{\\}').test(js)), '切班/切类型/搜索/凭证/切月/点类复位不全');
   need(js.indexOf('onFeeHandlerTap(e)') >= 0 && js.indexOf('onFeeHandlerCopy(e)') >= 0, '缺展开/复制处理器');
   need(js.indexOf('handler.rows.forEach((row) => { row.open = !!hOpen[row.name]; });') >= 0,
     '展开态未由 _refreshGroups 单一真源按 feeHandlerOpen 派生');

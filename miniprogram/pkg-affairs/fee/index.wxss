@@ -336,3 +336,44 @@
   font-size: 23rpx;
   line-height: 34rpx;
 }
+/* 2026-12-31 方案2：支出用途构成（默认收起，点类筛查 + 脱敏公示复制） */
+.fee-cat {
+  margin-top: 16rpx;
+  border-radius: 20rpx;
+  background: var(--fill-soft);
+  overflow: hidden;
+}
+.fee-cat-head {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx 20rpx;
+}
+.fee-cat-t { flex: none; font-size: 24rpx; font-weight: 600; color: var(--text-1); }
+.fee-cat-sum { flex: 1; min-width: 0; font-size: 22rpx; color: var(--text-2); }
+.fee-cat-copy {
+  flex: none;
+  padding: 8rpx 16rpx;
+  border: 1rpx solid var(--brand-disable);
+  border-radius: 24rpx;
+  color: var(--brand);
+  font-size: 22rpx;
+  line-height: 32rpx;
+}
+.fee-cat-arrow {
+  flex: none;
+  font-size: 30rpx;
+  color: var(--text-3);
+  transform: rotate(90deg);
+}
+.fee-cat-arrow.on { transform: rotate(-90deg); }
+.fee-cat-body { padding: 0 20rpx 16rpx; }
+.fee-cat-empty { padding: 16rpx 0; font-size: 22rpx; color: var(--text-3); }
+.fee-cat-row { padding: 12rpx 0; border-top: 1rpx solid var(--line-1); }
+.fee-cat-row.off { opacity: 0.6; }
+.fee-cat-top { display: flex; align-items: center; gap: 12rpx; }
+.fee-cat-name { flex: 1; min-width: 0; font-size: 24rpx; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fee-cat-cnt { flex: none; font-size: 21rpx; color: var(--text-3); }
+.fee-cat-amt { flex: none; font-size: 24rpx; font-weight: 600; color: var(--text-1); }
+.fee-cat-bar { height: 8rpx; margin-top: 8rpx; border-radius: 8rpx; background: var(--bg-fill); overflow: hidden; }
+.fee-cat-fill { height: 100%; border-radius: 8rpx; background: var(--brand); }

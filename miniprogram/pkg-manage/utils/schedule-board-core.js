@@ -37,6 +37,14 @@ function initData(extra) {
     busy: false, swipeCls: '',
     pickerShow: false, pickerTitle: '', pickerMode: 'ADD',
     pickerSession: null, pickerCount: 0, pickerItems: [],
+    // 2026-12-31 方案1：选人弹层可选置顶 + 本周未排直选（仅 ADD/REASSIGN 启用，SWAP 隐藏）
+    pickerQuickMode: 'unassigned', pickerQuickList: [],
+    pickerQuickCounts: { unassigned: 0, available: 0, all: 0 },
+    pickerQuickModes: [
+      { key: 'unassigned', text: '本周未排' },
+      { key: 'available', text: '可选' },
+      { key: 'all', text: '全部' }
+    ],
     kw: '', list: [], submitting: false
   }, extra || {});
 }
@@ -112,10 +120,12 @@ function openPicker(page, mode, date, sessionId, rowId, cfg) {
     // 供 filterPicker 按课次/分组提示过滤；两处 sub 必须同源，否则过滤与高亮漂移（M1）。
     page.pickerAll = all.map((x) => Object.assign({}, x, { seqText: '', sub: x.where, disabled: false, badge: '', badgeBad: false }));
     page._swapCandidates = all;
+    page._pickerHints = null;
     page.setData({
       pickerShow: true, pickerMode: mode, pickerSession: session, [pickerIdKey]: rowId,
       pickerCount: all.length,
       pickerItems: all.map((x) => ({ id: x.id, name: x.name, sub: x.where, disabled: false })),
+      pickerQuickList: [], pickerQuickCounts: { unassigned: 0, available: 0, all: 0 },
       pickerTitle: cfg.swapTitle(day, session),
       kw: '', submitting: false
     });
@@ -148,20 +158,35 @@ function openPicker(page, mode, date, sessionId, rowId, cfg) {
     )
   }));
   page.pickerAll = withSub;
+  page._pickerHints = hints;
   const acItems = gaps.sortByLoad(withSub.map((r) => ({
     id: r.id,
     name: r.name,
     sub: r.sub,
     disabled: r.disabled
   })), hints);
+  // 2026-12-31 方案1：默认 unassigned（本周 0 次且可选），若本周未排为 0 自动回落 available 防空屏
+  const quickInit = gaps.derivePickerQuickList(withSub, hints, 'unassigned');
+  const quickMode = quickInit.counts.unassigned > 0 ? 'unassigned' : 'available';
+  const quick = quickMode === 'unassigned' ? quickInit : gaps.derivePickerQuickList(withSub, hints, quickMode);
 
   page.setData({
     pickerShow: true, pickerMode: mode, pickerSession: session, [pickerIdKey]: rowId,
     pickerCount: all.length, pickerItems: acItems,
+    pickerQuickMode: quickMode, pickerQuickList: quick.list, pickerQuickCounts: quick.counts,
     pickerTitle: cfg.pickTitle(mode, day, session),
     kw: '', submitting: false
   });
   filterPicker(page);
+}
+
+/** 2026-12-31 方案1：三态轻胶囊切换（仅 ADD/REASSIGN 启用，SWAP 完全不动） */
+function switchPickerQuickMode(page, e) {
+  if (page.data.pickerMode === 'SWAP') return;
+  const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.mode) || 'unassigned');
+  if (['unassigned', 'available', 'all'].indexOf(key) < 0) return;
+  const quick = gaps.derivePickerQuickList(page.pickerAll || [], page._pickerHints || {}, key);
+  page.setData({ pickerQuickMode: key, pickerQuickList: quick.list, pickerQuickCounts: quick.counts });
 }
 
 function filterPicker(page) {
@@ -272,6 +297,6 @@ function publishWithCheck(page, action) {
 }
 
 module.exports = {
-  errText, initData, paintBoard, openPicker, filterPicker, pickMember, runSubmit, runBusyAction,
+  errText, initData, paintBoard, openPicker, filterPicker, switchPickerQuickMode, pickMember, runSubmit, runBusyAction,
   refreshWorkload, openWorkload, switchWorkloadGroup, pickWorkloadMember, toggleOnlyConflict, publishWithCheck
 };

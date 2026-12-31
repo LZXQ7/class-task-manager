@@ -158,6 +158,36 @@
           <text class="fee-summary-t">{{feeSummaryText}}</text>
           <view data-pressable class="fee-summary-copy" catchtap="onFeeCopySummary" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制汇总</view>
         </view>
+        <!-- 2026-12-31 方案2：支出用途构成（默认收起、只读整数分派生，点类筛查 + 脱敏公示复制） -->
+        <view class="fee-cat">
+          <view class="fee-cat-head" catchtap="onFeeCategoryToggle">
+            <text class="fee-cat-t">支出构成（{{feeCategory.rows.length}} 类）</text>
+            <text class="fee-cat-sum">¥{{feeCategory.totalText}}</text>
+            <view data-pressable class="fee-cat-copy" catchtap="onFeeCategoryCopy" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制构成</view>
+            <text class="fee-cat-arrow {{feeCategoryOpen ? 'on' : ''}}">›</text>
+          </view>
+          <view wx:if="{{feeCategoryOpen}}" class="fee-cat-body">
+            <view wx:if="{{!feeCategory.rows.length}}" class="fee-cat-empty">当前筛选暂无支出记录</view>
+            <view
+              wx:for="{{feeCategory.rows}}"
+              wx:key="key"
+              data-key="{{item.key}}"
+              data-disabled="{{item.disabled ? '1' : '0'}}"
+              class="fee-cat-row {{item.disabled ? 'off' : ''}}"
+              catchtap="onFeeCategoryTap"
+              hover-class="press-dim"
+              hover-start-time="0"
+              hover-stay-time="60"
+            >
+              <view class="fee-cat-top">
+                <text class="fee-cat-name">{{item.name}}</text>
+                <text class="fee-cat-cnt">{{item.count}} 笔 · {{item.pctText}}</text>
+                <text class="fee-cat-amt">-¥{{item.amountText}}</text>
+              </view>
+              <view class="fee-cat-bar"><view class="fee-cat-fill" style="width:{{item.pct}}%"></view></view>
+            </view>
+          </view>
+        </view>
         <block wx:if="{{feeViewMode === 'month'}}">
         <!-- 2026-12-26 方案2：按金额排序开关 + 复制当前明细（仅按月区显示，切班/切按人复位） -->
         <view class="fee-rank-bar">

@@ -52,7 +52,7 @@ function fails(S) {
     '切班/切类型复位按月视图被钻取新增遮蔽（M2）');
   need(S.wxml.indexOf('catchtap="onFeeViewSwitch"') >= 0, 'wxml 未绑定按月/按人胶囊');
   need(S.wxml.indexOf("feeViewMode === 'month'") >= 0 && S.wxml.indexOf('<block wx:else>') >= 0, '月度/按人视图未互斥切换');
-  need(S.wxml.indexOf('wx:for="{{feeHandler.rows}}"') >= 0 && S.wxml.indexOf('{{item.pctText}}') >= 0, 'wxml 未绑定汇总行与占比');
+  need(S.wxml.indexOf('wx:for="{{feeHandler.rows}}"') >= 0 && S.wxml.indexOf('占比 {{item.pctText}}') >= 0, 'wxml 未绑定汇总行与占比');
   need(S.wxml.indexOf('¥{{feeHandler.totalText}}') >= 0, 'wxml 未绑定汇总合计');
   need(/\.fee-handler-row\s*\{/.test(S.wxss) && /var\(--fill-soft\)/.test(S.wxss), '缺汇总行样式或主题令牌');
   need(js.indexOf('feeGroups: view') >= 0 && js.indexOf('feeMatchCount: count') >= 0, '既有月度分组断言被破坏');
@@ -126,7 +126,7 @@ variant('页面不再派生按人汇总', V => { V.js = V.js.replace('feeMoney.b
 variant('不再复用已筛记录', V => { V.js = V.js.replace('(g.records || []).forEach((r) => matched.push(r));', 'void g;'); });
 variant('切班不再复位按月视图', V => { V.js = V.js.replace("feeVoucher: 'all', feeViewMode: 'month', feeAmountRank: false });", "feeVoucher: 'all' });"); });
 variant('胶囊未绑定切换处理器', V => { V.wxml = V.wxml.replace('catchtap="onFeeViewSwitch"', 'catchtap="onFeeViewSwitchGone"'); });
-variant('汇总行未绑定占比', V => { V.wxml = V.wxml.replace('{{item.pctText}}', ''); });
+variant('汇总行未绑定占比', V => { V.wxml = V.wxml.replace('占比 {{item.pctText}}', ''); });
 variant('汇总合计被删', V => { V.wxml = V.wxml.replace(/¥\{\{feeHandler\.totalText\}\}/g, ''); });
 variant('占比除零保护被绕过', V => { V.money = V.money.replace('totalCents > 0 ? Math.round(r.cents / totalCents * 100) : 0', 'rows.length > 0 ? Math.round(r.cents / totalCents * 100) : 0'); });
 variant('胶囊改回读 detail.key', V => { V.js = V.js.replace('e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key', 'e && e.detail && e.detail.key'); });

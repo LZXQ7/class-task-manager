@@ -185,6 +185,8 @@ Page({
 
   _openPicker(mode, date, sessionId, speechId) { board.openPicker(this, mode, date, sessionId, speechId, CFG); },
   onPickerKw(e) { this.setData({ kw: String(e.detail.value || '') }); board.filterPicker(this); },
+  onPickerQuickMode(e) { board.switchPickerQuickMode(this, e); },
+  onPickQuickMember(e) { const id = Number(e.currentTarget.dataset.id); if (id) this.onPickMember(e); },
   onPickAcMember(e) { const id = Number(e.detail && e.detail.id); if (id) this.onPickMember({ currentTarget: { dataset: { id } } }); },
   onPickMember(e) { board.pickMember(this, e, (id) => this._submit(id)); },
   onPickerClose() { this.setData({ pickerShow: false }); },

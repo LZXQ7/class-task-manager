@@ -304,3 +304,49 @@
   color: var(--danger);
   background: var(--danger-bg);
 }
+/* 2026-12-31 方案1：可选置顶 + 本周未排直选（显式固定高度直点列表） */
+.pk-quick { margin-top: 16rpx; }
+.pk-quick-tabs { display: flex; gap: 12rpx; }
+.pk-quick-tab {
+  flex: 1;
+  text-align: center;
+  padding: 12rpx 8rpx;
+  font-size: 24rpx;
+  color: var(--text-2);
+  background: var(--fill-soft);
+  border: 2rpx solid var(--line-1);
+  border-radius: 28rpx;
+}
+.pk-quick-tab.on {
+  color: var(--brand);
+  background: var(--brand-light);
+  border-color: var(--brand);
+  font-weight: 600;
+}
+.pk-quick-list {
+  height: 360rpx;
+  margin-top: 14rpx;
+  border: 2rpx solid var(--line-1);
+  border-radius: 18rpx;
+  background: var(--bg-fill);
+}
+.pk-quick-empty { padding: 48rpx 24rpx; text-align: center; font-size: 24rpx; color: var(--text-3); }
+.pk-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 18rpx 20rpx;
+  border-bottom: 2rpx solid var(--line-1);
+}
+.pk-quick-row:last-child { border-bottom: none; }
+.pk-quick-row.off { opacity: 0.45; }
+.pk-quick-name { flex: none; font-size: 28rpx; color: var(--text-1); font-weight: 600; }
+.pk-quick-sub { flex: 1; min-width: 0; font-size: 22rpx; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-quick-badge {
+  flex: none;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  font-size: 20rpx;
+  color: var(--text-3);
+  background: var(--fill-soft);
+}

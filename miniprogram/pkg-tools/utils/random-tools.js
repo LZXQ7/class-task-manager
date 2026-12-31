@@ -283,6 +283,71 @@ function lotterySummaryText(rounds, title, stamp) {
   return lines.join('\n');
 }
 
+/**
+ * 2026-12-31 方案3：剩余候选池速查（只读派生，不改入参）。
+ * noRepeat 为真时扣除 drawnIds（字符串归一化，与 rounds 的 id 字符串口径同源），
+ * 否则返回当前名单全部浅拷贝；供「剩余候选 N 人」折叠胶囊核对未抽名单。
+ */
+function remainingCandidates(items, drawnIds, noRepeat) {
+  const list = Array.isArray(items) ? items.slice() : [];
+  if (!noRepeat) return list;
+  const drawn = {};
+  (drawnIds || []).forEach((id) => { drawn[String(id)] = true; });
+  return list.filter((it) => !drawn[String(it && it.id)]);
+}
+
+/**
+ * 2026-12-31 方案3：单人弃权替补（仅替换最新一轮第 idx 位中奖者，不扰其余中奖者）。
+ * 原中奖者按弃权保留不放回标记（留在 drawnIds，不再进池），从剩余池无偏补抽 1 人原位替换，
+ * 同步 rounds / drawnIds / history / groups / remaining；余池为空或非法 idx fail-closed 返回 null、不改入参。
+ */
+function replaceLotteryWinner(rounds, drawnIds, poolItems, noRepeat, idx, rnd) {
+  const list = Array.isArray(rounds) ? rounds.slice() : [];
+  if (!list.length) return null;
+  const last = list[list.length - 1];
+  const winners = ((last && last.winners) || []).slice();
+  /* 严格校验原始 idx 为非空非负整数（与 onCopyGroup 同口径），
+     拒绝 "" / null / false / " " / 非整数 / 负数 / 越界，杜绝 Number("")===0 静默篡改第 0 位。 */
+  const okIdx = idx != null && idx !== '' && typeof idx !== 'boolean'
+    && /^\d+$/.test(String(idx).trim());
+  const i = okIdx ? Number(String(idx).trim()) : -1;
+  if (!Number.isInteger(i) || i < 0 || i >= winners.length) return null;
+  const old = winners[i];
+  const oldId = String(old && old.id);
+  /* 本轮全部在位中奖者 ID 集合（自然含 oldId 与同轮其余中奖者，与 pick() 单轮互不重复契约同源）：
+     候选池必须排除全部 curWinnerIds，杜绝「换一位」把同轮其余在位中奖者再抽回来造成同轮重复；
+     noRepeat===false 与 true 均排除，排除后无其他候选返回 null fail-closed。 */
+  const curWinnerIds = {};
+  winners.forEach((w) => { curWinnerIds[String(w && w.id)] = true; });
+  const pool = remainingCandidates(poolItems, drawnIds, noRepeat)
+    .filter((it) => !curWinnerIds[String(it && it.id)]);
+  if (!pool.length) return null;
+  const picked = shuffle(pool, rnd)[0];
+  const winner = { id: String(picked.id), name: String(picked.name || '') };
+  winners[i] = winner;
+  list[list.length - 1] = Object.assign({}, last, { winners });
+  const nextDrawn = (drawnIds || []).slice();
+  /* noRepeat===true 时把本轮全部原 winners 的 ID（含 oldId 及同轮其余中奖者）与新补抽 winner.id
+     一并补齐写入 nextDrawn（不重复追加），确保 false->true 切换后下一轮也不再抽回本轮在位中奖者。 */
+  if (noRepeat) {
+    const drawnSet = {};
+    nextDrawn.forEach((id) => { drawnSet[String(id)] = true; });
+    Object.keys(curWinnerIds).concat([winner.id]).forEach((wid) => {
+      if (!drawnSet[wid]) { drawnSet[wid] = true; nextDrawn.push(wid); }
+    });
+  }
+  const derived = lotteryGroups(list);
+  return {
+    rounds: list,
+    drawnIds: nextDrawn,
+    history: derived.history,
+    groups: derived.groups,
+    winner,
+    replaced: old,
+    remaining: noRepeat ? remainingCandidates(poolItems, nextDrawn, true).length : (poolItems || []).length
+  };
+}
+
 /** 旧缓存降级：无 rounds 时把扁平 history 归一为单轮，绝不崩溃不丢状态 */
 function normalizeLotteryRounds(last) {
   if (!last) return [];
@@ -625,6 +690,8 @@ module.exports = {
   popLastLotteryRound,
   lotteryGroups,
   lotterySummaryText,
+  remainingCandidates,
+  replaceLotteryWinner,
   normalizeLotteryRounds,
   deriveOrderCallout,
   deferOrderRow,

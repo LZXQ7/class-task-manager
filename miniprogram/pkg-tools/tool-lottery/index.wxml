@@ -36,6 +36,14 @@
         </view>
         <switch checked="{{noRepeat}}" bindchange="onNoRepeatChange" color="var(--brand)" />
       </view>
+      <!-- 2026-12-31 方案3：极速直出开关（默认关保留滚动仪式感） -->
+      <view class="lt-switch-row">
+        <view class="lt-switch-l">
+          <text class="lt-switch-t">极速直出</text>
+          <text class="lt-switch-h">跳过滚动动画，点抽取即定格</text>
+        </view>
+        <switch checked="{{fastDraw}}" bindchange="onFastDrawChange" color="var(--brand)" />
+      </view>
       <view class="lt-tag-sec">
         <text class="lt-tag-t">本轮标签（选填）</text>
         <view class="lt-tag-opts">
@@ -52,7 +60,15 @@
         </view>
         <input class="lt-tag-input" type="text" value="{{roundLabel}}" bindinput="onRoundLabelInput" maxlength="12" placeholder="留空自动记「第 N 轮」" />
       </view>
-      <view class="lt-remain">剩余候选 {{remaining}} 人 · 累计已抽 {{history.length}} 人次</view>
+      <!-- 2026-12-31 方案3：剩余候选速查（页内态不落 storage，切源/重置自动收起） -->
+      <view class="lt-remain" catchtap="onRemainingToggle" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">
+        <text>剩余候选 {{remaining}} 人 · 累计已抽 {{history.length}} 人次</text>
+        <text class="lt-remain-arrow">{{remainingShow ? '收起' : '核对'}}</text>
+      </view>
+      <view wx:if="{{remainingShow}}" class="lt-remain-names">
+        <text wx:if="{{!remainingNames.length}}" class="lt-remain-empty">暂无剩余候选</text>
+        <text wx:for="{{remainingNames}}" wx:key="*this" class="lt-remain-chip">{{item}}</text>
+      </view>
     </view>
 
     <view class="lt-stage card">
@@ -69,6 +85,17 @@
         >
           <text class="lt-winner-no">{{index + 1}}</text>
           <text class="lt-winner-name">{{item.name}}</text>
+          <!-- 2026-12-31 方案3：单人弃权替补（仅 !rolling && hasResult 可见） -->
+          <view
+            wx:if="{{!rolling}}"
+            data-idx="{{index}}"
+            data-pressable
+            class="lt-replace"
+            catchtap="onReplaceWinner"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >换一位</view>
         </view>
         <view class="lt-stamp">生成时间 {{stampText}}</view>
         <!-- 2026-12-13：只退回本轮、保留此前各轮，rolling 期间不渲染防重入 -->

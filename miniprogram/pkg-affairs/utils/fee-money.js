@@ -302,8 +302,109 @@ function filteredDetailCopyText(records, fundLabel, desc) {
   return lines.join('\n');
 }
 
+/**
+ * 2026-12-31 方案2：按备注标准化归并支出用途构成（只读整数分派生）。
+ * 输入必须是当前筛选后的 matched 记录（与月度分组/按人汇总/大额排行同源）。
+ * 备注标准化：去金额数字与常见量词、去标点空白、转小写，使「打印资料 20元」与「打印资料」同类；
+ * 按金额降序取前 5 大类，其余全部归入「其他」；严格保证 sum(row.cents) === totalCents。
+ * 空数组 / 总分为 0 安全兜底；空备注与归并「其他」标 disabled 仅查看、不可回填搜索。
+ */
+function normalizeNoteKey(s) {
+  return String(s == null ? '' : s)
+    .replace(/\d+(?:\.\d+)?\s*(?:元|块|份|个|张|包|瓶|支|本|次)?/g, '')
+    .replace(/[\s，,。.、；;：:（）()\[\]【】\-_/\\·]+/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function byNoteCategorySummary(records) {
+  const list = Array.isArray(records) ? records : [];
+  const buckets = {};
+  const order = [];
+  let totalCents = 0;
+  list.forEach((r) => {
+    const rawNote = String((r && r.note) || '').trim();
+    const key = normalizeNoteKey(rawNote);
+    const cents = toCents(r && r.amount);
+    totalCents += cents;
+    let b = buckets[key];
+    if (!b) {
+      b = { key, counts: {}, cents: 0, count: 0, examples: [] };
+      buckets[key] = b;
+      order.push(key);
+    }
+    b.cents += cents;
+    b.count += 1;
+    if (rawNote) {
+      b.counts[rawNote] = (b.counts[rawNote] || 0) + 1;
+      if (b.examples.indexOf(rawNote) < 0) b.examples.push(rawNote);
+    }
+  });
+  const displayOf = (b) => {
+    const top = Object.keys(b.counts).sort((a, c) => (b.counts[c] - b.counts[a]) || a.localeCompare(c))[0];
+    return top || '未填备注';
+  };
+  const sorted = order.map((k) => {
+    const b = buckets[k];
+    return {
+      key: k,
+      name: displayOf(b),
+      count: b.count,
+      cents: b.cents,
+      other: false,
+      emptyNote: !k,
+      disabled: !k
+    };
+  }).sort((a, b) => (b.cents - a.cents) || (b.count - a.count) || a.name.localeCompare(b.name));
+  const top = sorted.slice(0, 5);
+  const rest = sorted.slice(5);
+  if (rest.length) {
+    top.push({
+      key: '__other__', name: '其他',
+      count: rest.reduce((v, x) => v + x.count, 0),
+      cents: rest.reduce((v, x) => v + x.cents, 0),
+      other: true, emptyNote: false, disabled: true
+    });
+  }
+  const rows = top.map((x) => {
+    const pct = totalCents > 0 ? Math.round(x.cents / totalCents * 100) : 0;
+    return Object.assign({}, x, {
+      amountText: moneyText(x.cents),
+      pct,
+      pctText: pct + '%'
+    });
+  });
+  return {
+    totalCents,
+    totalText: moneyText(totalCents),
+    totalCount: list.length,
+    rows
+  };
+}
+
+/**
+ * 2026-12-31 方案2：支出构成脱敏公示复制文本（纯函数，只读派生）。
+ * 6+ 位连续数字打码、零外链；空明细返回空串（M3 不制造无意义剪贴板内容）。
+ */
+function categoryCopyText(summary, fundLabel) {
+  const s = summary || {};
+  const rows = Array.isArray(s.rows) ? s.rows : [];
+  if (!rows.length || !s.totalCount) return '';
+  const label = fundLabel === '团费' ? '团费' : '班费';
+  const lines = [
+    '【' + label + ' · 支出构成】',
+    '共 ' + s.totalCount + ' 笔 · 合计 ¥' + (s.totalText || moneyText(s.totalCents))
+  ];
+  rows.forEach((r) => {
+    lines.push(maskDigits(r && r.name) + '  ¥' + (r && r.amountText ? r.amountText : '')
+      + ' · ' + (r && r.count ? r.count : 0) + ' 笔 · ' + (r && r.pctText ? r.pctText : '0%'));
+  });
+  return lines.join('\n');
+}
+
 module.exports = {
   toCents, fromCents, moneyText, previewBalance, topNotes, COMMON_NOTES,
   reconcileSummary, hasVoucher, voucherSummary, recentSpendBars, bigSpendBadge,
-  byHandlerSummary, handlerCopyText, sortByAmountDesc, filteredDetailCopyText
+  byHandlerSummary, handlerCopyText, sortByAmountDesc, filteredDetailCopyText,
+  byNoteCategorySummary, categoryCopyText, normalizeNoteKey
 };

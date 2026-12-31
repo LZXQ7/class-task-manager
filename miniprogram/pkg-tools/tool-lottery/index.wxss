@@ -293,3 +293,33 @@
   background: var(--brand);
   color: var(--text-white);
 }
+/* 2026-12-31 方案3：单人替补 + 剩余候选速查 */
+.lt-remain { display: flex; align-items: center; justify-content: space-between; }
+.lt-remain-arrow { flex: none; color: var(--brand); font-size: 22rpx; }
+.lt-remain-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 10rpx;
+  padding: 12rpx;
+  border-radius: 16rpx;
+  background: var(--fill-soft);
+}
+.lt-remain-empty { font-size: 22rpx; color: var(--text-3); }
+.lt-remain-chip {
+  padding: 6rpx 14rpx;
+  border-radius: 20rpx;
+  background: var(--brand-light);
+  color: var(--brand);
+  font-size: 22rpx;
+}
+.lt-replace {
+  margin-left: auto;
+  padding: 8rpx 18rpx;
+  border: 1rpx solid var(--line-1);
+  border-radius: 24rpx;
+  background: var(--brand-light);
+  color: var(--brand);
+  font-size: 22rpx;
+  line-height: 32rpx;
+}

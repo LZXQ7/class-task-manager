@@ -186,6 +186,31 @@
         bind:input="onPickerKw"
         bind:pick="onPickAcMember"
       />
+      <!-- 2026-12-31 方案1：可选置顶 + 本周未排直选（仅 ADD/REASSIGN 启用，SWAP 自动隐藏） -->
+      <view wx:if="{{pickerMode !== 'SWAP'}}" class="pk-quick">
+        <view class="pk-quick-tabs">
+          <view data-mode="unassigned" class="pk-quick-tab {{pickerQuickMode === 'unassigned' ? 'on' : ''}}" catchtap="onPickerQuickMode">本周未排 {{pickerQuickCounts.unassigned}}</view>
+          <view data-mode="available" class="pk-quick-tab {{pickerQuickMode === 'available' ? 'on' : ''}}" catchtap="onPickerQuickMode">可选 {{pickerQuickCounts.available}}</view>
+          <view data-mode="all" class="pk-quick-tab {{pickerQuickMode === 'all' ? 'on' : ''}}" catchtap="onPickerQuickMode">全部 {{pickerQuickCounts.all}}</view>
+        </view>
+        <scroll-view class="pk-quick-list" scroll-y="{{true}}">
+          <view wx:if="{{!pickerQuickList.length}}" class="pk-quick-empty">当前筛选下暂无同学，可切换「全部」或搜索姓名</view>
+          <view
+            wx:for="{{pickerQuickList}}"
+            wx:key="id"
+            data-id="{{item.id}}"
+            class="pk-quick-row {{item.disabled ? 'off' : ''}}"
+            catchtap="onPickQuickMember"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >
+            <text class="pk-quick-name">{{item.name}}</text>
+            <text class="pk-quick-sub">{{item.sub}}</text>
+            <text wx:if="{{item.badge}}" class="pk-quick-badge">{{item.badge}}</text>
+          </view>
+        </scroll-view>
+      </view>
       <view class="pk-gap">
         <text class="pk-gap-text">{{pickerMode === 'SWAP' ? '共 ' + pickerCount + ' 人，选一位已排在其它场次的同学双向对调：他去你原场次演讲，你去他场次演讲。' : '共 ' + pickerCount + ' 人，灰色为不可选（已在此场次 / 分组不符）。演讲名册与「不排值日」无关，卫生值日跳过的人照样能演讲。'}}</text>
       </view>
