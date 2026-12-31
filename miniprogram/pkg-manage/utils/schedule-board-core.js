@@ -70,13 +70,32 @@ function openPicker(page, mode, date, sessionId, rowId, cfg) {
     // 候选必须来自全量 daysRaw（防缺口筛选漏候选），并跳过当前场次与本人
     const self = (session.members || []).find((m) => m[rowKey] === rowId);
     const selfMemberId = self ? self.memberId : 0;
+    // 2026-12-31 每日巡检缺陷3：roster 建 id->groupTag 映射（m.groupTag 兜底），
+    // 与 duty-sheet._dualCandidates 及后端 dutySwap/speechSwap 同源预筛双向分组/互占/同课次同周冲突（M1/M3）
+    const groupOf = {};
+    (page.data.roster || []).forEach((r) => {
+      if (r && r.id != null) groupOf[r.id] = r.groupTag || '';
+    });
+    const selfGroup = (self && self.groupTag) || groupOf[selfMemberId] || '';
+    const selfScope = session.groupScope || session.scope || '';
+    const isSpeech = !!session.slot;
     const byMember = {};
     (page.data.daysRaw || []).forEach((d) => {
       (d.sessions || []).forEach((s) => {
         if (d.date === date && s.sessionId === sessionId) return;
+        // 同课次同周冲突：值日同 sessionId（含跨周补课格）/ 演讲同 date+slot
+        if (!isSpeech ? s.sessionId === sessionId : (d.date === date && s.slot === session.slot)) return;
+        const otherScope = s.groupScope || s.scope || '';
+        const selfTaken = (s.members || []).some((x) => Number(x.memberId) === Number(selfMemberId));
         (s.members || []).forEach((m) => {
           if (!m.memberId || m[rowKey] === rowId) return;
           if (m.memberId === selfMemberId) return;
+          // 互占：对方已在本场 / 己方已在对方场次
+          if (inSession[m.memberId] || selfTaken) return;
+          const otherGroup = m.groupTag || groupOf[m.memberId] || '';
+          // 双向分组：双方字段都非空且不等才拒（兼容旧门禁测试桩缺字段）
+          if (selfScope && otherGroup && selfScope !== 'ALL' && selfScope !== otherGroup) return;
+          if (selfGroup && otherScope && otherScope !== 'ALL' && selfGroup !== otherScope) return;
           if (!byMember[m.memberId]) {
             byMember[m.memberId] = {
               id: m.memberId,

@@ -212,7 +212,7 @@ variant('互换不再校验不同组', V => { V.rt = V.rt.replace('if (ga === gb
 variant('复制文本不再附（组长）', V => { V.rt = V.rt.replace("it && it.leader ? '（组长）' : ''", "''"); });
 variant('抽组长不再复用真源', V => { V.js = V.js.replace('rt.pickGroupLeaders(this.data.groups)', 'this.data.groups'); });
 variant('互换不再复用真源', V => { V.js = V.js.replace('rt.swapGroupMembers(this.data.groups, first, { gi, ri })', 'this.data.groups'); });
-variant('切模式不再复位组长标', V => { V.js = V.js.replace('stampText: \'\', hasResult: false,\n      leaderOn: false, swapMode: false, swapFirst: null, callout: null\n    });\n    this._clearDefer();\n  },\n\n  onGroupByChange', "stampText: '', hasResult: false, callout: null\n    });\n    this._clearDefer();\n  },\n\n  onGroupByChange"); });
+variant('切模式不再复位组长标', V => { V.js = V.js.replace('stampText: \'\', hasResult: false,\n      leaderOn: false, swapMode: false, swapFirst: null, callout: null\n    });\n    this._save();\n    this._clearDefer();\n  },\n\n  onGroupByChange', "stampText: '', hasResult: false, callout: null\n    });\n    this._save();\n    this._clearDefer();\n  },\n\n  onGroupByChange"); });
 variant('点人不再走互换分支', V => { V.js = V.js.replace('if (this.data.swapMode) {', 'if (false) {'); });
 variant('抽组长按钮误触勾选', V => { V.wxml = V.wxml.replace('catchtap="onLeaderTap"', 'bindtap="onLeaderTap"'); });
 variant('组长标不再显示', V => { V.wxml = V.wxml.replace("{{it.leader ? '（组长）' : ''}}", ''); });

@@ -53,6 +53,8 @@ const mkCtx = (data) => ({
   data: Object.assign({}, data),
   // 2026-12-26 方案3：清撤回栈回放补桩（断言不变）
   _clearDefer() {},
+  // 2026-12-31 每日巡检缺陷1：_clearResultForParamChange 与 onSourceChange 同源写空缓存补桩（断言不变）
+  _save() {},
   setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); }
 });
 const mkShuffleCtx = (data) => {

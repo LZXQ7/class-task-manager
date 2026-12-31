@@ -186,7 +186,17 @@ Page({
   _applyMemberView() {
     const found = memberSearch.displayMembers(this.data.memberList || [], this.data.searchKey);
     const view = this.data.onlyAnomaly ? found.filter((m) => Number(m.anomaly) > 0) : found;
-    this.setData({ viewMemberList: historyCopy.sortMembers(view, this.data.memberSort) });
+    const viewMemberList = historyCopy.sortMembers(view, this.data.memberSort);
+    // 2026-12-31 每日巡检缺陷2：与 _applySessionView 同源，筛掉已展开成员时递增 _memberDetailSeq
+    // 并清空展开态，杜绝在途 attendanceMemberDetail 回包写脏数据、取消筛选后莫名自动展开（M1/M3/M5）
+    const d = this.data;
+    const keep = d.expandedMemberId
+      && viewMemberList.some((m) => Number(m.memberId) === Number(d.expandedMemberId));
+    if (!keep && d.expandedMemberId) this._memberDetailSeq = (this._memberDetailSeq || 0) + 1;
+    this.setData(Object.assign(
+      { viewMemberList },
+      keep ? {} : { expandedMemberId: 0, memberDetailList: [], memberDetailLoading: false }
+    ));
   },
 
   onViewModeChange(e) {

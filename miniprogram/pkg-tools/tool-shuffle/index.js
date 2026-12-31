@@ -230,6 +230,7 @@ Page({
       doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false,
       leaderOn: false, swapMode: false, swapFirst: null, callout: null
     });
+    this._save();
     this._clearDefer();
   },
 
@@ -239,9 +240,10 @@ Page({
     this.setData({
       groupBy: key, groupValue: key === 'size' ? '3' : '4',
       rows: [], groups: [], rowsShown: [], groupsShown: [],
-      doneCount: 0, totalCount: 0, onlyUndone: false, hasResult: false,
+      doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false,
       leaderOn: false, swapMode: false, swapFirst: null, callout: null
     });
+    this._save();
     this._clearDefer();
   },
 
@@ -268,13 +270,14 @@ Page({
     this.setData({ groupValue: String(next) }, () => this._clearResultForParamChange());
   },
 
-  /** 分组参数变化即清旧结果与过滤态，杜绝拿旧序号冒充新分组（M5） */
+  /** 2026-12-31 每日巡检缺陷1：切模式/改分组/改参数与 onSourceChange 同源清空结果并写空缓存，杜绝旧结果复活（M1/M5） */
   _clearResultForParamChange() {
     this.setData({
       rows: [], groups: [], rowsShown: [], groupsShown: [],
       doneCount: 0, totalCount: 0, onlyUndone: false, stampText: '', hasResult: false,
       leaderOn: false, swapMode: false, swapFirst: null, callout: null
     });
+    this._save();
     this._clearDefer();
   },
 

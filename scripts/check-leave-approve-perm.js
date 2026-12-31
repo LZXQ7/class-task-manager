@@ -129,7 +129,7 @@ function audit(s) {
     ['后台 UPDATE 漏写 approve_perm', () => ({ ...SRC, mod: SRC.mod.replace("if (patch.approvePerm !== undefined) put('approve_perm', patch.approvePerm ? 1 : 0);\n", '') })],
     ['后台失去 members.grant 未剥离', () => ({ ...SRC, mod: SRC.mod.replace('    delete patch.approvePerm;\n', '') })],
     ['成员编辑缺勾选框', () => ({ ...SRC, app: SRC.app.replace("key: 'leave.approve', label: '可审批请假'", "key: 'x.approve', label: '可审批请假'") })],
-    ['小程序审批入口退回本地推导', () => ({ ...SRC, mpleave: SRC.mpleave.replace('app.canApprove && app.canApprove()', 'true') })]
+    ['小程序审批入口退回本地推导', () => ({ ...SRC, mpleave: SRC.mpleave.split('app.canApprove && app.canApprove()').join('true') })]
   ];
   muts.forEach(([name, build]) => {
     const bad = build();

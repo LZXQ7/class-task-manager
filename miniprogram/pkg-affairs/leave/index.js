@@ -187,11 +187,19 @@ Page({
       { key: 'after', text: '后天', date: ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2)) }
     ];
     const canApprove = !!(app && app.canApprove && app.canApprove());
-    const tab = (options && options.tab === 'approve' && canApprove) ? 'approve' : 'apply';
+    const wantApproveTab = !!(options && options.tab === 'approve');
+    const tab = (wantApproveTab && canApprove) ? 'approve' : 'apply';
     const segOpts = canApprove
       ? [{ key: 'apply', text: '我的申请' }, { key: 'approve', text: '审批' }]
       : [{ key: 'apply', text: '我的申请' }];
     this._conflictSeq = 0;
+    // 2026-12-31 每日巡检缺陷4：冷启动 authChecked===false 时 canApprove 恒 false，
+    // 订阅一次 app.ready() 补刷审批权（与 mine/roster/classes 同源；严格 === false 兼容门禁桩，M1/M5）
+    this._wantApproveTab = wantApproveTab;
+    this._manualTabSwitched = false;
+    if (app && app.globalData && app.globalData.authChecked === false && typeof app.ready === 'function') {
+      app.ready().then(() => this._syncApproveRole()).catch(() => {});
+    }
     /* 2026-12-19 方案3：从首页今日课次直达时的预填——日期/时段都经白名单校验，
        非法值回落默认「今天 + 全天」；预填只改表单展示态，冲突校验与假条必传一步不省。 */
     const pre = courseQuick.parseLeavePrefill(options);
@@ -212,6 +220,19 @@ Page({
   onUnload() { theme.unmount(this); },
 
   onShow() { this.load(); },
+
+  /** 2026-12-31 每日巡检缺陷4：异步登录就绪后 canApprove 由 false 翻 true，补审批 tab 并拉审批列表（M1/M5） */
+  _syncApproveRole() {
+    const app = getApp();
+    const canApprove = !!(app && app.canApprove && app.canApprove());
+    if (!canApprove || canApprove === this.data.canApprove) return;
+    const tab = this._wantApproveTab && !this._manualTabSwitched ? 'approve' : this.data.tab;
+    const segOpts = [{ key: 'apply', text: '我的申请' }, { key: 'approve', text: '审批' }];
+    this.setData({ canApprove, segOpts, tab }, () => {
+      this._loadPending();
+      this._loadReviewed();
+    });
+  },
 
   /** 加载两个列表（审批人额外拉待批队列 + 已处理回看） */
   load() {
@@ -476,6 +497,8 @@ Page({
   /* ---------------- tab 切换（segmented：必须读 e.detail.key） ---------------- */
   onTabChange(e) {
     const key = e.detail ? e.detail.key : '';
+    // 用户显式点选 tab 即记手动切换（含点当前 tab，早退前记），避免登录就绪后强行切回审批 tab（M5）
+    this._manualTabSwitched = true;
     if (!key || key === this.data.tab) return;
     // 切 tab 复位我的申请筛选与滑开态，避免切回残留旧筛选/滑开卡片（M5）
     this._swipe = null;

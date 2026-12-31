@@ -226,11 +226,11 @@ mutate('变异10 切源清结果不置 callout: null', 'js',
   "leaderOn: false, swapMode: false, swapFirst: null, callout: null\n      });\n      // 2026-12-30 每日巡检缺陷3：同步写空缓存，否则退出重进同数据源复活旧 rows（M1/M5）\n      this._save();\n      this._clearDefer();",
   "leaderOn: false, swapMode: false, swapFirst: null\n      });\n      // 2026-12-30 每日巡检缺陷3：同步写空缓存，否则退出重进同数据源复活旧 rows（M1/M5）\n      this._save();\n      this._clearDefer();");
 mutate('变异11 切输出模式不置 callout: null', 'js',
-  "leaderOn: false, swapMode: false, swapFirst: null, callout: null\n    });\n    this._clearDefer();\n  },\n\n  onGroupByChange",
-  "leaderOn: false, swapMode: false, swapFirst: null\n    });\n    this._clearDefer();\n  },\n\n  onGroupByChange");
+  "leaderOn: false, swapMode: false, swapFirst: null, callout: null\n    });\n    this._save();\n    this._clearDefer();\n  },\n\n  onGroupByChange",
+  "leaderOn: false, swapMode: false, swapFirst: null\n    });\n    this._save();\n    this._clearDefer();\n  },\n\n  onGroupByChange");
 mutate('变异12 切分组方式不置 callout: null', 'js',
-  "leaderOn: false, swapMode: false, swapFirst: null, callout: null\n    });\n    this._clearDefer();\n  },\n\n  onGroupValueInput",
-  "leaderOn: false, swapMode: false, swapFirst: null\n    });\n    this._clearDefer();\n  },\n\n  onGroupValueInput");
+  "leaderOn: false, swapMode: false, swapFirst: null, callout: null\n    });\n    this._save();\n    this._clearDefer();\n  },\n\n  onGroupValueInput",
+  "leaderOn: false, swapMode: false, swapFirst: null\n    });\n    this._save();\n    this._clearDefer();\n  },\n\n  onGroupValueInput");
 mutate('变异13 改分组值不清结果/叫号台', 'js',
   "this.setData({ groupValue: (e && e.detail && e.detail.value) || '' }, () => this._clearResultForParamChange());",
   "this.setData({ groupValue: (e && e.detail && e.detail.value) || '' });");
