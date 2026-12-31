@@ -71,12 +71,13 @@ async function generateWeek(pool, wk, classId) {
   try {
     await conn.beginTransaction();
     const cal = await week.loadCalendar(conn);
-    const shifts = await week.loadSessionShifts(conn);
+    const shifts = await week.loadSessionShifts(conn, classId);
     const [sessRows] = await conn.query(
       `SELECT s.id, s.weeks, s.week_rule, s.day_of_week, s.period, s.group_scope, s.duty_count, s.kind
          FROM session s WHERE s.class_id = ? ORDER BY s.day_of_week, s.period`, [classId]
     );
-    // 只排「这一周实际上课」的课次（weeks 数组 + week_rule 双条件）
+    // 只排「这一周实际上课」的课次（weeks 数组 + week_rule 双条件）；
+    // 跨周调入课次的源周 weeks 可能不含本周，故 incomingDutyPlan 传原始 sessRows（M1 同源）
     const sessions = sessRows.filter(s => week.matchesWeeks(s.weeks, wk, s.week_rule));
 
     // ── 轮转名册 ──
@@ -133,7 +134,12 @@ async function generateWeek(pool, wk, classId) {
       const date = String(m.class_date).slice(0, 10);
       (assignedByDate[date] = assignedByDate[date] || new Set()).add(Number(m.member_id));
       assignedWeek.add(Number(m.member_id));
-      (manualFilled[Number(m.session_id)] = manualFilled[Number(m.session_id)] || new Set()).add(Number(m.member_id));
+      // 2026-12-31 rework-2：与 schedule.generate 完全同口径按 session_id#date 复合键归组
+      // （向后兼容无日期兜底）。只看 session_id 会让同一课次本周的常规课与跨周补课互相串台：
+      // 常规课手动排满 2 人时，补课的 alreadyFilled 也误算成 2 → created=0 静默漏排整节补课（M1）。
+      const sid = Number(m.session_id);
+      const key = date ? sid + '#' + date : String(sid);
+      (manualFilled[key] = manualFilled[key] || new Set()).add(Number(m.member_id));
       // 手动排的人算「本轮已排」，周自动生成从他之后接着往下排
       const q = seqById.get(Number(m.member_id));
       if (q) state.used[seqGroupOf.get(q) || 'A'].add(q);
@@ -156,7 +162,7 @@ async function generateWeek(pool, wk, classId) {
     }
     /* 2026-11-28：跨周调入的补课也要进每周自动生成 —— 与 schedule.generate / AI 上下文
        / duty 读取端同源（共享内核 incomingDutyPlan），否则自动草稿会漏掉补的那一节。 */
-    incomingDutyPlan(sessions, wk, cfg, cal, shifts, week).forEach(x => rotatePlan.push(x));
+    incomingDutyPlan(sessRows, wk, cfg, cal, shifts, week).forEach(x => rotatePlan.push(x));
     rotatePlan.sort((a, b) => (
       a.classDate < b.classDate ? -1
         : a.classDate > b.classDate ? 1
@@ -169,8 +175,12 @@ async function generateWeek(pool, wk, classId) {
     ));
 
     for (const { s, slot, classDate } of rotatePlan) {
-      // 名额 = 应排人数 − 已被手动排班占用的人数；排满则整课次跳过（游标也不为它前进）
-      const alreadyFilled = (manualFilled[Number(s.id)] || new Set()).size;
+      // 名额 = 应排人数 − 本课次本日期已被手动排班占用的人数；排满则整课次跳过（游标也不为它前进）
+      // 2026-12-31 rework-2：与 schedule.generate 逐字同口径，按 session_id#classDate 精确扣减，
+      // 无日期兜底 String(sid)；避免常规课手动排满误扣同一课次跨周补课的名额（M1）。
+      const manualKey = Number(s.id) + '#' + classDate;
+      const manualSet = manualFilled[manualKey] || manualFilled[String(Number(s.id))] || new Set();
+      const alreadyFilled = manualSet.size;
       /* ── 槽位模式（2026-10-28）──
        * 匹配到岗位槽就按槽取人，否则走原逻辑。三种制度：
        *   全天槽(period=null) → 当天所有课次复用 slotCache 同一批人
@@ -229,8 +239,9 @@ async function generateWeek(pool, wk, classId) {
           }
           if (reuseAllDay) slotCache.set(ck, people);
         }
-        /* 只补本课次名额：手动排过的人已在 manualFilled 里，不能重复追加 */
-        chosenM = people.filter(m => !(manualFilled[Number(s.id)] || new Set()).has(m.id)).slice(0, n);
+        /* 只补本课次名额：手动排过的人已在本课次本日期的 manualSet 里，不能重复追加
+         * （2026-12-31 rework-2：与 schedule.generate 同源按 manualSet 去重，M1 同步） */
+        chosenM = people.filter(m => !manualSet.has(m.id)).slice(0, n);
       } else {
         const picked = pickBySeq(roster, s.group_scope, n, state, {
           avoidSeqs: toSeqSet(assignedByDate[classDate] || new Set(), seqById),

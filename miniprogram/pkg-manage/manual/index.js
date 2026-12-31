@@ -216,7 +216,8 @@ Page({
     } else if (mode === 'REASSIGN') {
       p = api.scheduleReassign({ dutyId: this.data.pickerDutyId, toMemberId: memberId });
     } else {
-      p = api.scheduleAddManual({ sessionId: session.sessionId, week: this.data.week, memberId });
+      // 透传本格实际上课日期，供 addManual 精确区分同一课次本周的常规课与跨周调入补课
+      p = api.scheduleAddManual({ sessionId: session.sessionId, week: this.data.week, memberId, classDate: session.classDate });
     }
     board.runSubmit(this, p, '已安排值日');
   },

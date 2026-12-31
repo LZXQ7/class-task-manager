@@ -16,7 +16,7 @@ const reviewDemo = require('./common/review-demo');   // 演示班级写操作�
  * cron-weekly 的每周自动生成与 AI 计划校验共用同一份 —— 三条链路必须给出同样的名单。
  * 2026-10-07 v2：轮转位置 = 独立游标（class.round_cursor_a/b），不再用 duty_count 推断。 */
 const {
-  pickBySeq, buildState, loadDayBlocks, incomingDutyPlan, loadCursors, saveCursors, toSeqSet,
+  pickBySeq, buildState, loadDayBlocks, incomingDutyPlan, manualSlotOf, loadCursors, saveCursors, toSeqSet,
   loadWeekCursors, saveWeekCursors, syncGlobalCursors, dropWeekCursorsFrom,
   bumpCursorForManual, resolveNeed, loadSlots, slotOf, fillByRotation,
   parseSubMap, parseStartSeqs, parseAvoidPairs, applyStartFrom, validatePlan
@@ -441,7 +441,7 @@ async function loadWeekAutoCounts(conn, wk, excludeSessions, classId) {
 async function buildAiContext(pool, wk, classId) {
   const cfg = await week.getConfig(pool, classId, { fresh: true });
   const cal = await week.loadCalendar(pool);
-  const shifts = await week.loadSessionShifts(pool);
+  const shifts = await week.loadSessionShifts(pool, classId);
   // 岗位槽（排班方式）：AI 链路必须与一键生成/cron 读同一份 duty_slot，否则改排班方式 AI 不生效
   const slots = await loadSlots(pool, classId);
   // 同天不重复规则（schedule_rules.avoid_same_day）：与一键生成同口径
@@ -562,7 +562,7 @@ async function buildAiContext(pool, wk, classId) {
 async function buildShiftContext(pool, wk, classId) {
   const cfg = await week.getConfig(pool, classId, { fresh: true });
   const cal = await week.loadCalendar(pool);
-  const shifts = await week.loadSessionShifts(pool);
+  const shifts = await week.loadSessionShifts(pool, classId);
   const [rows] = await pool.query(
     `SELECT s.id, s.weeks, s.week_rule, s.day_of_week, s.period, s.group_scope,
             c.name AS courseName, c.room, c.teacher
@@ -826,7 +826,7 @@ async function buildCleaningPlan(conn, wk, opt = {}) {
   const startFrom = opt.startFrom || null;
   const cfg = await week.getConfig(conn, classId, { fresh: true });
   const cal = await week.loadCalendar(conn);
-  const shifts = await week.loadSessionShifts(conn);
+  const shifts = await week.loadSessionShifts(conn, classId);
   const rules = await loadRules(conn, classId);
 
   const [sessRows] = await conn.query(
@@ -1362,7 +1362,7 @@ async function loadSpeechSessions(db, classId, wk) {
        FROM session s JOIN course c ON c.id = s.course_id
       WHERE s.class_id = ? AND s.kind = 'COURSE' ORDER BY s.day_of_week, s.period`, [classId]
   );
-  const shifts = await week.loadSessionShifts(db);
+  const shifts = await week.loadSessionShifts(db, classId);
   const out = [];
   rows.forEach(s => {
     const item = speechSessionSlot(s, wk, cfg, cal, shifts, { courseName: s.courseName || '' });
@@ -1482,7 +1482,7 @@ const routes = {
       if (!admin && !published) {
         return { status: 'DRAFT', unpublished: true, days: [], warnings: [] };
       }
-      const shifts = await week.loadSessionShifts(pool);
+      const shifts = await week.loadSessionShifts(pool, classId);
       const rows = await loadWeekDuties(pool, wk, shifts, classId);
       const dayMap = {};
       rows.forEach(d => {
@@ -1521,7 +1521,7 @@ const routes = {
       const periods = week.periodMap(cfg);
       const cal = await week.loadCalendar(pool);
       const pub = await loadPublish(pool, wk, classId);
-      const shifts = await week.loadSessionShifts(pool);
+      const shifts = await week.loadSessionShifts(pool, classId);
 
       const [sessRows] = await pool.query(
         `SELECT s.id, s.weeks, s.week_rule, s.day_of_week, s.period, s.group_scope, s.duty_count, s.kind,
@@ -1542,11 +1542,31 @@ const routes = {
           originRoom: s.room, roomChanged: !!slot.roomChanged
         }));
       });
+      /* 跨周调入的补课也要出现在手动排班板：常规 resolveSlot 只解析源周调出，
+       * 目标周查不到 shiftKey(sid, 源周)，会退回原落位/被 weeks 挡 —— 课表显示
+       * 「自第 N 周调入」而手动板看不到、无法给它安排第一个人（M1 同源，与
+       * generate / buildAiContext / cron-weekly 的 incomingDutyPlan 一致）。
+       * 传原始 sessRows（含 weeks 不含本周的课次），落位直接取 x.slot。 */
+      incomingDutyPlan(sessRows, wk, cfg, cal, shifts, week).forEach(x => {
+        sessions.push(Object.assign({}, x.s, {
+          day_of_week: x.slot.day, period: x.slot.period, shifted: true,
+          room: x.slot.roomChanged ? x.slot.toRoom : x.s.room,
+          originRoom: x.s.room, roomChanged: !!x.slot.roomChanged
+        }));
+      });
 
       // 本周已排值日（换出的不计入：这些人已经不再负责该课次）
       const duties = (await loadWeekDuties(pool, wk, shifts, classId)).filter(d => d.status !== 'SWAPPED_OUT');
+      // 2026-12-31：按 `${session_id}#${date}` 精确归组课次日期（向后兼容无日期兜底）。
+      // 旧实现只按 session_id 归组，同一课次本周既有常规课又有跨周调入补课时，
+      // 会把常规课已排的人复制显示到补课格（两格 filled 相同）。
       const bySession = {};
-      duties.forEach(d => { (bySession[d.session_id] = bySession[d.session_id] || []).push(d); });
+      duties.forEach(d => {
+        const date = String(d.class_date || '').slice(0, 10);
+        const key = date ? d.session_id + '#' + date : String(d.session_id);
+        (bySession[key] = bySession[key] || []).push(d);
+      });
+      const membersOfSession = (sid, date) => bySession[sid + '#' + date] || bySession[String(sid)] || [];
 
       const dayMap = {};
       sessions.forEach(s => {
@@ -1555,7 +1575,7 @@ const routes = {
         if (!dayMap[date]) {
           dayMap[date] = { date, weekday: week.weekdayOf(date), busyIds: [], leaveIds: [], sessions: [] };
         }
-        const members = (bySession[s.id] || [])
+        const members = membersOfSession(s.id, date)
           .map(d => decorateDuty(d, periods, 0))
           .sort((a, b) => (a.seq || 0) - (b.seq || 0));
         dayMap[date].sessions.push({
@@ -1675,10 +1695,14 @@ const routes = {
       let curEnd = { A: 0, B: 0 };
       try {
         await conn.beginTransaction();
-        const sessions = (await conn.query(
+        /* 跨周调入课次的源周 weeks 可能不含本周（如某周把周三第5节《音乐基础》补到本周），
+         * 故 incomingDutyPlan 必须用**未过滤**的 rawSessions 按 sessionId 找到它；
+         * 常规轮转循环仍用 matchesWeeks 过滤后的 sessions（与 buildAiContext 同源，M1）。 */
+        const rawSessions = (await conn.query(
           `SELECT s.id, s.week_rule, s.weeks, s.day_of_week, s.period, s.group_scope, s.duty_count, s.kind
              FROM session s WHERE s.class_id = ? ORDER BY s.day_of_week, s.period`, [classId]
-        ))[0].filter(s => week.matchesWeeks(s.weeks, wk, s.week_rule));
+        ))[0];
+        const sessions = rawSessions.filter(s => week.matchesWeeks(s.weeks, wk, s.week_rule));
         /*
          * 需求 D：无课次时**必须报错**，不能静默返回 0 条。
          * 原先没有这道守卫 —— 本班没有课程表（无 session 骨架）时会走正常返回路径，
@@ -1689,8 +1713,8 @@ const routes = {
         if (!sessions.length) {
           throw new BizError(41002, '本班尚未录入课程表，无法生成值日安排（请等教务系统接入或联系超级管理员录入课次）');
         }
-        // 临时调课：conn 也有 .query，直接当 pool 用，保证与本次事务同一个快照
-        const shifts = await week.loadSessionShifts(conn);
+        // 临时调课：conn 也有 .query，直接当 pool 用，保证与本次事务同一个快照；按班取防跨班串台
+        const shifts = await week.loadSessionShifts(conn, classId);
 
         // ── 轮转名册 ──
         const [memRows] = await conn.query(
@@ -1772,13 +1796,17 @@ const routes = {
          * 🔴 2026-10-08 用户口径「若我已经有手动排班，则一键生成的值日接着我已有排班继续生成」：
          *   手动排过的课次**要原样保留、只补空缺名额**，不能被generate 追加成双倍人数。
          *   （旧实现直接 `const n = s.duty_count` 无视已有手动行 ⇒ 一课次排 2 人手动 + 2 人自动 = 4 人。）*/
+        // 2026-12-31：按 `${session_id}#${classDate}` 精确扣减手动已排名额（向后兼容无日期兜底）。
+        // 旧实现只按 session_id 归组，同一课次本周既有常规课又有跨周调入补课时，
+        // 常规课的手动排班会误扣跨周补课的名额。
         const manualFilled = {};
         manualDuties.forEach(m => {
-          const date = String(m.class_date).slice(0, 10);
+          const date = String(m.class_date || '').slice(0, 10);
           (assignedByDate[date] = assignedByDate[date] || new Set()).add(m.member_id);
           assignedWeek.add(m.member_id);
           const sid = Number(m.session_id);
-          (manualFilled[sid] = manualFilled[sid] || new Set()).add(Number(m.member_id));
+          const key = date ? sid + '#' + date : String(sid);
+          (manualFilled[key] = manualFilled[key] || new Set()).add(Number(m.member_id));
           /* 手动排的人**算「本轮已排」**：并进 state.used，轮转就从他之后接着往下走，
            * 而不是把同一周里剩下的课次再排一遍同一个人（这才是「接着已有排班继续」）。*/
           const q = seqById.get(Number(m.member_id));
@@ -1800,7 +1828,7 @@ const routes = {
         /* 2026-11-28：跨周调课的调入侧（别的周把课补到本周）——常规 resolveSlot 解析不到
            （shiftKey 用的是源周），必须单独追加，否则课表显示「自第8周调入」、值日却不排。
            与课表/演讲/duty 读取端同源，统一走共享内核 incomingDutyPlan。 */
-        incomingDutyPlan(sessions, wk, cfg, cal, shifts, week).forEach(x => rotatePlan.push(x));
+        incomingDutyPlan(rawSessions, wk, cfg, cal, shifts, week).forEach(x => rotatePlan.push(x));
         /* ② 轮转取人顺序 = **实际上课日期**顺序（同日再按节次、课次 id）。
          * ⚠️ 不能按 SQL 的 day_of_week 顺序迭代：调休（MOVE）只是把「周三的课」挪到周六上，
          * session 行的 day_of_week 仍是 3 —— 按 星期几 迭代会让调来的那天（如 10/10）
@@ -1823,7 +1851,9 @@ const routes = {
            * 🔴 2026-10-08 用户口径「若我已经有手动排班，则一键生成的值日接着我已有排班继续生成」：
            *   手动排过的人已经占了这个课次的坑，自动生成只**补剩下的空缺**。
            *   旧实现直接取 `s.duty_count` 无视已有手动行 ⇒ 手动排 2 人的课次又被自动追加 2 人 = 4 人。*/
-          const alreadyFilled = (manualFilled[Number(s.id)] || new Set()).size;
+          const manualKey = Number(s.id) + '#' + classDate;
+          const manualSet = manualFilled[manualKey] || manualFilled[String(Number(s.id))] || new Set();
+          const alreadyFilled = manualSet.size;
           /* ── 槽位模式（2026-10-28）─────────────────────────────────
            * 本课次匹配到岗位槽时按槽取人，一套逻辑覆盖三种制度：
            *   全天槽(period=null) → 当天所有课次复用 slotCache 同一批人
@@ -1933,7 +1963,7 @@ const routes = {
              *    直接 slice(0, n) 会超员（沿用 2 人 + 槽位再塞 2 人 = 4 人）。 */
             const add = people
               .filter(m => !chosen.some(x => x.id === m.id))
-              .filter(m => !(manualFilled[Number(s.id)] || new Set()).has(m.id))
+              .filter(m => !manualSet.has(m.id))
               .slice(0, Math.max(0, n - chosen.length));
             add.forEach(m => { m.mark += 1; });
             chosen = chosen.concat(add);
@@ -2611,11 +2641,14 @@ const routes = {
         throw new BizError(41001, '此课次是 ' + s.group_scope + ' 组的分组课，只能安排 ' + s.group_scope + ' 组同学');
       }
 
-      // 与 generate 一致：临时调课优先，然后才是放假跳过 / 按天调课
-      const shifts = await week.loadSessionShifts(pool);
-      const slot = week.resolveSlot(s.id, s.day_of_week, s.period, wk, shifts);
-      if (!slot) throw new BizError(41001, '该课次本周已临时取消，不需要安排值日');
-      const classDate = week.classDateOf(cfg, wk, slot.day, cal);
+      // 与 generate / manualBoard / dutySlotOf 同源：临时调课优先，且识别跨周调入补课。
+      // 2026-12-31：旧实现只调 resolveSlot 查不到源周 key 的跨周调入，会把补课写到原星期日期、
+      // 请假检查查错天，且原课 OFF/调出时直接 41001 拒绝有效补课。改用共享纯函数 manualSlotOf，
+      // 支持可选 payload.classDate 精确定位常规/补课格，无 classDate 时向后兼容老端回落匹配 incomingOf。
+      const shifts = await week.loadSessionShifts(pool, classId);
+      const placed = manualSlotOf(s, wk, cfg, cal, shifts, week, payload.classDate);
+      if (!placed) throw new BizError(41001, '该课次本周已临时取消，不需要安排值日');
+      const { slot, classDate } = placed;
       if (!classDate) throw new BizError(41001, '该日放假不上课，无需安排值日');
 
       const [existing] = await pool.query(
@@ -3031,7 +3064,7 @@ const routes = {
           'SELECT id, day_of_week, period, group_scope, weeks, week_rule, kind FROM session WHERE class_id = ? AND kind = ?',
           [classId, 'COURSE']
         );
-        const shifts = await week.loadSessionShifts(conn);
+        const shifts = await week.loadSessionShifts(conn, classId);
         const sessions = [];
         sessionRows.forEach(s => {
           /* 2026-11-28：统一走共享落位函数（与 loadSpeechSessions / speechAiParse 同一口径，
@@ -3483,7 +3516,7 @@ const routes = {
            FROM session s JOIN course c ON c.id = s.course_id
           WHERE s.class_id = ? AND s.kind = 'COURSE' ORDER BY s.day_of_week, s.period`, [classId]
       );
-      const shifts = await week.loadSessionShifts(pool);
+      const shifts = await week.loadSessionShifts(pool, classId);
       const sessions = [];
       sessionRows.forEach(s => {
         /* 2026-11-28：与 speechGenerate / loadSpeechSessions 共用落位函数（含 matchesWeeks）。 */

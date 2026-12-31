@@ -57,12 +57,69 @@ function incomingDutyPlan(sessions, wk, cfg, cal, shifts, weekTool) {
     if (!classDate) return;                          // 目标日放假 → 与常规课同一口径跳过
     out.push({
       s: Object.assign({}, s, { weeks: '', week_rule: 'ALL' }),  // 补课本周必上，豁免隔周过滤
-      slot: { day, period, shifted: true },
+      // 2026-12-31：透传跨周调入的临时教室（与 week.resolveSlot / dutySlotOf 同口径），
+      // 否则 schedule.manualBoard 读 x.slot.roomChanged / x.slot.toRoom 恒为旧教室。
+      slot: {
+        day, period, shifted: true,
+        toRoom: ov.toRoom || null,
+        roomChanged: !!(ov.toRoom && String(ov.toRoom).trim())
+      },
       classDate,
       incoming: true
     });
   });
   return out;
+}
+
+/**
+ * 手动排班（schedule.addManual）的落位单一真源（2026-12-31）。
+ * ------------------------------------------------------------
+ * 与 week.resolveSlot / incomingOf / dutySlotOf / incomingDutyPlan 同源，解决三类实跑缺陷：
+ *   ① 跨周调入课次写入错位日期：只调 resolveSlot 查不到源周 key，退回课次原落位 ⇒
+ *      写入原星期日期、请假检查查错天；
+ *   ② 本周原课 OFF/调出 + 另有跨周调入时双失效：resolveSlot 为 null 直接 41001 拒绝；
+ *   ③ 同一课次本周既有常规格又有补课格：靠前端透传的 classDate 精确定位是哪一格。
+ * 向后兼容：reqDate 为空时按「常规课 matchesWeeks && resolveSlot，失效则回落本周 incomingOf」，
+ * 老端不带 classDate 也能排跨周调入补课。
+ * @returns {null|{slot:object, classDate:string}} null = 本周不上 / 放假 / 日期与落位错位
+ */
+function manualSlotOf(s, wk, cfg, cal, shifts, weekTool, reqDate) {
+  if (!weekTool || !weekTool.incomingOf || !weekTool.resolveSlot || !weekTool.classDateOf) return null;
+  const date = String(reqDate || '').slice(0, 10);
+  const incs = weekTool.incomingOf(shifts, wk).filter(o => Number(o.sessionId) === Number(s.id));
+  const fromInc = (inc) => ({
+    day: Number(inc.toDay),
+    period: Number(inc.toPeriod) || Number(s.period),
+    shifted: true,
+    toRoom: inc.toRoom || null,
+    roomChanged: !!(inc.toRoom && String(inc.toRoom).trim())
+  });
+  const regularOn = weekTool.matchesWeeks(s.weeks, wk, s.week_rule);
+  const regularSlot = regularOn ? weekTool.resolveSlot(s.id, s.day_of_week, s.period, wk, shifts) : null;
+  if (date) {
+    /* 2026-12-31 rework-2：不再先校 Number(o.toDay) === weekdayOf(date)。
+     * 法定节假日调休（cal.shiftFrom / 国庆 10-07 周三 → 10-10 周六）时，
+     * incomingDutyPlan/manualBoard 产出的 classDate 是调休后的真实上课日
+     * （weekdayOf('2026-10-10')=6），而 o.toDay=3（原星期三）——
+     * 该多余条件使其恒不匹配、manualSlotOf 返回 null、addManual 误抛 41001 拒绝有效补课。
+     * 直接按 classDateOf(cfg, wk, Number(o.toDay), cal) === date 匹配，与下方 regularSlot 分支同源。 */
+    const inc = incs.find(o => weekTool.classDateOf(cfg, wk, Number(o.toDay), cal) === date);
+    if (inc) return { slot: fromInc(inc), classDate: date };
+    if (regularSlot && weekTool.classDateOf(cfg, wk, regularSlot.day, cal) === date) {
+      return { slot: regularSlot, classDate: date };
+    }
+    return null;   // 传入日期与本周落位不符（过期 / 错位），拒绝写库
+  }
+  if (regularSlot) {
+    const classDate = weekTool.classDateOf(cfg, wk, regularSlot.day, cal);
+    return classDate ? { slot: regularSlot, classDate } : null;
+  }
+  if (incs.length) {
+    const slot = fromInc(incs[0]);
+    const classDate = weekTool.classDateOf(cfg, wk, slot.day, cal);
+    return classDate ? { slot, classDate } : null;
+  }
+  return null;
 }
 
 /**
@@ -1019,6 +1076,7 @@ module.exports = {
   buildState,
   loadDayBlocks,
   incomingDutyPlan,
+  manualSlotOf,
   loadCursors,
   saveCursors,
   loadWeekCursors,

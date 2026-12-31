@@ -495,19 +495,25 @@ function incomingOf(shifts, week) {
  */
 function dutySlotOf(d, shifts, wk) {
   const base = resolveSlot(d.session_id, d.day_of_week, d.period, wk, shifts);
-  if (!base) return null;
   const actualDow = weekdayOf(String(d.class_date).slice(0, 10));
   const inc = incomingOf(shifts, wk).find(o =>
     Number(o.sessionId) === Number(d.session_id) && Number(o.toDay) === Number(actualDow));
-  if (!inc) return base;
-  return {
-    day: Number(inc.toDay) || base.day,
-    period: Number(inc.toPeriod) || base.period,
-    shifted: true,
-    // 跨周补课的临时教室（2026-12-17）：调入侧例外优先，源周例外兜底。
-    toRoom: inc.toRoom || base.toRoom || null,
-    roomChanged: !!(inc.toRoom || base.roomChanged)
-  };
+  // 2026-12-31：先按 actualDow 匹配本周跨周调入，命中即返回补课落位（含临时教室）。
+  // 旧实现先 `if (!base) return null`，当本周原课 OFF / 调出（resolveSlot 为 null）
+  // 但另有别的周同一课次跨周调入到本周时，会把这条补课值日行的展示落位直接丢弃，
+  // 值日页错退回原星期 / 节次。调入侧命中优先于源周 resolveSlot，未命中才走 resolveSlot。
+  if (inc) {
+    const b = base || {};
+    return {
+      day: Number(inc.toDay) || b.day || Number(d.day_of_week),
+      period: Number(inc.toPeriod) || b.period || Number(d.period),
+      shifted: true,
+      // 跨周补课的临时教室（2026-12-17）：调入侧例外优先，源周例外兜底。
+      toRoom: inc.toRoom || b.toRoom || null,
+      roomChanged: !!(inc.toRoom || b.roomChanged)
+    };
+  }
+  return base;
 }
 
 /* ============================================================

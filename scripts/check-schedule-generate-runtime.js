@@ -65,9 +65,11 @@ function makeFakePool(log, opts) {
         group_tag: 'A', duty_count: 0
       }, r))];
     }
-    /* 手动排班查询：generate / cron-weekly 都按 session_id, class_date, member_id 取 */
+    /* 手动排班查询：generate / cron-weekly 都按 session_id, class_date, member_id 取。
+     * 默认 class_date 用第4周周一真实上课日 2026-10-05（term_start=2026-09-14 + 21天），
+     * 与 rotatePlan 的 classDate 同源，供 manualFilled 按 session_id#classDate 精确扣减。 */
     if (/source\s*=\s*'MANUAL'/i.test(s)) {
-      return [manual.map(m => Object.assign({ session_id: 9, class_date: '2026-09-14', member_id: 1 }, m))];
+      return [manual.map(m => Object.assign({ session_id: 9, class_date: '2026-10-05', member_id: 1 }, m))];
     }
     if (/^INSERT IGNORE INTO duty \(/i.test(s)) {
       // params = [classId, sessionId, week, classDate, memberId]
@@ -254,8 +256,8 @@ async function main() {
       const inserted = [];
       const mod = loadSchedule(src, [], {
         roster: roster5, inserted,
-        manual: [{ session_id: 9, class_date: '2026-09-14', member_id: 1 },
-          { session_id: 9, class_date: '2026-09-14', member_id: 2 }]
+        manual: [{ session_id: 9, class_date: '2026-10-05', member_id: 1 },
+          { session_id: 9, class_date: '2026-10-05', member_id: 2 }]
       });
       let r = null, e = null;
       try { r = await mod.main({ action: 'generate', payload: { week: 4 } }); } catch (x) { e = x; }
@@ -271,7 +273,7 @@ async function main() {
       const inserted = [];
       const mod = loadSchedule(src, [], {
         roster: roster5, inserted,
-        manual: [{ session_id: 9, class_date: '2026-09-14', member_id: 1 }]
+        manual: [{ session_id: 9, class_date: '2026-10-05', member_id: 1 }]
       });
       let r = null;
       try { r = await mod.main({ action: 'generate', payload: { week: 4 } }); } catch (x) { r = null; }
@@ -296,7 +298,7 @@ async function main() {
       ];
       const mod2 = loadSchedule(src, [], {
         roster: roster5, inserted: inserted2, sessionList: twoSessions,
-        manual: [{ session_id: 9, class_date: '2026-09-14', member_id: 1 }]
+        manual: [{ session_id: 9, class_date: '2026-10-05', member_id: 1 }]
       });
       try { await mod2.main({ action: 'generate', payload: { week: 4 } }); } catch (x) { /* 断言看inserted */ }
       assert(inserted2.length === 1 && inserted2[0] !== 1,
@@ -345,14 +347,19 @@ async function main() {
       /* 同 D6a：名额口径已收口 resolveNeed（2026-10-30），旧内联式判据是存量假红。 */
       assert(/const n = resolveNeed\(s, slots, alreadyFilled, slot\.day, slot\.period, s\.kind\);/.test(cronCode),
         'D4 cron-weekly 名额统一走 resolveNeed（与 generate 同口径，只补空缺）');
-      assert(/manualFilled\[Number\(m\.session_id\)\]/.test(cronCode),
-        'D4b cron-weekly 手动排班也按课次统计占用（manualFilled[session_id]）');
+      /* 2026-12-31 rework-2：cron-weekly 与 generate 完全同口径按 session_id#date 复合键归组，
+       * 旧判据锚的 manualFilled[Number(m.session_id)] 是同源漏改的旧写法，同步收口。 */
+      assert(/const key = date \? sid \+ '#' \+ date : String\(sid\);/.test(cronCode)
+        && /\(manualFilled\[key\] = manualFilled\[key\] \|\| new Set\(\)\)\.add\(Number\(m\.member_id\)\);/.test(cronCode),
+        'D4b cron-weekly 手动排班按 session_id#date 复合键归组（与 generate 同口径，含无日期兜底）');
     }
     /* D5 结构判据：三条链路的「名额扣减」必须都在，且旧的无条件写法不得残留。 */
     {
       const code = stripComments(src);
-      assert(/const alreadyFilled = \(manualFilled\[Number\(s\.id\)\]\s*\|\|\s*new Set\(\)\)\.size;/.test(code),
-        'D5 generate 名额 = duty_count − 手动占用（alreadyFilled 判据在位）');
+      assert(/const manualKey = Number\(s\.id\) \+ '#' \+ classDate;/.test(code)
+        && /const manualSet = manualFilled\[manualKey\] \|\| manualFilled\[String\(Number\(s\.id\)\)\] \|\| new Set\(\);/.test(code)
+        && /const alreadyFilled = manualSet\.size;/.test(code),
+        'D5 generate 名额 = duty_count − 手动占用（manualFilled 按 session_id#classDate 精确扣减，含无日期兜底）');
       assert(!/const n = s\.duty_count \|\| 1;/.test(code),
         'D5b generate 已无「无视手动排班直接取 duty_count」的旧写法');
       /* 手动占用必须排除 SWAPPED_OUT：被换出的历史行还在库里，

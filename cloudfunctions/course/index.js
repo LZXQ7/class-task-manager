@@ -910,7 +910,7 @@ const routes = {
       // 2026-11-11 用户口径：跨周调课的值日**整批随课搬到目标格**（人不变），
       // 不再提示「该次不自动生成值日 / 请手动添加」；搬了几条在事务后按 stats.moved 追加提示。
       const warnings = [];
-      const pre = await week.loadSessionShifts(pool);
+      const pre = await week.loadSessionShifts(pool, cfg.classId || 1);
       const merged = Object.assign({}, pre);
       targets.forEach(t => {
         merged[week.shiftKey(t.sessionId, t.week)] = {

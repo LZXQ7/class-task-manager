@@ -65,8 +65,8 @@ const resolveBody = methodBody(S.week, 'function resolveSlot(');
 ck(has(resolveBody, 'toRoom: ov.toRoom || null') && has(resolveBody, 'roomChanged: !!(ov.toRoom'),
   'resolveSlot 透传 toRoom / roomChanged');
 const dutyBody = methodBody(S.week, 'function dutySlotOf(');
-ck(has(dutyBody, 'toRoom: inc.toRoom || base.toRoom || null'),
-  'dutySlotOf 把跨周调入的临时教室带下去');
+ck(has(dutyBody, 'toRoom: inc.toRoom || b.toRoom || null'),
+  'dutySlotOf 把跨周调入的临时教室带下去（原课 OFF 时 b = base || {} 兜底）');
 
 /* ---------- ② 后端 course 全链路 ---------- */
 section('② course 全链路：写库 / 鉴权 / 内容安全 / 下发');

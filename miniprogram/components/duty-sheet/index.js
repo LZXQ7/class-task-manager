@@ -287,7 +287,9 @@ Component({
           util.toast('请选择要添加的同学');
           return;
         }
-        p = api.scheduleAddManual({ sessionId: d.sessionId, week: this.data.week, memberId: this.data.toMemberId });
+        // 透传本格实际上课日期：同课次本周兼有常规课与跨周补课时，精确落位到该格，
+        // 避免 addManual 回落 regularSlot 写错日期并查错天请假（2026-12-31 rework-2，M1）
+        p = api.scheduleAddManual({ sessionId: d.sessionId, week: this.data.week, memberId: this.data.toMemberId, classDate: d.classDate });
       } else {
         if (!this.data.toMemberId) {
           this.setData({ submitting: false });

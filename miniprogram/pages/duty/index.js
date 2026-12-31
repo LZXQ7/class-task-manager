@@ -669,7 +669,9 @@ Page({
     this.setData({ addBusy: true });
     this._invalidateManual();   // 乐观作废：写之前清掉（check-perf R6），失败也只是多拉一次
     api.scheduleAddManual(
-      { sessionId: this.data.addSessionId, week: this.data.week, memberId },
+      // 透传当日实际上课日期（onAddOpen 按天进入，addDate 与 duty.classDate 同源），
+      // 与 duty-sheet / pkg-manage/manual 三处同口径精确落位（2026-12-31 rework-2，M1）
+      { sessionId: this.data.addSessionId, week: this.data.week, memberId, classDate: this.data.addDate },
       { loading: '添加中' }
     )
       .then(() => {
