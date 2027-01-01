@@ -119,6 +119,14 @@ Page({
     pageAnim.playReady(this, app);
     this.load();
     this.loadCountdowns();
+    // 无缓存冷启动（authChecked === false）：等登录就绪后补刷身份、chips 与待审批计数，
+    // 与 home/duty/timetable/mine 四个 Tab 页同源（M1/M5）
+    if (!this._readyBound && app && app.globalData && app.globalData.authChecked === false && typeof app.ready === 'function') {
+      this._readyBound = true;
+      // app.ready() 是无参 Promise 方法（与 home/mine/duty 等 11 处同源，M1/M3）
+      app.ready().then(() => this.load())
+        .catch((e) => console.error('[classinfo] app.ready failed', e && e.stack ? e.stack : e));
+    }
   },
 
   load() {
@@ -227,6 +235,10 @@ Page({
     if (className) { mem.write(mem.keys.myClass(memberId), className); this._setClassName({ className, isOtherClass: false }); return; }
     api.classList({ all: true }, { toast: false })
       .then((list) => {
+        // 教职工（member.classId=0，管多班）无缓存冷启动首帧以 isStaff=false 进入本分支，
+        // 若本请求晚于登录就绪后教职工 fetchList() 返回，闭包 myId=0 && rows.length>1 会算出
+        // name='' 并覆盖已渲染的班名为空串；守卫丢弃迟到回包（M1/M5）
+        if (this.data.isStaff) return;
         const rows = (list || []);
         const myId = (p && p.classId) || 0;
         /* 普通成员 classList 只回本班（后端 WHERE id = 本班）：优先按 profile.classId 命中；
@@ -235,7 +247,9 @@ Page({
         let mine = myId ? rows.find(c => (c.id || c.classId) === myId) : null;
         if (!mine && rows.length === 1) mine = rows[0];
         const name = mine ? util.classNameOf(mine) : '';
-        if (name) mem.write(mem.keys.myClass(memberId), name);
+        if (memberId && name) mem.write(mem.keys.myClass(memberId), name);
+        // 空班名不覆盖已渲染的 className，也不写脏 myClass(0) 缓存
+        if (!name && this.data.className) return;
         this._setClassName({ className: name, isOtherClass: false });
       })
       .catch((e) => {

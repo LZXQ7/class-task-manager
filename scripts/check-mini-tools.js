@@ -365,7 +365,8 @@ function judge(X) {
   const genCtx = {
     data: {}, properties: { classId: 0 },
     setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb(); },
-    _emit() {}
+    _emit() {},
+    _canManage() { return false; }
   };
   let memberThen = null;
   callMethod(X.srcJs, '_loadMembers', genCtx, {}, {

@@ -118,11 +118,23 @@ Page({
   },
 
   onShow() {
+    const app = getApp();
     this._applyIdentity();
     this._loadFee(true);
+    // 无缓存冷启动（authChecked === false）：等登录就绪后补刷身份与费用，杜绝 unbound 态永不重拉（M1/M3/M5）
+    if (!this._readyBound && app && app.globalData && app.globalData.authChecked === false && typeof app.ready === 'function') {
+      this._readyBound = true;
+      // app.ready() 是无参 Promise 方法（与 home/mine/duty 等 11 处同源，M1/M3）
+      app.ready().then(() => {
+        if (this._destroyed) return;
+        this._applyIdentity();
+        this._loadFee(true);
+      }).catch((e) => console.error('[fee] app.ready failed', e && e.stack ? e.stack : e));
+    }
   },
 
   onUnload() {
+    this._destroyed = true;
     theme.unmount(this);   // 深色模式（C-4）：摘掉主题订阅，否则 setData 到已销毁实例
   },
 
@@ -392,8 +404,10 @@ Page({
         this.setData({
           loading: false, failed: false,
           // ⚠️ 这里必须是局部量 canManage（见 check-classinfo-fee 事故②）
-          feeClass, feeLeague, feeActive, canManage
-        }, () => this._refreshGroups());
+          feeClass, feeLeague, feeActive, canManage,
+          // 常用备注胶囊随真实经费记录同步重算（不与 _syncActive 的 EMPTY_FUND 态漂移，M1/M5）
+          feeNoteCaps: feeMoney.topNotes(feeActive && feeActive.records, 6)
+        }, () => { this._refreshGroups(); this._refreshPreview(); });
       })
       .catch((e) => {
         // 不吞：真实原因（超时 / 业务码 / JS 异常）一律落 console，下次一眼可见
@@ -430,7 +444,7 @@ Page({
       (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id)) || 0;
     if (!id || id === Number(this.data.feeViewClassId)) return;
     // 2026-12-09：切班复位月度折叠态（默认只展最近 1 月）
-    this.setData({ feeViewClassId: id, feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month', feeAmountRank: false });
+    this.setData({ feeViewClassId: id, feeMonthOpen: {}, feeVoucher: 'all', feeViewMode: 'month', feeAmountRank: false, feeSearch: '' }); // 切班清搜索词，防旧班备注过滤新班明细（M1/M5）
     this.setData({ feeHandlerOpen: {} });
     this.setData({ feeCategoryOpen: false });
     this._clearMiniFocus();

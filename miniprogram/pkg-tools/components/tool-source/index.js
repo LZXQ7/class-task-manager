@@ -131,14 +131,36 @@ Component({
   },
   lifetimes: {
     attached() {
+      const app = getApp();
       this.setData({
         customText: rt.readCustom(), presets: rt.readPresets(),
         mode: this.properties.mode || 'class',
         canLeaveView: this._canLeaveView()
       });
+      this._prevCanManage = this._canManage();
       this._loadMembers();
       this._maybeLoadLeave();
       this._emit();
+      // 无缓存冷启动（authChecked === false）：等登录就绪后重算请假开关与名单管理权，
+      // 任一翻转则补拉请假看板/成员名单（复用 _leaveGen/_memberGen 作废旧在途请求，M1/M3）
+      if (!this._readyBound && app && app.globalData && app.globalData.authChecked === false && typeof app.ready === 'function') {
+        this._readyBound = true;
+        // app.ready() 是无参 Promise 方法（与 home/mine/duty 等 11 处同源，M1/M3）
+        app.ready().then(() => {
+          if (this._detached) return;
+          const prevLeave = !!this.data.canLeaveView;
+          const prevManage = !!this._prevCanManage;
+          const nowLeave = this._canLeaveView();
+          const nowManage = this._canManage();
+          this._prevCanManage = nowManage;
+          this.setData({ canLeaveView: nowLeave });
+          if (nowLeave !== prevLeave) this._maybeLoadLeave();
+          if (nowManage !== prevManage) this._loadMembers();
+        }).catch((e) => console.error('[tool-source] app.ready failed', e && e.stack ? e.stack : e));
+      }
+    },
+    detached() {
+      this._detached = true;
     }
   },
   methods: {
@@ -154,6 +176,13 @@ Component({
       return !!(p && p.groupTag === 'X')
         || !!(app && app.canLeave && app.canLeave())
         || !!(app && app.isSuper && app.isSuper());
+    },
+
+    /** 名单管理权（_loadMembers 与冷启动 auth.ready 补刷单一真源，M1/M5） */
+    _canManage() {
+      const app = getApp();
+      const p = (app && app.globalData && app.globalData.profile) || {};
+      return !!(app && app.isSuper && app.isSuper()) || !!(p && p.groupTag === 'X');
     },
 
     /** 静默拉今日已通过请假名单，只用于「排除今日请假」开关的计数与自动排除；
@@ -227,9 +256,7 @@ Component({
       // 代次守卫：与 _leaveGen 同源，快速切班时在途旧班回包不得覆盖新班名单（M5）
       const gen = (this._memberGen || 0) + 1;
       this._memberGen = gen;
-      const app = getApp();
-      const p = (app && app.globalData && app.globalData.profile) || {};
-      const canManage = !!(app && app.isSuper && app.isSuper()) || !!(p && p.groupTag === 'X');
+      const canManage = this._canManage();
       const payload = { public: canManage ? 'manage' : 'read' };
       if (Number(this.properties.classId) || 0) payload.classId = Number(this.properties.classId);
       api.memberList(payload, { toast: false })

@@ -205,12 +205,10 @@ Page({
     viewerAnim: false
   },
 
-  onLoad(options) {
-    theme.mount(this);   // 深色模式（C-4）：挂 t-light / t-dark 到本页根节点
-    this._refreshSubTip();
+  /** 角色与权限单一真源（onLoad 与冷启动 auth.ready 同源，杜绝权限位漂移，M1/M5） */
+  _syncRole() {
     const app = getApp();
-    if (app.track) app.track.pageView('notice');
-    const p = (app.globalData && app.globalData.profile) || {};
+    const p = (app && app.globalData && app.globalData.profile) || {};
     const s = !!(app && app.isSuper && app.isSuper());
     // 发布通知入口（2026-10-27 归位）：入口随发布能力走 —— 超管 / 班委（isAdmin）
     // ∨ 辅导员（groupTag='X'）。与发布页 onNoticeOpen 里的范围口径同一套身份判定。
@@ -220,6 +218,14 @@ Page({
     const canPublish = isDemo || !!(app && app.isAdmin && app.isAdmin()) || !!(p && p.groupTag === 'X');
     const canApprove = !!(app && app.canApprove && app.canApprove());
     this.setData({ isSuper: s, canClear: !!(s && p.test), canPublish, canApprove, demo: isDemo });
+  },
+
+  onLoad(options) {
+    theme.mount(this);   // 深色模式（C-4）：挂 t-light / t-dark 到本页根节点
+    this._refreshSubTip();
+    const app = getApp();
+    if (app.track) app.track.pageView('notice');
+    this._syncRole();
 
     /* 按班查看（2026-10-28 需求）：从班级信息页切到某个班后点「通知」会带
      * `?classId=xx&name=示例班级C`。带班进来 = 只看这个班的通知（后端 msgList 有班级视角）；
@@ -254,6 +260,17 @@ Page({
        已读状态改由 notice_msg_read（后端 msgList 逐行 acked）承载，点开走 onOpen。 */
     this.setData({ viewClassId: vc, viewClassName: vn, navTitle: vn ? vn + ' · 通知' : '通知' });
     this.load();
+    // 无缓存冷启动（订阅消息直接落地本页）：auth 异步就绪后先刷角色再重拉，
+    // 递增 _loadGen 作废旧 cid=0 在途请求，解除 loading 并按真实 classId 对账星标（M1/M3/M5）
+    if (!this._readyBound && app && app.globalData && app.globalData.authChecked === false && typeof app.ready === 'function') {
+      this._readyBound = true;
+      // app.ready() 是无参 Promise 方法（与 home/mine/duty 等 11 处同源，M1/M3）
+      app.ready().then(() => {
+        if (this._destroyed) return;
+        this._syncRole();
+        this.load();
+      }).catch((e) => console.error('[notice] app.ready failed', e && e.stack ? e.stack : e));
+    }
   },
 
   onShow() {
@@ -1231,6 +1248,7 @@ Page({
   },
 
   onUnload() {
+    this._destroyed = true;
     theme.unmount(this);   // 深色模式（C-4）：摘掉主题订阅
     clearTimeout(this._kwTimer);   // 2026-12-07：页面销毁后不再回调 setData
     const t = this._clampTimers || {};
