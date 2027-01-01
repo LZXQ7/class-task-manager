@@ -44,14 +44,27 @@ Page({
 
   onLoad() {
     const app = getApp();
-    const g = (app && app.globalData) || {};
-    /* 2026-12-27 card#1241：仅本人真实超管可见，与「我的」页入口显隐同口径。
-       非本人账号经深链或异常路径直跳时友好提示并安全返回，navigateBack 失败回首页。 */
-    if (!(app && app.isSuper && app.isSuper() && app.isRealSuper && app.isRealSuper() && !g.demo)) {
+    /* 2027-01-01 card#1393：与「我的」页入口显隐 canReview 同源于 app.canOpenReview()。
+       未授权账号经深链或异常路径直跳时友好提示并安全返回，navigateBack 失败回首页。 */
+    if (!(app && app.canOpenReview && app.canOpenReview())) {
       this._denied = true;
-      wx.showToast({ title: '仅本人账号可进入自习室', icon: 'none' });
+      wx.showToast({ title: '仅已授权账号可进入自习室', icon: 'none' });
       wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });
       return;
+    }
+    /* 冷启动缓存占位放行首帧后，auth 就绪异步复核；未授权立即提示并安全返回。
+       页面已卸载或被拒则跳过，防泄漏。 */
+    const g = app && app.globalData;
+    if (g && !g.authChecked && typeof app.ready === 'function') {
+      app.ready().then(() => {
+        if (this._denied || this._unloaded) return;
+        if (!(app.canOpenReview && app.canOpenReview())) {
+          this._denied = true;
+          this._clearTimers();
+          wx.showToast({ title: '仅已授权账号可进入自习室', icon: 'none' });
+          wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });
+        }
+      }).catch((e) => console.error('[pkg-review] ready 复核失败', e));
     }
     theme.mount(this);
     this.S = C.loadState(wx);
@@ -68,10 +81,10 @@ Page({
   },
   onHide() { this._saveMockDraft(false); this._clearTimers(); },
   onShow() {
-    if (!this.ui) return;
+    if (this._denied || !this.ui) return;
     this._syncTimers();
   },
-  onUnload() { this._saveMockDraft(false); this._clearTimers(); theme.unmount(this); },
+  onUnload() { this._saveMockDraft(false); this._clearTimers(); this._unloaded = true; theme.unmount(this); },
   onBack() { wx.navigateBack(); },
   _clearTimers() {
     if (this._blitzTimer) { clearInterval(this._blitzTimer); this._blitzTimer = null; }

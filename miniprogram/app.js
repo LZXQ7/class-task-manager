@@ -20,6 +20,32 @@ const ENV_ID = '<YOUR_ENV_ID>';
 const AUTH_RECHECK_MS = 20000;
 
 /**
+ * 自习室（pkg-review）授权姓名指纹（确定性不可逆双路哈希，2027-01-01 card#1393）：
+ * 公开仓 0 明文 PII —— 只保存目标授权人的 16 位十六进制指纹，生产源码与门禁脚本
+ * 一律不出现明文真实姓名；仅用于入口显隐与深链守卫，非安全边界（题库与进度全在本机）。
+ */
+function reviewNameFp(name) {
+  const s = String(name == null ? '' : name).trim();
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul((h2 ^ c) + i, 0x85ebca6b) >>> 0;
+  }
+  h1 ^= h1 >>> 16; h1 = Math.imul(h1, 0x7feb352d) >>> 0;
+  h1 ^= h1 >>> 15; h1 = Math.imul(h1, 0x846ca68b) >>> 0;
+  h1 ^= h1 >>> 16;
+  h2 ^= h2 >>> 13; h2 = Math.imul(h2, 0xc2b2ae35) >>> 0;
+  h2 ^= h2 >>> 16;
+  /* h1 用绝对值而非 >>> 0：负 h1 的旧算法 ('00000000'+h1.toString(16)).slice(-8) 恰好截去负号得
+     |h1| 的 8 位十六进制，Math.abs(h1) 与之逐一等价（保持全部旧合法输出不变，目标指纹常量不变），
+     同时消除 |h1| 不足 8 位时的负号非法串，已授权同学照常进入（1.1.0.5-rework-1 / card#1401）。 */
+  return ('00000000' + Math.abs(h1).toString(16)).slice(-8) + ('00000000' + (h2 >>> 0).toString(16)).slice(-8);
+}
+/** 目标授权账号姓名指纹（不可逆，公开仓零明文 PII） */
+const REVIEW_TARGET_FP = '4ddbcd6fa4eed09f';
+
+/**
  * 远程配置拉取（2026-10-26）：config 下发。60s 节流（回前台频繁），失败静默回退本地缓存。
  * 不阻塞启动、绝不影响主流程。
  */
@@ -297,7 +323,7 @@ App({
      * key 固定顺序拼接，避免对象键序抖动误判「身份变了」（M5）。 */
     const caps = p.entryPerms || p.perms || {};
     const capBits = Object.keys(caps).sort().map((k) => (caps[k] ? '1' : '0')).join('');
-    return [p.id || 0, p.role || '', p.position || '', p.groupTag || '', p.classId || 0, g.switched ? 1 : 0, g.realIsSuper ? 1 : 0, capBits].join('/');
+    return [p.id || 0, p.role || '', p.position || '', p.groupTag || '', p.classId || 0, g.switched ? 1 : 0, g.realIsSuper ? 1 : 0, g.bound ? 1 : 0, g.demo ? 1 : 0, this.canOpenReview() ? 1 : 0, capBits].join('/');
   },
 
   onError(err) {
@@ -642,6 +668,28 @@ App({
    */
   isRealSuper() {
     return !!this.globalData.realIsSuper;
+  },
+
+  /**
+   * 自习室（pkg-review）入口可见与进入权限单一真源（2027-01-01 card#1393）：
+   * fail-closed —— 演示态 / 超管切换测试账号模拟态 / 未绑定 / profile 为空或异常一律 false；
+   * 满足以下任一才放行：① 本人真实超管（isSuper() && isRealSuper()）；
+   * ② 真实绑定学生成员（groupTag !== 'X'）且姓名指纹命中目标授权人（公开仓零明文 PII）。
+   * 「我的」页入口显隐、openReview 跳转、pkg-review onLoad 守卫三处统一调用本方法（M1 不漂移）。
+   */
+  canOpenReview() {
+    const g = this.globalData || {};
+    if (g.demo || g.switched) return false;
+    /* 冷启动缓存占位期（!g.authChecked）onLaunch 仅还原缓存 profile、bound 仍 false，
+       按同口径放行缓存身份；已确认未绑定（authChecked && !g.bound）一律 false。 */
+    const placeholder = !g.authChecked && !!g.profile && typeof g.profile === 'object';
+    if (!g.bound && !placeholder) return false;
+    const p = g.profile;
+    if (!p || typeof p !== 'object') return false;
+    if (typeof this.isSuper === 'function' && typeof this.isRealSuper === 'function'
+      && this.isSuper() && this.isRealSuper()) return true;
+    if (p.groupTag === 'X') return false;
+    return reviewNameFp(String(p.name || '').trim()) === REVIEW_TARGET_FP;
   },
 
   /**

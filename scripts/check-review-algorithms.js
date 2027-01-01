@@ -171,10 +171,10 @@ function audit(overrides) {
   const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'miniprogram/app.json'), 'utf8'));
   const mpPaths = fs.readFileSync(path.join(__dirname, 'lib/mp-paths.js'), 'utf8');
   chk(!/data-key="review"/.test(ciWxml) && !/key === 'review'/.test(ciJs), '信息页已移除「自习室」入口与 review 跳转');
-  chk(/wx:if="\{\{isSuper && realIsSuper && !demo\}\}"[^>]*bindtap="openReview"/.test(mineWxml)
+  chk(/wx:if="\{\{canReview\}\}"[^>]*bindtap="openReview"/.test(mineWxml)
     && /<text class="mn-row-text">自习室<\/text>/.test(mineWxml)
-    && /openReview\(\) \{[\s\S]*?app\.isSuper\(\)[\s\S]*?app\.isRealSuper\(\)[\s\S]*?\/pkg-review\/index/.test(mineJs),
-  '「我的」页仅本人真实超管可见「自习室」入口并跳 /pkg-review/index');
+    && /openReview\(\) \{[\s\S]*?app\.canOpenReview\(\)[\s\S]*?\/pkg-review\/index/.test(mineJs),
+  '「我的」页按 canReview 显隐「自习室」入口并跳 /pkg-review/index');
   chk((appJson.subpackages || []).some((s) => s.root === 'pkg-review' && s.pages.indexOf('index') >= 0), 'app.json 声明 pkg-review 分包');
   chk(!Object.values(appJson.preloadRule || {}).some((r) => (r.packages || []).indexOf('pkg-review') >= 0), 'pkg-review 不在 preloadRule');
   chk(/review:\s*'pkg-review'/.test(mpPaths), 'mp-paths.js 登记 review 页面');
@@ -191,9 +191,10 @@ function audit(overrides) {
   };
   const pageSrc = Object.prototype.hasOwnProperty.call(overrides, 'index.js')
     ? overrides['index.js'] : fs.readFileSync(path.join(PKG, 'index.js'), 'utf8');
-  chk(/app\.isSuper && app\.isSuper\(\) && app\.isRealSuper && app\.isRealSuper\(\) && !g\.demo/.test(pageSrc)
+  chk(/app\.canOpenReview && app\.canOpenReview\(\)/.test(pageSrc)
+    && pageSrc.split('仅已授权账号可进入自习室').length - 1 === 2
     && /wx\.navigateBack\(\{ fail: \(\) => wx\.switchTab\(\{ url: '\/pages\/home\/index' \}\) \}\)/.test(pageSrc),
-  'pkg-review onLoad 仅本人真实超管守卫 + navigateBack 失败回首页');
+  'pkg-review onLoad 单一真源 canOpenReview 守卫 + 仅已授权账号提示（首帧与异步复核两处同源）+ navigateBack 失败回首页');
   let pageDef = null;
   const pageStore = {};
   const wxStub = {
@@ -204,7 +205,7 @@ function audit(overrides) {
   };
   new Function('require', 'Page', 'getApp', 'wx', 'Date', 'setInterval', 'clearInterval', 'console', pageSrc)(
     (spec) => reqMap[spec] || require(spec), (o) => { pageDef = o; },
-    () => ({ globalData: { statusBarHeight: 20, realIsSuper: true, demo: false }, isSuper: () => true, isRealSuper: () => true }),
+    () => ({ globalData: { statusBarHeight: 20, realIsSuper: true, demo: false }, isSuper: () => true, isRealSuper: () => true, canOpenReview: () => true }),
     wxStub, FakeDate, () => 1, () => {}, console
   );
   chk(!!pageDef && typeof pageDef.onLoad === 'function' && typeof pageDef.onShow === 'function'
@@ -366,7 +367,7 @@ function audit(overrides) {
   const reqMapLegacy = Object.assign({}, reqMap, { './utils/core': coreLegacy });
   new Function('require', 'Page', 'getApp', 'wx', 'Date', 'setInterval', 'clearInterval', 'console', pageSrc)(
     (spec) => reqMapLegacy[spec] || require(spec), (o) => { pageLegacyDef = o; },
-    () => ({ globalData: { statusBarHeight: 20, realIsSuper: true, demo: false }, isSuper: () => true, isRealSuper: () => true }),
+    () => ({ globalData: { statusBarHeight: 20, realIsSuper: true, demo: false }, isSuper: () => true, isRealSuper: () => true, canOpenReview: () => true }),
     wxStub, FakeDate, () => 1, () => {}, console
   );
   const pageLegacy = Object.assign({}, pageLegacyDef);
@@ -492,7 +493,7 @@ function audit(overrides) {
   let pageDef2 = null;
   new Function('require', 'Page', 'getApp', 'wx', 'Date', 'setInterval', 'clearInterval', 'console', pageSrc)(
     (spec) => reqMap[spec] || require(spec), (o) => { pageDef2 = o; },
-    () => ({ globalData: { statusBarHeight: 20, realIsSuper: true, demo: false }, isSuper: () => true, isRealSuper: () => true }),
+    () => ({ globalData: { statusBarHeight: 20, realIsSuper: true, demo: false }, isSuper: () => true, isRealSuper: () => true, canOpenReview: () => true }),
     wxStub, FakeDate, () => 1, () => {}, console
   );
   const page2 = Object.assign({}, pageDef2);
@@ -592,11 +593,12 @@ function audit(overrides) {
     && page.ui.sessionRight === 0 && page.ui.sessionTotal === 0,
   '全局检索直达单题清零 sessionRight/sessionTotal（不残留上轮 7/10）');
 
-  // 守卫回放：非本人账号 / 演示态访客深链直跳被拒 + 友好提示 + navigateBack 失败回首页
+  // 守卫回放：未授权账号 / 演示态访客深链直跳被拒 + 友好提示 + navigateBack 失败回首页
   const guardCases = [
-    ['非本人账号', () => ({ globalData: { statusBarHeight: 20, demo: false }, isSuper: () => true, isRealSuper: () => false })],
-    ['演示态访客', () => ({ globalData: { statusBarHeight: 20, demo: true }, isSuper: () => true, isRealSuper: () => true })],
-    ['普通成员', () => ({ globalData: { statusBarHeight: 20, demo: false }, isSuper: () => false, isRealSuper: () => false })]
+    ['未授权账号', () => ({ globalData: { statusBarHeight: 20, demo: false }, canOpenReview: () => false })],
+    ['演示态访客', () => ({ globalData: { statusBarHeight: 20, demo: true }, canOpenReview: () => false })],
+    ['普通成员', () => ({ globalData: { statusBarHeight: 20, demo: false }, canOpenReview: () => false })],
+    ['无真源方法', () => ({ globalData: { statusBarHeight: 20, demo: false } })]
   ];
   guardCases.forEach(([label, makeApp]) => {
     let toastMsg = '', backCalls = 0, switchCalls = 0;
@@ -868,9 +870,9 @@ const MUTANTS = [
   ['变异34：_startMock 开考未即时落盘', () => mut('index.js', 'this._startMockClock();\n    this._saveMockDraft(false);\n    this._render();', 'this._startMockClock();\n    this._render();')],
   ['变异35：isValidDraft 去掉深层类型校验', () => mut('utils/mock.js', 'if (!pickOk || !textOk || !flagsOk) return false;', '')],
 
-  // 1.0.9.89 入口权限守卫新增 3 组变异
-  ['变异36：onLoad 去掉 isRealSuper 校验', () => mut('index.js', 'app.isRealSuper && app.isRealSuper()', 'true')],
-  ['变异37：onLoad 去掉 !g.demo 门控', () => mut('index.js', '&& !g.demo)', ')')],
+  // 1.0.9.89 入口权限守卫 + 1.1.0.5 单一真源迁移新增 3 组变异
+  ['变异36：onLoad 去掉 canOpenReview 守卫', () => mut('index.js', 'if (!(app && app.canOpenReview && app.canOpenReview())) {', 'if (false) {')],
+  ['变异37：onLoad 守卫提示语回退旧口径', () => mut('index.js', '仅已授权账号可进入自习室', '仅本人账号可进入自习室')],
   ['变异38：onLoad 守卫 navigateBack 失败不回首页', () => mut('index.js', "wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });", 'wx.navigateBack({});')],
 
   // 1.0.9.91 每日巡检折叠态与单题统计复位新增 5 组变异

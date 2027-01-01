@@ -102,6 +102,8 @@ Page({
     demo: false,
     /* 真实绑定身份是超管（2026-11-13）：来源 app.globalData.realIsSuper（login 权威下发）。 */
     realIsSuper: false,
+    /* 自习室入口显隐（2027-01-01 card#1393）：与 app.canOpenReview() 单一真源同源，所有身份初始化/刷新路径同步写入 */
+    canReview: false,
     /* 是否体验版（trial）（2026-10-29）：静态求值一次（wx.getAccountInfoSync 同步可用）。 */
     isTrial: (function () {
       try { return wx.getAccountInfoSync().miniProgram.envVersion === 'trial'; } catch (e) { return false; }
@@ -233,6 +235,7 @@ Page({
       switched: !!(app.globalData.switched),
       demo: !!(app.globalData.demo),
       realIsSuper: !!(app.globalData.realIsSuper),
+      canReview: !!(app && app.canOpenReview && app.canOpenReview()),
       impersonateBanner: impersonate.bannerText(),
       bindOpen: !!(app.globalData.config && app.globalData.config.bindOpen !== false),
       selfTag: this._selfRoleTag().text,
@@ -264,6 +267,7 @@ Page({
           switched: !!(app.globalData.switched),
           demo: !!(app.globalData.demo),
           realIsSuper: !!(app.globalData.realIsSuper),
+          canReview: !!(app && app.canOpenReview && app.canOpenReview()),
           impersonateBanner: impersonate.bannerText(),
           // 2026-12-29 每日巡检：冷启动异步登录就绪后补齐身份徽章与绑定开关（与 onShow/recheckAuth 同源 M1/M5）
           bindOpen: !!(app.globalData.config && app.globalData.config.bindOpen !== false),
@@ -297,6 +301,7 @@ Page({
           switched: !!(app.globalData.switched),
           demo: !!(app.globalData.demo),
           realIsSuper: !!(app.globalData.realIsSuper),
+          canReview: !!(app && app.canOpenReview && app.canOpenReview()),
           impersonateBanner: impersonate.bannerText(),
           selfTag: this._selfRoleTag().text,
           selfTier: this._selfRoleTag().tier
@@ -502,6 +507,7 @@ Page({
         switched: !!(app.globalData.switched),
         demo: !!(app.globalData.demo),
         realIsSuper: !!(app.globalData.realIsSuper),
+        canReview: !!(app && app.canOpenReview && app.canOpenReview()),
         impersonateBanner: impersonate.bannerText(),
         selfTag: rt.text,
         selfTier: rt.tier
@@ -694,12 +700,11 @@ Page({
   },
   onAppClose() { this.setData({ appShow: false }); },
 
-  /* ---------------- 自习室（2026-12-27 card#1241，仅本人真实超管） ---------------- */
-  /** 与入口显隐、pkg-review onLoad 守卫同口径：isSuper && isRealSuper && !demo */
+  /* ---------------- 自习室（2027-01-01 card#1393，单一真源 app.canOpenReview） ---------------- */
+  /** 与入口显隐 canReview、pkg-review onLoad 守卫同源：app.canOpenReview() */
   openReview() {
     const app = getApp();
-    if (!app || !app.globalData || app.globalData.demo) return;
-    if (!(app.isSuper && app.isSuper() && app.isRealSuper && app.isRealSuper())) return;
+    if (!app || !app.canOpenReview || !app.canOpenReview()) return;
     wx.navigateTo({ url: '/pkg-review/index', fail: () => {} });
   },
 

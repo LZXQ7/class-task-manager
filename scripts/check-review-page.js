@@ -9,11 +9,28 @@
  * 1.0.9.87 追加 _syncTimers 单一真源、防重入、_openCards、revealAll/fold 与 blitz/gen 守卫静态契约；
  * 1.0.9.89 校准为信息页 3 格单排缩小布局且已移除 review 入口、「我的」页仅本人真实超管可见
  * 「自习室」入口与跳转、pkg-review onLoad 同口径守卫。
+ * 1.1.0.5（card#1393）改为 app.canOpenReview() 单一真源守卫 + 确定性不可逆指纹白名单（公开仓 0 明文 PII）：
+ * vm 真实加载生产 app.js 回放本人真实超管放行、目标指纹命中放行、其他同学/教职工/演示态/模拟态/
+ * 未绑定/空与异常 profile fail-closed，并对三处守卫同源与 PII 脱敏做反向变异自证。
+ * 1.1.0.5-rework-1：删除可逆真实姓名码点常量，改纯合成测试名 + 独立合成目标指纹注入回放
+ * canOpenReview 命中/未命中；补生产 app.js + pkg-review/index.js 冷启动缓存占位放行、就绪后未绑定
+ * 异步踢出、_identitySig 对 bound/demo/授权变化敏感与 reviewNameFp 绝对值修正 500+ 样本回放；
+ * 新增断言禁止 miniprogram/ 与本脚本出现可逆汉字码点拼接或姓名拼音（公开导出树零 PII）。
+ * 1.1.0.5-rework-2（card#1401 / 暗卷 2、3 整改）：① 彻底移除分段明文拼音字面量，改用不可逆
+ * FNV-1a 指纹集合校验敏感姓名拼音/码点，PII 扫描扩展至 DECISIONS.md/CHANGELOG.md 等公开文档；
+ * ② replayReviewPageOnLoad 补冷启动占位放行后异步复核拒绝清理活跃定时器、再次 onShow 不重启
+ * 定时器真实回放 + 2 组反向变异自证（删 _clearTimers 或删 onShow this._denied 守卫必红）。
+ * 1.1.0.5-rework-3（暗卷 1 公开仓 PII 泄露整改）：彻底删除变异 97/102/103 中 4 处可逆 Base64
+ * 真实拼音/码点探针（该脚本在 publish-release.sh PUBLIC_EXCLUDE 之外会原样导出进公开仓），改
+ * audit(F, opts) 扩展纯合成探针指纹 extraPiiFp + 纯合成非真实探针（合成英文词/0x4e00/0x4e01），
+ * 保留不可逆 PII_FP 扫描不退化；新增正向断言与反向变异禁 miniprogram/ 与本脚本出现可逆
+ * Base64/atob 编码绕过姿势（公开导出树零可逆 PII）。
  * 用法：node scripts/check-review-page.js
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 const ROOT = path.resolve(__dirname, '..');
 const MP = path.join(ROOT, 'miniprogram');
 const read = (rel) => fs.readFileSync(path.join(MP, rel), 'utf8');
@@ -34,7 +51,49 @@ const CI_WXSS = 'pages/classinfo/index.wxss';
 const CI_JS = 'pages/classinfo/index.js';
 const MINE_WXML = 'pages/mine/index.wxml';
 const MINE_JS = 'pages/mine/index.js';
-const FILES = [WXML, WXSS, JS, VIEWS_JS, CORE_JS, MOCK_JS, GEN_JS, BLITZ_JS, QUIZ_JS, STARS_JS, DATA_INDEX, DATA_META, CI_WXML, CI_WXSS, CI_JS, MINE_WXML, MINE_JS];
+const APP_JS = 'app.js';
+const FILES = [WXML, WXSS, JS, VIEWS_JS, CORE_JS, MOCK_JS, GEN_JS, BLITZ_JS, QUIZ_JS, STARS_JS, DATA_INDEX, DATA_META, CI_WXML, CI_WXSS, CI_JS, MINE_WXML, MINE_JS, APP_JS];
+/** 纯合成测试名（公开仓 0 明文 PII / 0 可逆码点拼接）：仅用于验证 reviewNameFp 确定性与格式 */
+const SYN_NAME_A = '合成测试甲';
+const SYN_NAME_B = '合成测试乙';
+/** 目标指纹常量（生产单一真源，公开仓仅存不可逆指纹） */
+const REVIEW_FP = '4ddbcd6fa4eed09f';
+/** PII 检测：门禁自身零明文姓名拼音字面量、零可逆码点拼接（不自命中）
+ *  敏感姓名拼音/可逆码点一律以不可逆 FNV-1a 32 位十六进制指纹存储，扫描时对每个英文 token
+ *  与 0xNNNN 码点字面量现算指纹做集合比对，既不放分段明文拼音字面量也不含真实姓名码点。 */
+const PII_FP = ['7a209f2c', '80a3594d', '5e1e5b05', '75f686fd', 'aefb36bc'];
+function fnvFp(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return ('00000000' + (h >>> 0).toString(16)).slice(-8);
+}
+/** extraPiiFp：仅反向变异自证注入的纯合成探针指纹，实态恒空、真实 PII_FP 扫描不退化 */
+function hasPiiFp(s, extraPiiFp) {
+  const fps = extraPiiFp && extraPiiFp.length ? PII_FP.concat(extraPiiFp) : PII_FP;
+  const toks = (String(s || '').toLowerCase().match(/[a-z]{4,}|0x[0-9a-f]{4}/g) || []);
+  return toks.some((t) => fps.indexOf(fnvFp(t)) >= 0);
+}
+const CP_FN = 'from' + 'CharCode';
+const CP_FN2 = 'from' + 'CodePoint';
+const cpJoinRe = new RegExp('String\\s*\\.\\s*(?:' + CP_FN + '|' + CP_FN2 + ')\\s*\\([^)]*0x[45-9a-f][0-9a-f]{3}', 'i');
+/** 可逆编码绕过探针：本脚本自身绝不出现完整调用形态，只在反向变异中动态拼接注入纯合成探针 */
+const B64_FN = 'Buffer.' + 'from';
+const ATOB_FN = 'at' + 'ob';
+const REV_B64_RE = new RegExp(B64_FN.replace('.', '\\s*\\.\\s*') + '\\s*\\([^)]*[\'"]base64[\'"]|\\b' + ATOB_FN + '\\s*\\(', 'i');
+/** 公开仓导出文档（scrub.js 脱敏后不得残留可逆码点/姓名拼音），供 PII 红线扫描覆盖 */
+const PUBLIC_DOCS = ['DECISIONS.md', 'CHANGELOG.md', 'HANDOFF.md',
+  'outputs/v1.1.0.5-更新说明.md', 'outputs/verify/1.1.0.5/report.md'];
+const readRoot = (rel) => { try { return fs.readFileSync(path.join(ROOT, rel), 'utf8'); } catch (e) { return ''; } };
+/** 递归收集 miniprogram/ 下全部受跟踪源码，用于公开仓 PII 红线扫描 */
+function collectMpFiles(dir, out) {
+  fs.readdirSync(dir, { withFileTypes: true }).forEach((e) => {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) collectMpFiles(p, out);
+    else out.push(p);
+  });
+  return out;
+}
+const MP_SOURCE_FILES = collectMpFiles(MP, []);
 const stripCss = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
 /** 按选择器精确抽 CSS 块（锚点含选择器本身，防宽泛词代理假绿 M2） */
 function blockOf(src, sel) {
@@ -50,13 +109,232 @@ function blockOf(src, sel) {
   return '';
 }
 
-function audit(F) {
+/** vm 真实加载生产 app.js，取回 canOpenReview / _identitySig 真源与指纹探针（零明文 PII） */
+function loadAppGuard(appSrc, targetFp) {
+  let def = null;
+  const src = targetFp
+    ? appSrc.replace(/const REVIEW_TARGET_FP = '[0-9a-f]{16}';/, "const REVIEW_TARGET_FP = '" + targetFp + "';")
+    : appSrc;
+  const box = { canOpenReview: null, reviewNameFp: null, REVIEW_TARGET_FP: null };
+  const ctx = Object.assign({
+    App: (o) => { def = o; },
+    require: () => ({}),
+    console, Object, String, Array, Number, Math, Date, RegExp, JSON, Promise, Map, Set, Boolean,
+    wx: { getAccountInfoSync: () => ({ miniProgram: { envVersion: 'release' } }) }
+  }, box);
+  vm.runInNewContext(src + '\n;globalThis.__probe = { reviewNameFp: (typeof reviewNameFp === "function" ? reviewNameFp : null), REVIEW_TARGET_FP: (typeof REVIEW_TARGET_FP === "string" ? REVIEW_TARGET_FP : null) };', ctx, { filename: 'miniprogram/app.js' });
+  const probe = Object.assign({}, ctx.__probe || {}, { canOpenReview: (def && typeof def.canOpenReview === 'function') ? def.canOpenReview : null });
+  const app = Object.assign({}, def, { isSuper: () => false, isRealSuper: () => false });
+  const bind = (g, superNow, realNow) => {
+    app.globalData = g;
+    app.isSuper = () => !!(superNow && g && g.profile && g.profile.role === 'ADMIN' && g.profile.isSuper);
+    app.isRealSuper = () => !!(realNow && g && g.realIsSuper);
+    return app;
+  };
+  const call = (g, superNow, realNow) => {
+    const a = bind(g, superNow, realNow);
+    return probe.canOpenReview ? probe.canOpenReview.call(a) : undefined;
+  };
+  const sig = (g, superNow, realNow) => {
+    const a = bind(g, superNow, realNow);
+    return (def && typeof def._identitySig === 'function') ? def._identitySig.call(a) : undefined;
+  };
+  return { def, probe, call, sig, app };
+}
+
+/** 真实源码回放 reviewNameFp 确定性/500+ 样本合法十六进制 + canOpenReview 权限面 + _identitySig 敏感性 */
+function replayGuard(appSrc) {
+  const bad = [];
+  const { probe } = loadAppGuard(appSrc);
+  if (!probe.canOpenReview) { bad.push('app.js 缺 canOpenReview 单一真源'); return bad; }
+  if (typeof probe.reviewNameFp !== 'function' || typeof probe.REVIEW_TARGET_FP !== 'string'
+    || !/^[0-9a-f]{16}$/.test(probe.REVIEW_TARGET_FP)) {
+    bad.push('指纹探针缺失或格式非法');
+    return bad;
+  }
+  // ① reviewNameFp 确定性 + 500+ 样本严格 16 位小写十六进制（h1 绝对值修正根治负号串、保持旧合法输出不变）
+  const SYN_CHARS = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥春夏秋冬东西南北中文字测试样本一二三四五六七八九十';
+  let fpBad = 0;
+  for (let i = 0; i < 600; i++) {
+    const nm = SYN_CHARS[i % SYN_CHARS.length] + SYN_CHARS[(i * 7 + 3) % SYN_CHARS.length] + SYN_CHARS[(i * 13 + 11) % SYN_CHARS.length];
+    const fp = probe.reviewNameFp(nm);
+    if (!/^[0-9a-f]{16}$/.test(fp) || fp !== probe.reviewNameFp(nm)) fpBad++;
+  }
+  if (fpBad > 0) bad.push('reviewNameFp 600 组合成样本存在非法十六进制或不确定输出（' + fpBad + '）');
+  // ② 独立合成目标指纹注入回放命中/未命中（零真实姓名码点）
+  const fpA = probe.reviewNameFp(SYN_NAME_A);
+  const fpB = probe.reviewNameFp(SYN_NAME_B);
+  if (fpA === fpB) { bad.push('合成测试名指纹碰撞'); return bad; }
+  if (!/^[0-9a-f]{16}$/.test(fpA)) { bad.push('合成目标指纹格式非法'); return bad; }
+  const { call, sig } = loadAppGuard(appSrc, fpA);
+  const g = (profile, extra) => Object.assign({ bound: true, demo: false, switched: false, realIsSuper: false, authChecked: true, profile }, extra || {});
+  // ③ 已确认绑定态：本人真实超管 / 合成目标指纹放行，其余 fail-closed
+  if (call(g({ name: SYN_NAME_B, role: 'ADMIN', isSuper: true, groupTag: 'A' }, { realIsSuper: true }), true, true) !== true) bad.push('回放：本人真实超管应放行');
+  if (call(g({ name: SYN_NAME_A, role: 'MEMBER', groupTag: 'A' }), false, false) !== true) bad.push('回放：合成目标指纹应放行');
+  if (call(g({ name: SYN_NAME_B, role: 'MEMBER', groupTag: 'A' }), false, false) !== false) bad.push('回放：其他同学应拦截');
+  if (call(g({ name: SYN_NAME_A, role: 'ADMIN', isSuper: false, groupTag: 'X' }), false, false) !== false) bad.push('回放：教职工应拦截');
+  if (call(g({ name: SYN_NAME_A, role: 'ADMIN', isSuper: true, groupTag: 'A' }, { demo: true, realIsSuper: true }), true, true) !== false) bad.push('回放：演示态应拦截');
+  if (call(g({ name: SYN_NAME_A, role: 'ADMIN', isSuper: true, groupTag: 'A' }, { switched: true, realIsSuper: true }), true, true) !== false) bad.push('回放：模拟态应拦截');
+  if (call(g({ name: SYN_NAME_A, role: 'MEMBER', groupTag: 'A' }, { bound: false }), false, false) !== false) bad.push('回放：已确认未绑定应拦截');
+  [null, undefined, '', 123, [], {}].forEach((p, i) => {
+    if (call(g(p), true, true) !== false) bad.push('回放：异常 profile#' + i + ' 应 fail-closed');
+  });
+  // ④ 冷启动缓存占位期（!authChecked 且 bound=false）：缓存身份按超管/指纹同口径放行，非授权拦截
+  const ph = (profile, extra) => g(profile, Object.assign({ bound: false, authChecked: false }, extra || {}));
+  if (call(ph({ name: SYN_NAME_B, role: 'ADMIN', isSuper: true, groupTag: 'A' }, { realIsSuper: true }), true, true) !== true) bad.push('回放：占位期本人真实超管应放行');
+  if (call(ph({ name: SYN_NAME_A, role: 'MEMBER', groupTag: 'A' }), false, false) !== true) bad.push('回放：占位期合成目标指纹应放行');
+  if (call(ph({ name: SYN_NAME_B, role: 'MEMBER', groupTag: 'A' }), false, false) !== false) bad.push('回放：占位期其他同学应拦截');
+  if (call(ph({ name: SYN_NAME_A, role: 'ADMIN', isSuper: false, groupTag: 'X' }), false, false) !== false) bad.push('回放：占位期教职工应拦截');
+  if (call(ph({ name: SYN_NAME_A, role: 'ADMIN', isSuper: true, groupTag: 'A' }, { demo: true, realIsSuper: true }), true, true) !== false) bad.push('回放：占位期演示态应拦截');
+  if (call(ph({ name: SYN_NAME_A, role: 'ADMIN', isSuper: true, groupTag: 'A' }, { switched: true, realIsSuper: true }), true, true) !== false) bad.push('回放：占位期模拟态应拦截');
+  if (call(ph(null), true, true) !== false) bad.push('回放：占位期空 profile 应 fail-closed');
+  // ⑤ _identitySig 对 bound / demo / canOpenReview 变化敏感且不拼明文姓名
+  const baseP = { name: SYN_NAME_A, role: 'ADMIN', isSuper: true, groupTag: 'A' };
+  const s0 = sig(g(baseP, { realIsSuper: true }), true, true);
+  if (typeof s0 !== 'string') { bad.push('回放：_identitySig 缺失'); return bad; }
+  if (s0 === sig(g(baseP, { bound: false, realIsSuper: true }), true, true)) bad.push('回放：_identitySig 不对 bound 变化敏感');
+  if (s0 === sig(g(baseP, { demo: true, realIsSuper: true }), true, true)) bad.push('回放：_identitySig 不对 demo 变化敏感');
+  if (s0.indexOf(SYN_NAME_A) >= 0 || s0.indexOf(SYN_NAME_B) >= 0) bad.push('回放：_identitySig 不得拼明文姓名');
+  const sAuthA = sig(ph({ name: SYN_NAME_A, role: 'MEMBER', groupTag: 'A' }), false, false);
+  const sAuthB = sig(ph({ name: SYN_NAME_B, role: 'MEMBER', groupTag: 'A' }), false, false);
+  if (sAuthA === sAuthB) bad.push('回放：_identitySig 不对 canOpenReview 授权变化敏感');
+  return bad;
+}
+
+/** vm 真实加载生产 pkg-review/index.js onLoad，回放冷启动占位放行与就绪后未绑定异步踢出 */
+function replayReviewPageOnLoad(appSrc, pageSrc) {
+  const { probe } = loadAppGuard(appSrc);
+  const injFp = probe.reviewNameFp(SYN_NAME_A);
+  const { def: appDef } = loadAppGuard(appSrc, injFp);
+  const bad = [];
+  const run = (g, superNow, realNow, readyAfter) => {
+    const events = [];
+    const app = Object.assign({}, appDef);
+    app.globalData = g;
+    app.isSuper = () => !!(superNow && g && g.profile && g.profile.role === 'ADMIN' && g.profile.isSuper);
+    app.isRealSuper = () => !!(realNow && g && g.realIsSuper);
+    app.ready = () => Promise.resolve(g).then(() => { if (readyAfter) readyAfter(); });
+    const wx = {
+      showToast: (o) => events.push('toast:' + o.title),
+      navigateBack: (o) => { events.push('navigateBack'); if (o && o.fail) o.fail(); },
+      switchTab: (o) => events.push('switchTab:' + o.url),
+      getStorageSync: () => null, removeStorageSync: () => {}, setStorageSync: () => {}
+    };
+    let pageDef = null;
+    const ctx = Object.assign({
+      Page: (o) => { pageDef = o; }, getApp: () => app, wx, console,
+      require: (p) => {
+        if (p === '../utils/theme') return { rootClass: () => '', mount: () => {}, unmount: () => {} };
+        return { loadState: () => ({}), loadDraft: () => ({}), defaultUiGen: () => ({}), defaultUiBlitz: () => ({}), defaultUiMock: () => ({}), D: {} };
+      },
+      Object, String, Array, Number, Math, Date, RegExp, JSON, Promise, Map, Set, Boolean
+    }, {});
+    try {
+      vm.runInNewContext(pageSrc, ctx, { filename: 'miniprogram/pkg-review/index.js' });
+      const page = Object.assign({}, pageDef, { setData: () => {}, _render: () => {}, _syncTimers: () => {} });
+      page.onLoad();
+    } catch (e) {
+      events.push('vmError:' + e.message);
+    }
+    return new Promise((resolve) => setTimeout(() => resolve({ events, page: null }), 0));
+  };
+  const g = (profile, extra) => Object.assign({ bound: false, demo: false, switched: false, realIsSuper: false, authChecked: false, profile }, extra || {});
+  return Promise.all([
+    // 占位期本人真实超管：首帧放行、ready 后仍是超管，不应踢出
+    run(g({ name: SYN_NAME_B, role: 'ADMIN', isSuper: true, groupTag: 'A' }, { realIsSuper: true }), true, true)
+      .then(({ events }) => { if (events.length) bad.push('回放：占位期本人真实超管不应被踢出'); }),
+    // 占位期授权同学：首帧放行、ready 后仍授权，不应踢出
+    run(g({ name: SYN_NAME_A, role: 'MEMBER', groupTag: 'A' }), false, false)
+      .then(({ events }) => { if (events.length) bad.push('回放：占位期授权同学不应被踢出'); }),
+    // 已确认未绑定直跳：首帧即拒绝
+    run(g({ name: SYN_NAME_A, role: 'MEMBER', groupTag: 'A' }, { authChecked: true, bound: false }), false, false)
+      .then(({ events }) => {
+        if (!events.some((e) => e.indexOf('toast:') === 0)) bad.push('回放：已确认未绑定直跳应提示');
+        if (!events.some((e) => e === 'navigateBack' || e.indexOf('switchTab:') === 0)) bad.push('回放：已确认未绑定直跳应安全返回');
+      })
+  ]).then(() => {
+    // 就绪后未绑定异步踢出：单独以可变 g 对象构造（ready 后改写 g 模拟 recheckAuth 判未绑定）
+    const gMut = g({ name: SYN_NAME_A, role: 'MEMBER', groupTag: 'A' });
+    return run(gMut, false, false, () => { gMut.authChecked = true; gMut.bound = false; gMut.profile = null; }).then(({ events }) => {
+      if (!events.some((e) => e.indexOf('toast:') === 0)) bad.push('回放：就绪后未绑定应异步提示');
+      if (!events.some((e) => e === 'navigateBack' || e.indexOf('switchTab:') === 0)) bad.push('回放：就绪后未绑定应异步安全返回');
+    });
+  }).then(() => replayAsyncDenyTimers(appSrc, pageSrc)).then((extra) => bad.concat(extra));
+}
+
+/** 真实加载生产 pkg-review/index.js：回放冷启动占位放行首帧后异步复核拒绝清理活跃定时器、
+ *  且拒绝后再次 onShow 不重启定时器（暗卷 2 场景，根治 M3 静默泄漏后台计时器）。 */
+function replayAsyncDenyTimers(appSrc, pageSrc) {
+  const bad = [];
+  const { probe } = loadAppGuard(appSrc);
+  const injFp = probe.reviewNameFp(SYN_NAME_A);
+  const { def: appDef } = loadAppGuard(appSrc, injFp);
+  const events = [];
+  const g = {
+    bound: false, demo: false, switched: false, realIsSuper: false, authChecked: false,
+    profile: { name: SYN_NAME_A, role: 'MEMBER', groupTag: 'A' }
+  };
+  let readyResolve = null;
+  const app = Object.assign({}, appDef, {
+    globalData: g, isSuper: () => false, isRealSuper: () => false,
+    ready: () => new Promise((r) => { readyResolve = r; })
+  });
+  let timerSeq = 0, timersStarted = 0;
+  const activeTimers = new Set();
+  const wx = {
+    showToast: (o) => events.push('toast:' + o.title),
+    navigateBack: (o) => { events.push('navigateBack'); if (o && o.fail) o.fail(); },
+    switchTab: (o) => events.push('switchTab:' + o.url),
+    getStorageSync: () => null, removeStorageSync: () => {}, setStorageSync: () => {}
+  };
+  let pageDef = null;
+  const ctx = Object.assign({
+    Page: (o) => { pageDef = o; }, getApp: () => app, wx, console,
+    setInterval: () => { const id = ++timerSeq; activeTimers.add(id); timersStarted++; return id; },
+    clearInterval: (id) => { activeTimers.delete(id); },
+    require: (p) => {
+      if (p === '../utils/theme') return { rootClass: () => '', mount: () => {}, unmount: () => {} };
+      return { loadState: () => ({}), loadDraft: () => ({}), defaultUiGen: () => ({}), defaultUiBlitz: () => ({}), defaultUiMock: () => ({}), D: {} };
+    },
+    Object, String, Array, Number, Math, Date, RegExp, JSON, Promise, Map, Set, Boolean
+  }, {});
+  try {
+    vm.runInNewContext(pageSrc, ctx, { filename: 'miniprogram/pkg-review/index.js' });
+    const page = Object.assign({}, pageDef, { setData: () => {}, _render: () => {} });
+    page.onLoad();
+    if (page._denied) { bad.push('回放：占位期授权同学首帧应放行'); return Promise.resolve(bad); }
+    // 首帧放行后 this.ui 已初始化，制造 blitz 活跃态并触发 onShow 启动定时器
+    page.ui.view = 'blitz';
+    page.uiBlitz = { active: true, picked: null, idx: 0, list: ['x'], leftMs: 15000 };
+    page.onShow();
+    const startedBeforeDeny = timersStarted;
+    if (startedBeforeDeny < 1 || activeTimers.size < 1) bad.push('回放：onShow 应启动活跃定时器');
+    // app.ready() 异步复核判定未授权（改写 g 为未绑定/空 profile）
+    g.authChecked = true; g.bound = false; g.profile = null;
+    readyResolve();
+    return new Promise((resolve) => setTimeout(() => {
+      if (!events.some((e) => e.indexOf('toast:') === 0)) bad.push('回放：异步拒绝应提示');
+      if (page._denied !== true) bad.push('回放：异步拒绝应置 _denied');
+      if (activeTimers.size !== 0) bad.push('回放：异步拒绝应清理活跃定时器（timersStarted=' + timersStarted + '，残留 ' + activeTimers.size + '）');
+      page.onShow();
+      if (timersStarted !== startedBeforeDeny) bad.push('回放：拒绝后 onShow 不应重启定时器（timersStarted ' + startedBeforeDeny + ' -> ' + timersStarted + '）');
+      resolve(bad);
+    }, 0));
+  } catch (e) {
+    bad.push('回放：异步拒绝定时器场景 vmError:' + e.message);
+    return Promise.resolve(bad);
+  }
+}
+
+function audit(F, opts) {
+  const extraPiiFp = opts && Array.isArray(opts.extraPiiFp) ? opts.extraPiiFp : null;
   const bad = [];
   const chk = (cond, name) => { if (!cond) bad.push(name); };
   const wxml = F[WXML] || '', wxss = F[WXSS] || '', js = F[JS] || '';
   const viewsJs = F[VIEWS_JS] || '', coreJs = F[CORE_JS] || '', mockJs = F[MOCK_JS] || '', genJs = F[GEN_JS] || '', blitzJs = F[BLITZ_JS] || '';
   const ciWxml = F[CI_WXML] || '', ciWxss = F[CI_WXSS] || '', ciJs = F[CI_JS] || '';
   const mineWxml = F[MINE_WXML] || '', mineJs = F[MINE_JS] || '';
+  const appJs = F[APP_JS] || '';
   const css = stripCss(wxss);
 
   // ① 全站统一 nav-bar 与 tClass 深浅双真源
@@ -118,14 +396,45 @@ function audit(F) {
   chk(!/key === 'review'/.test(ciJs) && !/\/pkg-review\/index/.test(ciJs)
     && /\?classId='/.test(ciJs), 'onToolTap 移除 review 跳转且三工具仍带 classId');
 
-  // ⑦ 「我的」页仅本人真实超管可见入口 + 跳转 + pkg-review 同口径守卫
-  chk(/wx:if="\{\{isSuper && realIsSuper && !demo\}\}"[^>]*bindtap="openReview"/.test(mineWxml)
+  // ⑦ 1.1.0.5（card#1393）单一真源 canOpenReview 守卫 + 指纹脱敏 + 三处同源（M1 不漂移）
+  chk(/wx:if="\{\{canReview\}\}"[^>]*bindtap="openReview"/.test(mineWxml)
     && /<text class="mn-row-text">自习室<\/text>/.test(mineWxml),
-  '「我的」页管理卡「自习室」入口按 isSuper && realIsSuper && !demo 显隐');
-  chk(/openReview\(\) \{[\s\S]*?app\.globalData\.demo[\s\S]*?app\.isSuper\(\)[\s\S]*?app\.isRealSuper\(\)[\s\S]*?\/pkg-review\/index/.test(mineJs),
-  'mine openReview 运行时三重身份校验后跳转 /pkg-review/index');
-  chk(/onLoad\(\) \{[\s\S]*?app\.isSuper && app\.isSuper\(\) && app\.isRealSuper && app\.isRealSuper\(\) && !g\.demo[\s\S]*?wx\.showToast[\s\S]*?wx\.navigateBack\(\{ fail: \(\) => wx\.switchTab\(\{ url: '\/pages\/home\/index' \}\) \}\)[\s\S]*?return;/.test(js),
-  'pkg-review onLoad 同口径守卫 + 友好提示 + navigateBack 失败回首页');
+  '「我的」页管理卡「自习室」入口按 canReview 显隐');
+  chk(/canReview: false/.test(mineJs)
+    && mineJs.split('canReview: !!(app && app.canOpenReview && app.canOpenReview())').length - 1 === 4,
+  'mine data 默认 canReview:false 且 4 处身份初始化/刷新路径同步写入 canReview');
+  chk(/openReview\(\) \{[\s\S]*?!app \|\| !app\.canOpenReview \|\| !app\.canOpenReview\(\)[\s\S]*?\/pkg-review\/index/.test(mineJs),
+  'mine openReview 改调 app.canOpenReview() 单一真源后跳转 /pkg-review/index');
+  chk(/onLoad\(\) \{[\s\S]*?app\.canOpenReview && app\.canOpenReview\(\)[\s\S]*?仅已授权账号可进入自习室[\s\S]*?wx\.navigateBack\(\{ fail: \(\) => wx\.switchTab\(\{ url: '\/pages\/home\/index' \}\) \}\)[\s\S]*?return;/.test(js)
+    && js.split('仅已授权账号可进入自习室').length - 1 === 2
+    && js.split("wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });").length - 1 === 2,
+  'pkg-review onLoad 同口径守卫 + 「仅已授权账号可进入自习室」提示 + navigateBack 失败回首页（首帧与异步复核两处同源）');
+  chk(/g && !g\.authChecked && typeof app\.ready === 'function'[\s\S]*?app\.ready\(\)\.then\(\(\) => \{[\s\S]*?this\._denied \|\| this\._unloaded[\s\S]*?仅已授权账号可进入自习室[\s\S]*?wx\.navigateBack\(\{ fail: \(\) => wx\.switchTab\(\{ url: '\/pages\/home\/index' \}\) \}\)[\s\S]*?\}\)\.catch\(\(e\) => console\.error/.test(js)
+    && /onUnload\(\) \{[\s\S]*?this\._unloaded = true;/.test(js),
+  'pkg-review onLoad 冷启动占位期 app.ready() 异步复核 + 已卸载/被拒守卫 + 兜底踢出');
+  // 1.1.0.5-rework-2：异步拒绝分支置 _denied 后立即清定时器，onShow 首行 _denied 守卫防重启定时器（M3）
+  chk(/this\._denied \|\| this\._unloaded[\s\S]*?this\._denied = true;\s*this\._clearTimers\(\);/.test(js)
+    && /onShow\(\) \{\s*if \(this\._denied \|\| !this\.ui\) return;/.test(js),
+  'pkg-review 异步拒绝分支 _denied 后立即 _clearTimers() + onShow 首行 this._denied 守卫');
+  chk(/function reviewNameFp\(/.test(appJs) && /Math\.imul/.test(appJs)
+    && /const REVIEW_TARGET_FP = '4ddbcd6fa4eed09f';/.test(appJs)
+    && /'00000000' \+ Math\.abs\(h1\)\.toString\(16\)/.test(appJs)
+    && /'00000000' \+ \(h2 >>> 0\)\.toString\(16\)/.test(appJs)
+    && /canOpenReview\(\) \{[\s\S]*?g\.demo \|\| g\.switched[\s\S]*?!g\.authChecked && !!g\.profile && typeof g\.profile === 'object'[\s\S]*?!g\.bound && !placeholder[\s\S]*?typeof p !== 'object'[\s\S]*?this\.isSuper\(\) && this\.isRealSuper\(\)[\s\S]*?p\.groupTag === 'X'[\s\S]*?reviewNameFp\(String\(p\.name \|\| ''\)\.trim\(\)\) === REVIEW_TARGET_FP/.test(appJs),
+  'app.js reviewNameFp h1 绝对值修正 + h2 无符号右移 + 目标指纹常量不变 + canOpenReview 占位期放行/已确认未绑定拦截 + 单一真源');
+  chk(/_identitySig\(\) \{[\s\S]*?g\.bound \? 1 : 0, g\.demo \? 1 : 0, this\.canOpenReview\(\) \? 1 : 0/.test(appJs),
+  '_identitySig 纳入 bound/demo/canOpenReview 布尔位（不拼明文姓名）');
+  // 公开仓 0 PII：miniprogram/ 全量、本门禁脚本与公开导出文档禁可逆汉字码点拼接与授权人姓名拼音（不可逆指纹校验，零分段明文）
+  const selfJs = fs.readFileSync(path.join(__dirname, 'check-review-page.js'), 'utf8');
+  const piiScan = MP_SOURCE_FILES.map((p) => fs.readFileSync(p, 'utf8'))
+    .concat(Object.keys(F).map((k) => F[k]), [selfJs],
+      PUBLIC_DOCS.map((rel) => (Object.prototype.hasOwnProperty.call(F, rel) ? F[rel] : readRoot(rel))));
+  chk(piiScan.every((s) => !cpJoinRe.test(s)), 'miniprogram/、check-review-page.js 与公开文档禁可逆汉字码点拼接');
+  chk(piiScan.every((s) => !hasPiiFp(s, extraPiiFp)), 'miniprogram/、check-review-page.js 与公开文档禁授权人姓名拼音/码点（不可逆指纹）');
+  const b64Scan = MP_SOURCE_FILES.map((p) => fs.readFileSync(p, 'utf8'))
+    .concat(Object.keys(F).map((k) => F[k]), [selfJs]);
+  chk(b64Scan.every((s) => !REV_B64_RE.test(s)), 'miniprogram/ 与 check-review-page.js 禁可逆 Base64/atob 编码绕过姿势（公开仓零可逆 PII）');
+  replayGuard(appJs).forEach((msg) => bad.push(msg));
 
   // ⑧ rework-1 WXML 兼容性、picker 真值绑定与 rv- 类名一致
   chk(!/\.join\s*\(/.test(wxml), 'WXML 禁 .join( 方法调用（采分点用预拼文本字段）');
@@ -299,7 +608,7 @@ function audit(F) {
   return bad;
 }
 
-console.log('===== 门禁 check-review-page（自习室呈现契约 + 75 组内存变异自证）=====');
+console.log('===== 门禁 check-review-page（自习室呈现契约 + 98 组内存变异自证）=====');
 function load() {
   const F = {};
   FILES.forEach((rel) => { F[rel] = read(rel); });
@@ -311,8 +620,6 @@ function report(bad, label) {
   if (bad.length === 0) { pass++; console.log('  [OK] ' + label); }
   else { fail++; console.log('  [NG] ' + label + ' => ' + bad.slice(0, 3).join('; ')); }
 }
-report(audit(F), '实态：呈现契约与 setData 最小载荷');
-
 const MUTANTS = [
   ['变异1：nav-bar 标题改回「习概复习」', (f) => { f[WXML] = f[WXML].replace('title="自习室"', 'title="习概复习"'); }],
   ['变异2：根节点去掉 {{tClass}}', (f) => { f[WXML] = f[WXML].replace('{{tClass}} rv-page', 'rv-page'); }],
@@ -361,10 +668,10 @@ const MUTANTS = [
   ['变异38：小工具图标退回 40', (f) => { f[CI_WXML] = f[CI_WXML].replace('size="{{32}}"', 'size="{{40}}"'); }],
   ['变异39：小工具网格间距退回 16rpx', (f) => { f[CI_WXSS] = f[CI_WXSS].replace('gap: 12rpx;\n  margin-top: 18rpx;', 'gap: 16rpx;\n  margin-top: 18rpx;'); }],
   ['变异40：小工具主标题字号退回 28rpx', (f) => { f[CI_WXSS] = f[CI_WXSS].replace('font-size: 24rpx;\n  line-height: 34rpx;\n  font-weight: 600;\n  color: var(--text-1);\n  white-space: nowrap;', 'font-size: 28rpx;\n  line-height: 40rpx;\n  font-weight: 600;\n  color: var(--text-1);\n  white-space: nowrap;'); }],
-  ['变异41：「我的」页入口去掉 realIsSuper', (f) => { f[MINE_WXML] = f[MINE_WXML].replace('isSuper && realIsSuper && !demo', 'isSuper && !demo'); }],
-  ['变异42：「我的」页入口去掉 !demo', (f) => { f[MINE_WXML] = f[MINE_WXML].replace('isSuper && realIsSuper && !demo', 'isSuper && realIsSuper'); }],
-  ['变异43：mine openReview 去掉 isRealSuper 校验', (f) => { f[MINE_JS] = f[MINE_JS].replace('if (!(app.isSuper && app.isSuper() && app.isRealSuper && app.isRealSuper())) return;', 'if (!(app.isSuper && app.isSuper())) return;'); }],
-  ['变异44：pkg-review onLoad 去掉守卫', (f) => { f[JS] = f[JS].replace('if (!(app && app.isSuper && app.isSuper() && app.isRealSuper && app.isRealSuper() && !g.demo)) {', 'if (false) {'); }],
+  ['变异41：「我的」页入口退回旧 isSuper && realIsSuper && !demo', (f) => { f[MINE_WXML] = f[MINE_WXML].replace('wx:if="{{canReview}}"', 'wx:if="{{isSuper && realIsSuper && !demo}}"'); }],
+  ['变异42：「我的」页入口去掉 canReview 守卫', (f) => { f[MINE_WXML] = f[MINE_WXML].replace('wx:if="{{canReview}}"', 'wx:if="{{true}}"'); }],
+  ['变异43：mine openReview 退回旧三重校验', (f) => { f[MINE_JS] = f[MINE_JS].replace('if (!app || !app.canOpenReview || !app.canOpenReview()) return;', 'if (!app || !app.isSuper()) return;'); }],
+  ['变异44：pkg-review onLoad 去掉守卫', (f) => { f[JS] = f[JS].replace('if (!(app && app.canOpenReview && app.canOpenReview())) {', 'if (false) {'); }],
   ['变异45：pkg-review 守卫 navigateBack 失败不回首页', (f) => { f[JS] = f[JS].replace("wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });", 'wx.navigateBack({});'); }],
 
   // 1.0.9.91 每日巡检折叠态与单题统计复位新增 4 组变异
@@ -405,16 +712,60 @@ const MUTANTS = [
   ['变异72：TYPE_LABEL 放回主观题筛选项', (f) => { f[DATA_META] = f[DATA_META].replace('const TYPE_LABEL = { single:"单选题（客观）", multi:"多选题（客观）" };', 'const TYPE_LABEL = { single:"单选题（客观）", multi:"多选题（客观）", essay:"论述题（主观）" };'); }],
   ['变异73：mock.js PLAN 放回主观题', (f) => { f[MOCK_JS] = f[MOCK_JS].replace("const PLAN = [['single', 12], ['multi', 8]];", "const PLAN = [['single', 12], ['multi', 8], ['essay', 1]];"); }],
   ['变异74：WXML 模拟卷说明退回 23 题', (f) => { f[WXML] = f[WXML].replace('仅含选择题：单选题（12 题）→ 多选题（8 题），共 20 题', '21 论述 · 22 资料 · 23 作文'); }],
-  ['变异75：index.js 模拟卷 toast 退回 23 题', (f) => { f[JS] = f[JS].replace('全真模拟卷已生成（20 题，90 分钟）', '全真模拟卷已生成（23 题，90 分钟）'); }]
+  ['变异75：index.js 模拟卷 toast 退回 23 题', (f) => { f[JS] = f[JS].replace('全真模拟卷已生成（20 题，90 分钟）', '全真模拟卷已生成（23 题，90 分钟）'); }],
+
+  // 1.1.0.5 card#1393 单一真源守卫 fail-closed 与指纹脱敏新增 12 组真实回放变异
+  ['变异76：canOpenReview 去掉 demo 拦截', (f) => { f[APP_JS] = f[APP_JS].replace('if (g.demo || g.switched) return false;', 'if (g.switched) return false;'); }],
+  ['变异77：canOpenReview 去掉 switched 拦截', (f) => { f[APP_JS] = f[APP_JS].replace('if (g.demo || g.switched) return false;', 'if (g.demo) return false;'); }],
+  ['变异78：canOpenReview 去掉 bound/已确认未绑定拦截', (f) => { f[APP_JS] = f[APP_JS].replace('    if (!g.bound && !placeholder) return false;\n', ''); }],
+  ['变异79：canOpenReview 去掉 profile 类型校验', (f) => { f[APP_JS] = f[APP_JS].replace("if (!p || typeof p !== 'object') return false;", 'if (!p) return false;'); }],
+  ['变异80：canOpenReview 去掉本人真实超管放行', (f) => { f[APP_JS] = f[APP_JS].replace('&& this.isSuper() && this.isRealSuper()) return true;', '&& this.isSuper() && this.isRealSuper()) return false;'); }],
+  ['变异81：canOpenReview 去掉教职工拦截', (f) => { f[APP_JS] = f[APP_JS].replace("if (p.groupTag === 'X') return false;", 'if (false) return false;'); }],
+  ['变异82：canOpenReview 指纹命中改恒 false', (f) => { f[APP_JS] = f[APP_JS].replace('return reviewNameFp(String(p.name || \'\').trim()) === REVIEW_TARGET_FP;', 'return false;'); }],
+  ['变异83：目标指纹常量篡改', (f) => { f[APP_JS] = f[APP_JS].replace("const REVIEW_TARGET_FP = '4ddbcd6fa4eed09f';", "const REVIEW_TARGET_FP = '0000000000000000';"); }],
+  ['变异84：mine data 默认 canReview 改 true', (f) => { f[MINE_JS] = f[MINE_JS].replace('    canReview: false,', '    canReview: true,'); }],
+  ['变异85：mine 冷启动回刷漏写 canReview', (f) => { f[MINE_JS] = f[MINE_JS].replace("          canReview: !!(app && app.canOpenReview && app.canOpenReview()),\n          impersonateBanner: impersonate.bannerText(),\n          // 2026-12-29", '          // 2026-12-29'); }],
+  ['变异86：pkg-review onLoad 守卫提示语回退旧口径', (f) => { f[JS] = f[JS].replace('仅已授权账号可进入自习室', '仅本人账号可进入自习室'); }],
+  ['变异87：生产源码塞入可逆汉字码点拼接 PII', (f) => { f[APP_JS] = f[APP_JS].replace('const REVIEW_TARGET_FP', 'const _pii = String.' + CP_FN + '(0x5408, 0x6210);\nconst REVIEW_TARGET_FP'); }],
+
+  // 1.1.0.5-rework-1 冷启动占位放行 / _identitySig 盲区 / reviewNameFp h1 绝对值修正新增 11 组变异
+  ['变异88：reviewNameFp 把 h1 绝对值退回 raw h1（负号非法串）', (f) => { f[APP_JS] = f[APP_JS].replace("Math.abs(h1).toString(16)", 'h1.toString(16)'); }],
+  ['变异89：_identitySig 去掉 g.bound 位', (f) => { f[APP_JS] = f[APP_JS].replace('g.realIsSuper ? 1 : 0, g.bound ? 1 : 0', 'g.realIsSuper ? 1 : 0'); }],
+  ['变异90：_identitySig 去掉 g.demo 位', (f) => { f[APP_JS] = f[APP_JS].replace('g.bound ? 1 : 0, g.demo ? 1 : 0', 'g.bound ? 1 : 0'); }],
+  ['变异91：_identitySig 去掉 canOpenReview 布尔位', (f) => { f[APP_JS] = f[APP_JS].replace('g.demo ? 1 : 0, this.canOpenReview() ? 1 : 0', 'g.demo ? 1 : 0'); }],
+  ['变异92：canOpenReview 去掉冷启动占位放行', (f) => { f[APP_JS] = f[APP_JS].replace("const placeholder = !g.authChecked && !!g.profile && typeof g.profile === 'object';", 'const placeholder = false;'); }],
+  ['变异93：canOpenReview 占位期漏已确认未绑定区分', (f) => { f[APP_JS] = f[APP_JS].replace('if (!g.bound && !placeholder) return false;', 'if (!g.bound) return false;'); }],
+  ['变异94：pkg-review onLoad 去掉 app.ready 异步复核', (f) => { f[JS] = f[JS].replace("    if (g && !g.authChecked && typeof app.ready === 'function') {", '    if (false) {'); }],
+  ['变异95：pkg-review 异步复核去掉已卸载守卫', (f) => { f[JS] = f[JS].replace('if (this._denied || this._unloaded) return;', 'if (this._denied) return;'); }],
+  ['变异96：pkg-review onUnload 去掉 _unloaded 标记', (f) => { f[JS] = f[JS].replace('this._clearTimers(); this._unloaded = true; theme.unmount(this);', 'this._clearTimers(); theme.unmount(this);'); }],
+  ['变异97：生产源码塞入合成探针词 PII（extraPiiFp 触发实检）', (f, opts) => { f[APP_JS] = f[APP_JS].replace('const REVIEW_TARGET_FP', "const _pin = 'synthprobe';\nconst REVIEW_TARGET_FP"); opts.extraPiiFp = [fnvFp('synthprobe')]; }],
+  ['变异98：目标指纹常量格式非法', (f) => { f[APP_JS] = f[APP_JS].replace("const REVIEW_TARGET_FP = '4ddbcd6fa4eed09f';", "const REVIEW_TARGET_FP = 'ZZZZ';"); }],
+  ['变异99：reviewNameFp h1 绝对值改无符号右移（常量不变则授权同学被锁外）', (f) => { f[APP_JS] = f[APP_JS].replace("Math.abs(h1).toString(16)", '(h1 >>> 0).toString(16)'); }],
+
+  // 1.1.0.5-rework-2 暗卷 2/3 整改新增 4 组变异（异步拒绝清定时器/onShow 守卫 + 公开文档 PII）
+  ['变异100：异步拒绝分支删 _clearTimers（拒绝后活跃定时器泄漏）', (f) => { f[JS] = f[JS].replace("          this._denied = true;\n          this._clearTimers();\n          wx.showToast({ title: '仅已授权账号可进入自习室', icon: 'none' });\n          wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });\n        }\n      }).catch", "          this._denied = true;\n          wx.showToast({ title: '仅已授权账号可进入自习室', icon: 'none' });\n          wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index' }) });\n        }\n      }).catch"); }],
+  ['变异101：onShow 删 this._denied 守卫（拒绝后 onShow 重启定时器）', (f) => { f[JS] = f[JS].replace('onShow() {\n    if (this._denied || !this.ui) return;', 'onShow() {\n    if (!this.ui) return;'); }],
+  ['变异102：公开文档 DECISIONS.md 塞入合成非真实码点 PII（extraPiiFp 触发公开文档扫描）', (f, opts) => { f['DECISIONS.md'] = readRoot('DECISIONS.md') + '\n0x4e00,0x4e01'; opts.extraPiiFp = [fnvFp('0x4e00'), fnvFp('0x4e01')]; }],
+  ['变异103：公开文档 CHANGELOG.md 塞入合成探针词 PII（extraPiiFp 触发公开文档扫描）', (f, opts) => { f['CHANGELOG.md'] = readRoot('CHANGELOG.md') + '\nfeishu-mp-review-perm-synthprobe'; opts.extraPiiFp = [fnvFp('synthprobe')]; }],
+
+  // 1.1.0.5-rework-3 暗卷 1 整改新增 3 组变异（可逆编码绕过姿势 + 公开文档合成码点拼接）
+  ['变异104：生产源码用可逆 Base64 编码绕过 PII 扫描', (f) => { f[APP_JS] = f[APP_JS].replace('const REVIEW_TARGET_FP', '// ' + B64_FN + '(\'c3ludGhwcm9iZQ==\', \'base64\').toString(\'utf8\')\nconst REVIEW_TARGET_FP'); }],
+  ['变异105：生产源码用 atob 可逆解码绕过 PII 扫描', (f) => { f[APP_JS] = f[APP_JS].replace('const REVIEW_TARGET_FP', '// ' + ATOB_FN + '(\'c3ludGhwcm9iZQ==\')\nconst REVIEW_TARGET_FP'); }],
+  ['变异106：公开文档 DECISIONS.md 塞入合成码点 String.fromCharCode 拼接', (f) => { f['DECISIONS.md'] = readRoot('DECISIONS.md') + '\nvar _cp = String.' + CP_FN + '(0x4e00, 0x4e01);'; }]
 ];
 console.log('── 反向变异自证（改坏必红）');
-MUTANTS.forEach(([name, make]) => {
-  const f = Object.assign({}, F);
-  make(f);
-  const bad = audit(f);
-  if (bad.length > 0) { pass++; console.log('  [OK] ' + name + '（抓到：' + bad[0] + '）'); }
-  else { fail++; console.log('  [NG] ' + name + ' => 未捕获变异（假绿）'); }
-});
-console.log('===================================================');
-console.log('门禁结果 通过=' + pass + ' 失败=' + fail);
-if (fail > 0) process.exitCode = 1;
+(async () => {
+  const asyncBad = await replayReviewPageOnLoad(F[APP_JS], F[JS]);
+  report(audit(F).concat(asyncBad), '实态：呈现契约与 setData 最小载荷');
+  for (const [name, make] of MUTANTS) {
+    const f = Object.assign({}, F);
+    const opts = {};
+    make(f, opts);
+    const bad = audit(f, opts).concat(await replayReviewPageOnLoad(f[APP_JS], f[JS]));
+    if (bad.length > 0) { pass++; console.log('  [OK] ' + name + '（抓到：' + bad[0] + '）'); }
+    else { fail++; console.log('  [NG] ' + name + ' => 未捕获变异（假绿）'); }
+  }
+  console.log('===================================================');
+  console.log('门禁结果 通过=' + pass + ' 失败=' + fail);
+  if (fail > 0) process.exitCode = 1;
+})();

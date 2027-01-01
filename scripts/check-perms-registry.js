@@ -154,7 +154,7 @@ has(MINE_W, 'canSpeech', '管理卡外层补 canSpeech 兜底');
 
 const sigBody = methodBody(APP, '\n  _identitySig() {');
 function sigOf(profile) {
-  const fn = new Function('g', 'const self = { globalData: g }; const _identitySig = function () {' + sigBody + '\n}; return _identitySig.call(self);');
+  const fn = new Function('g', 'const self = { globalData: g, canOpenReview: () => false }; const _identitySig = function () {' + sigBody + '\n}; return _identitySig.call(self);');
   return fn({ profile: profile, switched: false, realIsSuper: false });
 }
 const pA = { id: 1, entryPerms: { 'speech.schedule': false, 'duty.schedule': true } };
