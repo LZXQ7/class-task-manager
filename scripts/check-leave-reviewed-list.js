@@ -121,14 +121,17 @@ if (body) {
     },
     setData(patch) { Object.assign(this.data, patch); }
   };
-  new Function(body).call(ctx);
+  // 2027-01-01 方案2：已处理时间快筛接入 leave-view-stats 单一真源，回放注入真源（M2 禁造桩）
+  const leaveViewReal = require(path.join(ROOT, 'miniprogram/pkg-affairs/utils/leave-view-stats.js'));
+  const ymdReal = (d) => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  new Function('leaveView', 'ymd', body).call(ctx, leaveViewReal, ymdReal);
   p(ctx.data.reviewShown.length === 2 && ctx.data.reviewShown.every((x) => x.status === 'APPROVED'),
     '⑤ 已通过筛选回放 = 2 条（实际 ' + ctx.data.reviewShown.length + '）');
   const ctxAll = {
     data: { reviewFilter: 'ALL', reviewList: ctx.data.reviewList },
     setData(patch) { Object.assign(this.data, patch); }
   };
-  new Function(body).call(ctxAll);
+  new Function('leaveView', 'ymd', body).call(ctxAll, leaveViewReal, ymdReal);
   p(ctxAll.data.reviewShown.length === 3, '⑤ 全部筛选回放 = 3 条');
 }
 
@@ -157,7 +160,9 @@ if (body) {
       data: { reviewFilter: 'APPROVED', reviewList: [{ leaveId: 1, status: 'APPROVED' }, { leaveId: 2, status: 'REJECTED' }] },
       setData(patch) { Object.assign(this.data, patch); }
     };
-    new Function(mutBody).call(ctx);
+    const lv = require(path.join(ROOT, 'miniprogram/pkg-affairs/utils/leave-view-stats.js'));
+    const ymd = (d) => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    new Function('leaveView', 'ymd', mutBody).call(ctx, lv, ymd);
     p(ctx.data.reviewShown.length === 2, '⑥ 变异自证：筛选恒为全部 → 行为回放判定会红');
   }
 }

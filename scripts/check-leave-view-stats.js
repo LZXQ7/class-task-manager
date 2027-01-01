@@ -52,6 +52,7 @@ function loadPage(src, viewStub, wxObj, reqStub, apiStub) {
       if (p.indexOf('utils/api') >= 0) return apiStub || {};
       if (p.indexOf('utils/util') >= 0) return { toast() {} };
       if (p.indexOf('leave-range-check') >= 0) return require(path.join(ROOT, 'miniprogram/pkg-affairs/utils/leave-range-check'));
+      if (p.indexOf('member-search') >= 0) return { matchName: (n, k) => String(n || '').indexOf(String(k || '')) >= 0 };
       return {};
     },
     Page: (o) => { def = o; },
@@ -79,7 +80,9 @@ const mkCtx = (data) => ({
     });
     if (cb) cb();
   },
-  _refreshPendingView() {}
+  _refreshPendingView() {},
+  _applyReviewFilter() {},
+  _refreshReviewStats() { this.data.reviewStats = view.reviewStatsOf(this.data.reviewShown || []); }
 });
 
 console.log('===== check-leave-view-stats：我的申请筛选统计与已处理汇总复制 =====');
@@ -623,5 +626,137 @@ mut2('修改重提退回 wx:else 使 APPROVED 命中死按钮',
   PAGE_WXML.replace("wx:elif=\"{{item.status === 'REJECTED' || item.status === 'CANCELLED'}}\"", 'wx:else'),
   (v) => visibleActions(v, 'APPROVED').indexOf('修改重提') >= 0);
 
+/* ⑤ 2027-01-01 方案2：已处理近 7/30 天时间快筛 + 待审批脱敏清单复制 */
+console.log('\n── 2027-01-01 方案2：已处理时间快筛与待批清单复制');
+check((view.REVIEW_RANGES || []).map((x) => x.key).join(',') === 'ALL,7D,30D', '时间快筛选项齐全（ALL/7D/30D）');
+const today = '2026-12-30';
+const revList = [
+  { name: '甲', startDate: '2026-12-30', endDate: '2026-12-30', status: 'APPROVED', offset: 12 },
+  { name: '乙', startDate: '2026-12-24', endDate: '2026-12-25', status: 'REJECTED' },
+  { name: '丙', startDate: '2026-12-20', endDate: '2026-12-20', status: 'APPROVED' },
+  { name: '丁', startDate: '2026-12-01', endDate: '2026-12-01', status: 'APPROVED' },
+  { name: '戊', startDate: '2027-01-05', endDate: '2027-01-05', status: 'APPROVED' },
+  { name: '坏', startDate: 'bad', endDate: 'bad', status: 'APPROVED' }
+];
+const snapRev = JSON.stringify(revList);
+check(view.filterReviewByRange(revList, 'ALL', today).length === 6, 'ALL 原样全量返回');
+check(view.filterReviewByRange(revList, '7D', today).map((x) => x.name).join(',') === '甲,乙', '近 7 天含首尾（12-24~12-30）');
+check(view.filterReviewByRange(revList, '30D', today).map((x) => x.name).join(',') === '甲,乙,丙,丁', '近 30 天含首尾（12-01~12-30）');
+check(view.filterReviewByRange(revList, '7D', today).every((x) => x.offset === 0), '时间快筛复位滑开态隔离真源');
+check(JSON.stringify(revList) === snapRev, '时间快筛不改 reviewList 真源');
+check(view.filterReviewByRange(revList, '7D', 'bad').length === 0 &&
+  view.filterReviewByRange(revList, 'BAD', today).length === 0, '非法日期/范围 fail-closed');
+check(view.reviewStatsOf(view.filterReviewByRange(revList, '7D', today)).total === 2, '时间快筛联动统计同源');
+const batch = [
+  { name: '张三13812345678', className: '示例班级C', startDate: '2026-12-30', endDate: '2026-12-31',
+    periodsText: '上午', reasonText: '病假', conflicts: { count: 2 } },
+  { name: '李四', className: '示例班级B', startDate: '2026-12-29', endDate: '2026-12-29',
+    periods: ['pm'], reasonText: '公假', image: 'cloud://xxx' }
+];
+const batchTxt = view.pendingBatchCopyText(batch);
+check(batchTxt.indexOf('【待审批请假清单】') >= 0 && batchTxt.indexOf('共 2 条') >= 0 &&
+  batchTxt.indexOf('张三13****78') >= 0 && batchTxt.indexOf('示例班级C') >= 0 &&
+  batchTxt.indexOf('2026-12-30~2026-12-31') >= 0 && batchTxt.indexOf('冲突 2 项') >= 0 &&
+  batchTxt.indexOf('上午') >= 0 && batchTxt.indexOf('病假') >= 0, '待批清单字段齐全且脱敏');
+check(batchTxt.indexOf('cloud://') < 0 && batchTxt.indexOf('13812345678') < 0 && !/\d{6,}/.test(batchTxt),
+  '待批清单零假条外链与长数字');
+check(view.pendingBatchCopyText([]) === '' && view.pendingBatchCopyText(null) === '' &&
+  view.pendingBatchCopyText([null, undefined]) === '', '待批清单 0 条与全 falsy 返回空串');
+const batchMixed = [null, batch[0], undefined, batch[1]];
+const batchMixedTxt = view.pendingBatchCopyText(batchMixed);
+check(batchMixedTxt.indexOf('共 2 条') >= 0 && batchMixedTxt.indexOf('1. 张三13****78') >= 0 &&
+  batchMixedTxt.indexOf('2. 李四') >= 0 && batchMixedTxt.indexOf('共 4 条') < 0 &&
+  batchMixedTxt.indexOf('3. ') < 0, '待批清单混合 null 条数与序号从 1 连续');
+check(/catchtap="onCopyPendingBatch"/.test(PAGE_WXML) && /catchtap="onReviewRange"/.test(PAGE_WXML),
+  'WXML 时间快筛与待批清单复制均 catchtap 接线');
+check(/wx:if="\{\{canApprove\}\}"[^>]*catchtap="onCopyPendingBatch"/.test(PAGE_WXML), '待批清单复制仅 canApprove 可见');
+const pageR = loadPage(PAGE_JS, view);
+const ctxR = Object.assign(
+  mkCtx({ reviewList: revList, reviewFilter: 'ALL', reviewRange: 'ALL', reviewToday: today, reviewKw: '' }),
+  { _applyReviewFilter: pageR._applyReviewFilter, _refreshReviewStats: pageR._refreshReviewStats,
+    onReviewRange: pageR.onReviewRange, onReviewFilter: pageR.onReviewFilter, onReviewKw: pageR.onReviewKw }
+);
+pageR._applyReviewFilter.call(ctxR);
+check(ctxR.data.reviewShown.length === 6 && ctxR.data.reviewStats.total === 6, '回放 _applyReviewFilter ALL 全量');
+pageR.onReviewRange.call(ctxR, { currentTarget: { dataset: { range: '7D' } } });
+check(ctxR.data.reviewRange === '7D' && ctxR.data.reviewShown.map((x) => x.name).join(',') === '甲,乙' &&
+  ctxR.data.reviewStats.total === 2, '回放 onReviewRange 联动列表与统计');
+pageR.onReviewFilter.call(ctxR, { currentTarget: { dataset: { filter: 'APPROVED' } } });
+check(ctxR.data.reviewShown.map((x) => x.name).join(',') === '甲', '回放时间快筛与结果筛选叠加');
+pageR.onReviewKw.call(ctxR, { detail: { value: '不存在' } });
+check(ctxR.data.reviewShown.length === 0, '回放时间快筛与关键词叠加');
+let batchClip = '', batchToast = '';
+const pageCopyBatch = loadPage(PAGE_JS, view, {
+  showToast: (o) => { batchToast = o.title; },
+  setClipboardData: (o) => { batchClip = o.data; }
+});
+const pendingForBatch = [
+  { name: '王五', className: '示例班级C', startDate: '2026-12-30', endDate: '2026-12-30', reasonText: '事假', conflicts: { count: 1 } },
+  { name: '赵六', className: '示例班级B', startDate: '2026-12-29', endDate: '2026-12-29', reasonText: '病假' }
+];
+pageCopyBatch.onCopyPendingBatch.call(mkCtx({ pendingShown: pendingForBatch }));
+check(batchClip === view.pendingBatchCopyText(pendingForBatch) && batchClip.indexOf('共 2 条') >= 0, '回放待批清单复制与筛选态同源');
+batchClip = ''; batchToast = '';
+pageCopyBatch.onCopyPendingBatch.call(mkCtx({ pendingShown: [] }));
+check(batchClip === '' && batchToast !== '', '待批清单 0 条有提示不写空剪贴板');
+
+mutate('时间快筛近 7 天窗口算错',
+  VIEW_SRC.replace('const min = today - (days - 1) * 86400000;', 'const min = today - days * 86400000;'),
+  (v) => loadView(v).filterReviewByRange([{ name: '边界', startDate: '2026-12-23' }], '7D', today).length !== 0);
+mutate('时间快筛 fail-closed 被去掉',
+  VIEW_SRC.replace('if (!days || !isYmd(todayStr)) return [];', 'if (!days || !isYmd(todayStr)) return arr.filter(Boolean).map(cleanRow);'),
+  (v) => loadView(v).filterReviewByRange(revList, '7D', 'bad').length !== 0);
+mutate('待批清单不打码长数字',
+  VIEW_SRC.replace('function pendingBatchCopyText(shownList) {\n  const arr = Array.isArray(shownList) ? shownList.filter(Boolean) : [];\n  if (!arr.length) return \'\';\n  const mask = leaveCopy.maskLongDigits;',
+    'function pendingBatchCopyText(shownList) {\n  const arr = Array.isArray(shownList) ? shownList.filter(Boolean) : [];\n  if (!arr.length) return \'\';\n  const mask = (s) => s;'),
+  (v) => loadView(v).pendingBatchCopyText(batch).indexOf('13812345678') >= 0);
+mutate('待批清单漏滤 falsy 元素（全 null 空壳/序号断裂）',
+  VIEW_SRC.replace('const arr = Array.isArray(shownList) ? shownList.filter(Boolean) : [];',
+    'const arr = Array.isArray(shownList) ? shownList : [];'),
+  (v) => loadView(v).pendingBatchCopyText([null, undefined]) !== '' ||
+    loadView(v).pendingBatchCopyText(batchMixed).indexOf('共 4 条') >= 0);
+mutate('待批清单漏冲突标记',
+  VIEW_SRC.replace("hasConflict(x) ? ('冲突 ' + Number(x.conflicts.count) + ' 项') : ''", "''"),
+  (v) => loadView(v).pendingBatchCopyText(batch).indexOf('冲突 2 项') < 0);
+mutate('页面 _applyReviewFilter 未接时间快筛',
+  PAGE_JS.replace('shown = leaveView.filterReviewByRange(shown, this.data.reviewRange, this.data.reviewToday || ymd(new Date()));', ''),
+  (v) => !/leaveView\.filterReviewByRange\(shown/.test(v));
+mutate('WXML 待批清单复制改冒泡',
+  PAGE_WXML.replace('catchtap="onCopyPendingBatch"', 'bindtap="onCopyPendingBatch"'),
+  (v) => !/catchtap="onCopyPendingBatch"/.test(v));
+mutate('WXML 时间快筛改冒泡',
+  PAGE_WXML.replace('catchtap="onReviewRange"', 'bindtap="onReviewRange"'),
+  (v) => !/catchtap="onReviewRange"/.test(v));
+
+/* ④c 2027-01-01 1.1.0.4-rework-1：onTabChange 复位 reviewRange 后高亮/列表/统计严格同源（M1/M5） */
+const applyReviewFn = vm.runInNewContext('(function(){' + methodBody(PAGE_JS, '_applyReviewFilter') + '})', {
+  leaveView: view, ms: { matchName: (n, k) => String(n || '').indexOf(String(k || '')) >= 0 },
+  ymd: () => today, Date, String, Object, Array
+});
+function makeReviewCtx(over) {
+  return Object.assign(mkCtx(Object.assign({
+    tab: 'apply', reviewList: revList, reviewFilter: 'ALL', reviewRange: '7D',
+    reviewToday: today, reviewKw: '', reviewShown: [], reviewStats: {}
+  }, over || {})), { _applyReviewFilter: applyReviewFn, _refreshPendingView() {} });
+}
+const rc = makeReviewCtx();
+applyReviewFn.call(rc);
+check(rc.data.reviewRange === '7D' && rc.data.reviewShown.length === 2 && rc.data.reviewStats.total === 2,
+  '回放切 tab 前已处理区停留近 7 天 2 条');
+page.onTabChange.call(rc, { detail: { key: 'approve' } });
+check(rc.data.tab === 'approve' && rc.data.reviewRange === 'ALL' &&
+  rc.data.reviewShown.length === 6 && rc.data.reviewStats.total === 6,
+  '回放 onTabChange 切审批同步重派生已处理列表与统计（高亮/列表/统计同源）');
+mutate('onTabChange 复位 reviewRange 后漏调 _applyReviewFilter',
+  PAGE_JS.replace('      this._refreshPendingView();\n      // 切 tab 复位 reviewRange 后须同步重派生已处理列表与统计，防止高亮 ALL 但列表/统计停留旧快筛结果（M1/M5）\n      this._applyReviewFilter();',
+    '      this._refreshPendingView();'),
+  (v) => {
+    const d = loadPage(v, view);
+    const x = makeReviewCtx();
+    applyReviewFn.call(x);
+    d.onTabChange.call(x, { detail: { key: 'approve' } });
+    return x.data.reviewShown.length !== 6 || x.data.reviewStats.total !== 6;
+  });
+
 if (failed) { console.log('[FAIL] 请假筛选统计门禁未通过：' + failed + ' 项'); process.exit(1); }
-console.log('[PASS] 请假筛选统计门禁 静态 + 纯函数回放 + 页面回放 + 36 组变异自证 全部通过');
+console.log('[PASS] 请假筛选统计门禁 静态 + 纯函数回放 + 页面回放 + 45 组变异自证 全部通过');

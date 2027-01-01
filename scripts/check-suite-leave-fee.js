@@ -411,7 +411,7 @@ chk(/leaveReasonOpts: REASON_OPTS/.test(rosterJs) && /leaveReasonIndex: 0/.test(
 chk(!!pickFn, '能定位 onLeavePick'); if (pickFn) { const b = pickFn[1]; chk(/reason === 'OTHER' && !reasonNote/.test(b) && /请填写事由说明/.test(b), '⚠️⚠️ 登记提交时拦「其他」空说明（前端第一道闸）');
 chk(/reason,/.test(b) && /reasonNote/.test(b), '登记 payload 带 reason 与 reasonNote'); }
 const reasonChange = /onLeaveReasonChange\(e\)\s*\{([\s\S]*?)\n  \},/.exec(rosterJs); chk(!!reasonChange && /REASON_OPTS\[idx\]/.test(reasonChange[1]), 'roster 有事由变更 handler（读 picker 下标）');
-chk(/bindchange="onLeaveReasonChange"/.test(rosterWxml) && /leaveReasonIsOther/.test(rosterWxml), 'roster wxml 有事由 picker + 「其他」手填框'); const addFn = /addLeave: \{([\s\S]*?)\n  \},/.exec(adjust);
+chk(/catchtap="onLeaveReasonTap"/.test(rosterWxml) && /leaveReasonIsOther/.test(rosterWxml), 'roster wxml 有事由平铺胶囊 + 「其他」手填框（2027-01-01 升级）'); const addFn = /addLeave: \{([\s\S]*?)\n  \},/.exec(adjust);
 chk(!!addFn, '能定位后端 addLeave'); if (addFn) { const b = addFn[1]; chk(/LEAVE_REASONS\.includes\(payload\.reason\)/.test(b), '后端 addLeave 事由过白名单'); chk(/reason === 'OTHER' && !reasonNote/.test(b) && /请填写事由说明/.test(b),
 '⚠️⚠️ 后端 addLeave 拦「其他」空说明（第二道闸）'); chk(/source, reason, reason_note\)/.test(b) && /reasonNote \|\| null/.test(b), '后端 addLeave 把 reason/reason_note 落库'); }
 console.log(''); console.log('── ③ 后端下发 reason（课堂情况分列要用到）'); const reasonSelect = (adjust.match(/l\.start_time, l\.end_time, l\.periods, l\.leave_image, l\.reason,/g) || []).length;

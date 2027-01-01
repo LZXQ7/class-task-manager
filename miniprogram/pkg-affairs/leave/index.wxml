@@ -242,6 +242,8 @@
         <view wx:if="{{pendingClassOpts.length}}" class="lv-pending-cls">
           <view wx:for="{{pendingClassOpts}}" wx:key="*this" class="lv-pending-cls-pill {{pendingClass === item ? 'on' : ''}}" data-cls="{{item}}" catchtap="onPendingClass" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{item === 'ALL' ? '全部班级' : item}}</view>
         </view>
+        <!-- 2027-01-01 方案2：复制当前待审批脱敏清单（随冲突/班级筛选同源导出，catchtap 防冒泡） -->
+        <view wx:if="{{canApprove}}" data-pressable class="lv-pending-copy" catchtap="onCopyPendingBatch" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制待批清单</view>
       </view>
       <empty-state
         wx:if="{{!pendingList.length}}"
@@ -289,6 +291,20 @@
           <view data-pressable data-filter="ALL" class="lv-chip {{reviewFilter === 'ALL' ? 'on' : ''}}" bindtap="onReviewFilter" hover-class="press-dim" hover-stay-time="60">全部</view>
           <view data-pressable data-filter="APPROVED" class="lv-chip {{reviewFilter === 'APPROVED' ? 'on' : ''}}" bindtap="onReviewFilter" hover-class="press-dim" hover-stay-time="60">已通过</view>
           <view data-pressable data-filter="REJECTED" class="lv-chip {{reviewFilter === 'REJECTED' ? 'on' : ''}}" bindtap="onReviewFilter" hover-class="press-dim" hover-stay-time="60">未通过</view>
+        </view>
+        <!-- 2027-01-01 方案2：已处理近 7/30 天时间快筛，与结果筛选/关键词三者叠加 -->
+        <view class="lv-review-ranges">
+          <view
+            wx:for="{{reviewRangeOpts}}"
+            wx:key="key"
+            data-pressable
+            data-range="{{item.key}}"
+            class="lv-chip {{reviewRange === item.key ? 'on' : ''}}"
+            catchtap="onReviewRange"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >{{item.text}}</view>
         </view>
         <!-- 2026-12-15 方案1：已处理区本地快搜（姓名 / 日期 / 事由），catchtap 清空不误触筛选 chip -->
         <view class="lv-review-search">

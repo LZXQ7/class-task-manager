@@ -165,6 +165,10 @@ Page({
     subTab: 'pending',
     pendingCount: 0,
     reviewFilter: 'ALL',
+    /** 2027-01-01 方案2：已处理时间快筛（全部 / 近 7 天 / 近 30 天，与结果筛选/关键词三者叠加） */
+    reviewRange: 'ALL',
+    reviewRangeOpts: leaveView.REVIEW_RANGES,
+    reviewToday: '',
     reviewList: [],
     reviewShown: [],
     reviewStats: { total: 0, approved: 0, rejected: 0, days: 0, summaryText: '' },
@@ -205,7 +209,7 @@ Page({
     const pre = courseQuick.parseLeavePrefill(options);
     const preDate = pre.date || today;
     this.setData({
-      canApprove, tab, segOpts,
+      canApprove, tab, segOpts, reviewToday: today,
       startDate: preDate,
       endDate: preDate,
       quickOpts,
@@ -299,7 +303,8 @@ Page({
     api.leaveReviewedList({}, { toast: false, cache: false })
       .then((r) => {
         const list = ((r && r.list) || []).map((x) => this._decorate(x));
-        this.setData({ reviewList: list });
+        // 重载/切班复位时间快筛，避免残留「近 7 天」致新记录不可见或空态死锁（M5）
+        this.setData({ reviewList: list, reviewRange: 'ALL' });
         this._applyReviewFilter();
         this._refreshImages('reviewList');
       })
@@ -307,7 +312,7 @@ Page({
   },
 
   /**
-   * 已处理区派生展示列表：结果筛选 + 本地关键词（姓名 / 日期 / 事由）。
+   * 已处理区派生展示列表：结果筛选 + 本地关键词（姓名 / 日期 / 事由）+ 时间快筛三者叠加。
    * 只读派生，不改 reviewList 本身；图片换链回写 reviewList 后同法重算（M1 单一派生口径）。
    */
   _applyReviewFilter() {
@@ -322,6 +327,7 @@ Page({
         return hay.indexOf(kw) >= 0 || ms.matchName(x.name, kw);
       });
     }
+    shown = leaveView.filterReviewByRange(shown, this.data.reviewRange, this.data.reviewToday || ymd(new Date()));
     this.setData({ reviewShown: shown }, () => this._refreshReviewStats());
   },
 
@@ -460,6 +466,29 @@ Page({
     this.setData({ reviewFilter: key }, () => this._applyReviewFilter());
   },
 
+  /** 2027-01-01 方案2：已处理时间快筛（全部 / 近 7 天 / 近 30 天），与结果筛选/关键词叠加 */
+  onReviewRange(e) {
+    const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.range) || 'ALL';
+    if (key === this.data.reviewRange) return;
+    this.setData({ reviewRange: key }, () => this._applyReviewFilter());
+  },
+
+  /** 2027-01-01 方案2：待审批脱敏清单复制（随当前冲突/班级筛选同源导出，0 条不写空剪贴板） */
+  onCopyPendingBatch() {
+    const text = leaveView.pendingBatchCopyText(this.data.pendingShown || []);
+    if (!text) {
+      wx.showToast({ title: '当前没有可复制的待审批请假', icon: 'none' });
+      return;
+    }
+    wx.setClipboardData({
+      data: text,
+      fail: (err) => {
+        console.error('[leave] 复制待批清单失败', err && err.errMsg ? err.errMsg : err);
+        wx.showToast({ title: '复制失败，请重试', icon: 'none' });
+      }
+    });
+  },
+
   /**
    * 批量把 cloud:// 假条 fileID 换成临时预览 URL（<image> 不能直接吃 cloud://）。
    * 已换过的 fileID 走本地缓存，避免重复请求；换完回写对应列表的 imgUrl。
@@ -503,7 +532,11 @@ Page({
     // 切 tab 复位我的申请筛选与滑开态，避免切回残留旧筛选/滑开卡片（M5）
     this._swipe = null;
     this._openId = null;
-    this.setData({ tab: key, myFilter: 'ALL', myShown: leaveView.filterMyList(this.data.myList || [], 'ALL'), pendingOnlyConflict: false, pendingClass: 'ALL' }, () => this._refreshPendingView());
+    this.setData({ tab: key, myFilter: 'ALL', myShown: leaveView.filterMyList(this.data.myList || [], 'ALL'), pendingOnlyConflict: false, pendingClass: 'ALL', reviewRange: 'ALL' }, () => {
+      this._refreshPendingView();
+      // 切 tab 复位 reviewRange 后须同步重派生已处理列表与统计，防止高亮 ALL 但列表/统计停留旧快筛结果（M1/M5）
+      this._applyReviewFilter();
+    });
   },
 
   /* ---------------- 申请表单 ---------------- */

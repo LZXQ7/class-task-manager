@@ -188,6 +188,72 @@ function myReportText(item) {
   return lines.join('\n');
 }
 
+/* ========== 2027-01-01 方案2：已处理近 7/30 天时间快筛 + 待审批脱敏清单复制 ========== */
+
+const REVIEW_RANGES = [
+  { key: 'ALL', text: '全部' },
+  { key: '7D', text: '近 7 天' },
+  { key: '30D', text: '近 30 天' }
+];
+
+/** 严格 YYYY-MM-DD（UTC 排除 2-30 等假日期），与 leave-range-check.isYmd 同源 */
+function isYmd(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return false;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+function utcDay(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : NaN;
+}
+
+/**
+ * 已处理按 startDate 时间范围快筛（近 N 天含今天共 N 天，闭区间 [today-(N-1), today]）。
+ * ALL 原样返回；非法 rangeKey / todayStr / 行 startDate fail-closed 剔除（不误全显）；
+ * 仅派生展示副本（cleanRow 复位滑开态），绝不改 reviewList 真源。
+ */
+function filterReviewByRange(list, rangeKey, todayStr) {
+  const arr = Array.isArray(list) ? list : [];
+  if (!rangeKey || rangeKey === 'ALL') return arr.filter(Boolean).map(cleanRow);
+  const days = rangeKey === '7D' ? 7 : (rangeKey === '30D' ? 30 : 0);
+  if (!days || !isYmd(todayStr)) return [];
+  const today = utcDay(todayStr);
+  const min = today - (days - 1) * 86400000;
+  return arr.filter((x) => {
+    if (!x || !isYmd(x.startDate)) return false;
+    const d = utcDay(x.startDate);
+    return d >= min && d <= today;
+  }).map(cleanRow);
+}
+
+/**
+ * 待审批脱敏清单复制：姓名 / 班级 / 起止日 / 时段 / 事由 / 冲突标记，
+ * 6+ 位数字打码、零假条 fileID 与外链，0 条返回 ''。
+ */
+function pendingBatchCopyText(shownList) {
+  const arr = Array.isArray(shownList) ? shownList.filter(Boolean) : [];
+  if (!arr.length) return '';
+  const mask = leaveCopy.maskLongDigits;
+  const lines = ['【待审批请假清单】', '共 ' + arr.length + ' 条'];
+  arr.forEach((x, i) => {
+    if (!x) return;
+    const name = mask(String(x.name || '').trim());
+    const cls = mask(String(x.className || '').trim());
+    const s = String(x.startDate || '').trim();
+    const e = String(x.endDate || '').trim();
+    const date = s && e ? (s === e ? s : (s + '~' + e)) : (s || e);
+    const period = mask(String(x.periodsText || leaveRange.periodsTextOf(x.periods) || '').trim());
+    const reason = mask(String(x.reasonText || '').trim());
+    const conflict = hasConflict(x) ? ('冲突 ' + Number(x.conflicts.count) + ' 项') : '';
+    lines.push((i + 1) + '. ' + [name, cls, date, period, reason, conflict].filter(Boolean).join(' · '));
+  });
+  return mask(lines.join('\n'));
+}
+
 module.exports = {
   MY_FILTERS,
   daysOf,
@@ -201,5 +267,8 @@ module.exports = {
   derivePendingShown,
   conflictReportText,
   myReportText,
+  REVIEW_RANGES,
+  filterReviewByRange,
+  pendingBatchCopyText,
   maskLongDigits: leaveCopy.maskLongDigits
 };

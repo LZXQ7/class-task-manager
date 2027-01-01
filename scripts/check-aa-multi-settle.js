@@ -35,11 +35,11 @@ function loadFn(code) {
   return box.module.exports;
 }
 
-function loadPage(S, modAa) {
+function loadPage(S, modAa, wxObj) {
   const box = {
     module: { exports: {} }, exports: {}, console, Date, Math, Number, String, Object, Array,
     require: (p) => (p.indexOf('aa-split') >= 0 ? modAa : { rootClass: () => '', mount() {}, unmount() {} }),
-    getApp: () => ({}), wx: {},
+    getApp: () => ({}), wx: wxObj || {},
     Page: (def) => { box.__def = def; }
   };
   // 用本轮真实源码（支持 S.js 变异）
@@ -79,6 +79,11 @@ function judge(S) {
     wxml.indexOf('catchtap="onMultiItemAdd"') >= 0, '多笔增删明细/成员未接 catchtap');
   p(S.wxss.indexOf('var(--brand)') >= 0 && S.wxss.indexOf('var(--text-1)') >= 0 && S.wxss.indexOf('var(--fill-soft)') >= 0,
   '多笔样式未用主题令牌');
+  // 2027-01-01 1.1.0.4-rework-1：方案3 样式单一干净规则块，禁止重复粘贴覆盖（M2/M5）
+  ['.aa-edit ', '.aa-edit-cancel ', '.aa-settle ', '.aa-settle.on ', '.aa-copy-unsettled '].forEach((sel) => {
+    p(S.wxss.split(sel).length - 1 === 1, '方案3 样式重复粘贴未去重: ' + sel);
+  });
+  p(S.wxss.indexOf('var(--brand-light)') < 0, '方案3 样式使用未定义主题令牌(--brand-light)');
   p(!/AI|智能/.test(wxml + js), '界面或逻辑出现技术字眼');
   p(!/https?:\/\/|收款码|二维码/.test(wxml + js), '出现外链或收款码字样');
 
@@ -347,6 +352,160 @@ function judge(S) {
   def.onMultiMemberDel.call(page, { currentTarget: { dataset: { id: 'm1_乙' } } });
   p(page.data.multiPartIds.join(',') === 'm0_甲,m2_丙', '删成员致 partIds 归零未回落全员');
 
+  // ⑧ 2027-01-01 方案3：未结清转账复制真源 + 稳定键 + 明细回填编辑与逐笔结清勾选
+  p(S.fn.indexOf('function transferKey(') >= 0 && S.fn.indexOf('function buildUnsettledCopyText(') >= 0,
+    'aa-split 缺未结清复制真源');
+  p(js.indexOf('aa.buildUnsettledCopyText(') >= 0 && js.indexOf('aa.transferKey(') >= 0,
+    'AA 页未接入未结清复制与稳定键真源');
+  p(wxml.indexOf('catchtap="onMultiItemEdit"') >= 0 && wxml.indexOf('catchtap="onMultiItemEditCancel"') >= 0 &&
+    wxml.indexOf('catchtap="onMultiSettleTap"') >= 0 && wxml.indexOf('catchtap="onCopyUnsettled"') >= 0,
+    'WXML 方案3 编辑/结清/复制入口未接 catchtap');
+  p(wxml.indexOf('{{multiEditId') >= 0 && wxml.indexOf('{{item.settled') >= 0, 'WXML 缺编辑态与结清态渲染');
+  p(S.wxss.indexOf('.aa-settle') >= 0 && S.wxss.indexOf('.aa-edit') >= 0, 'WXSS 缺方案3样式令牌');
+  p(js.indexOf("multiEditId: ''") >= 0 && js.indexOf('multiSettled: []') >= 0, 'data 缺编辑态与结清态');
+  p(clearBody.indexOf("multiEditId: ''") >= 0 && clearBody.indexOf('multiSettled: []') >= 0,
+    '清空未复位编辑态与结清态');
+  const kTest = m.transferKey({ from: '乙', to: '甲', cents: 500 });
+  p(kTest === '乙>甲#500', '稳定键口径错误（应 from>to#cents）');
+  const rr = m.settleMulti(['甲', '乙', '丙'], [
+    { payer: '甲', cents: 3000 }, { payer: '乙', cents: 1500 }, { payer: '丙', cents: 1500 }
+  ]);
+  const keys = rr.transfers.map((t) => m.transferKey(t));
+  const unAll = m.buildUnsettledCopyText(rr, []);
+  p(unAll.indexOf('未结清 2 笔 / 合计 10.00 元') >= 0 &&
+    unAll.indexOf('共 2 笔 / 合计 10.00 元') >= 0 &&
+    unAll.indexOf('乙 转给 甲 5.00 元') >= 0 && unAll.indexOf('丙 转给 甲 5.00 元') >= 0,
+    '未结清全量文案错误（笔数/金额守恒）');
+  const unOne = m.buildUnsettledCopyText(rr, [keys[0]]);
+  p(unOne.indexOf('未结清 1 笔 / 合计 5.00 元') >= 0 &&
+    unOne.indexOf('乙 转给 甲 5.00 元') < 0 && unOne.indexOf('丙 转给 甲 5.00 元') >= 0,
+    '未结清部分勾选过滤错误');
+  p(m.buildUnsettledCopyText(rr, keys) === '', '全清未返回空串');
+  p(m.buildUnsettledCopyText(rr, ['乙>甲#999']) === unAll, '脏键/金额变动键误当已清');
+  p(m.buildUnsettledCopyText(null, []) === '' && m.buildUnsettledCopyText({ transfers: [] }, []) === '',
+    '无转账未返回空串');
+  const dirtyUn = m.buildUnsettledCopyText(m.settleMulti(['甲13812345678', '乙'], [{ payer: '乙', cents: 1000 }]), []);
+  p(dirtyUn.indexOf('13812345678') < 0 && !/\d{6,}/.test(dirtyUn), '未结清文案长数字未打码');
+  // 页面态：明细回填编辑 + 原地更新重算 + 删人/清空复位 + 逐笔结清勾选与改账失效
+  page.setData({
+    mode: 'multi', multiNamesInput: '甲、乙、丙',
+    multiMembers: [{ id: 'm0', name: '甲' }, { id: 'm1', name: '乙' }, { id: 'm2', name: '丙' }],
+    multiPayerId: 'm0', multiPartIds: ['m0', 'm1', 'm2'], multiItems: [], multiEditId: '', multiSettled: []
+  });
+  page.setData({ multiAmountInput: '30.00', multiReasonInput: '午餐' });
+  def.onMultiItemAdd.call(page);
+  page.setData({ multiPayerId: 'm1', multiAmountInput: '15.00', multiReasonInput: '打车' });
+  def.onMultiItemAdd.call(page);
+  page.setData({ multiPayerId: 'm2', multiAmountInput: '15.00', multiReasonInput: '饮料' });
+  def.onMultiItemAdd.call(page);
+  p(page.data.multiItems.length === 3 && page.data.multiTransferCount === 2, '构造 3 笔消费失败');
+  const editTarget = page.data.multiItems[1];
+  def.onMultiItemEdit.call(page, { currentTarget: { dataset: { id: editTarget.id } } });
+  p(page.data.multiEditId === editTarget.id && page.data.multiAmountInput === '15.00' &&
+    page.data.multiReasonInput === '打车' && page.data.multiPayerId === 'm1', '明细「改」回填失败');
+  page.setData({ multiAmountInput: '16.00', multiReasonInput: '打车加价' });
+  def.onMultiItemAdd.call(page);
+  p(page.data.multiEditId === '' && page.data.multiItems.length === 3 &&
+    page.data.multiTotalCents === 6100 && page.data.multiItems[1].cents === 1600 &&
+    page.data.multiItems[1].reason === '打车加价', '编辑保存未原地更新并重算守恒');
+  def.onMultiItemEditCancel.call(page);
+  p(page.data.multiEditId === '' && page.data.multiAmountInput === '', '取消编辑未复位编辑态');
+  page.setData({
+    multiItems: [
+      { id: 'i1', payerId: 'm0', payer: '甲', cents: 3000, amountText: '30.00', reason: '', participantIds: ['m0', 'm1', 'm2'] },
+      { id: 'i2', payerId: 'm1', payer: '乙', cents: 1500, amountText: '15.00', reason: '', participantIds: ['m0', 'm1', 'm2'] },
+      { id: 'i3', payerId: 'm2', payer: '丙', cents: 1500, amountText: '15.00', reason: '', participantIds: ['m0', 'm1', 'm2'] }
+    ]
+  });
+  def._recomputeMulti.call(page);
+  const tk = page.data.multiTransfers[0].key;
+  p(tk.indexOf('>') > 0 && tk.indexOf('#') > 0, '页面转账稳定键未绑定 from>to#cents');
+  def.onMultiSettleTap.call(page, { currentTarget: { dataset: { key: tk } } });
+  p(page.data.multiSettled.length === 1 && page.data.multiTransfers[0].settled === true &&
+    page.data.multiSettledCopyText.indexOf('未结清 1 笔 / 合计 5.00 元') >= 0, '逐笔结清勾选与未结清复制错误');
+  def.onMultiSettleTap.call(page, { currentTarget: { dataset: { key: '不存在>键#1' } } });
+  p(page.data.multiSettled.length === 1, '非法稳定键未拦截');
+  def.onMultiSettleTap.call(page, { currentTarget: { dataset: { key: tk } } });
+  p(page.data.multiSettled.length === 0 && page.data.multiSettledCopyText.indexOf('未结清 2 笔') >= 0,
+    '取消结清勾选失败');
+  def.onMultiSettleTap.call(page, { currentTarget: { dataset: { key: tk } } });
+  p(page.data.multiSettled.length === 1, '重新勾选失败');
+  def.onMultiItemEdit.call(page, { currentTarget: { dataset: { id: 'i2' } } });
+  page.setData({ multiAmountInput: '20.00' });
+  def.onMultiItemAdd.call(page);
+  p(page.data.multiSettled.length === 0 && page.data.multiTransfers.every((t) => t.settled === false),
+    '改账后旧结清勾选未自动失效');
+  def.onMultiItemEdit.call(page, { currentTarget: { dataset: { id: 'i1' } } });
+  def.onMultiItemDel.call(page, { currentTarget: { dataset: { id: 'i1' } } });
+  p(page.data.multiEditId === '', '删该笔未复位编辑态');
+  def.onMultiItemEdit.call(page, { currentTarget: { dataset: { id: 'i3' } } });
+  def.onClear.call(page);
+  p(page.data.multiEditId === '' && page.data.multiSettled.length === 0 &&
+    page.data.multiSettledCopyText === '', '清空未复位编辑态与结清态');
+  let unClip = '', unToast = '';
+  const pageUn = loadPage(S, m, {
+    showToast: (o) => { unToast = o.title; },
+    setClipboardData: (o) => { unClip = o.data; }
+  });
+  pageUn.page.data.multiSettledCopyText = unAll;
+  pageUn.def.onCopyUnsettled.call(pageUn.page);
+  p(unClip === unAll, '复制未结清未写剪贴板');
+  unClip = ''; unToast = '';
+  pageUn.page.data.multiSettledCopyText = '';
+  pageUn.def.onCopyUnsettled.call(pageUn.page);
+  p(unClip === '' && unToast !== '', '全清复制未结清有提示不写空剪贴板');
+
+  // 2027-01-01 1.1.0.4-rework-1：编辑回填 / 取消编辑 / 保存编辑态后 multiPartIds 与 multiPartChips 严格同源（M1/M5）
+  const pageE = loadPage(S, m);
+  const defE = pageE.def, pe = pageE.page;
+  const mem3 = [{ id: 'm0', name: '甲' }, { id: 'm1', name: '乙' }, { id: 'm2', name: '丙' }];
+  pe.setData({
+    mode: 'multi', multiMembers: mem3, multiPartIds: mem3.map((x) => x.id),
+    multiPayerId: 'm0', multiAmountInput: '30.00', multiReasonInput: '晚餐'
+  }, () => defE._recomputeMulti.call(pe));
+  defE.onMultiItemAdd.call(pe); // i0 全员
+  pe.setData({ multiPartIds: ['m0', 'm1'], multiAmountInput: '15.00', multiReasonInput: '打车' });
+  defE.onMultiItemAdd.call(pe); // i1 仅甲乙
+  p(pe.data.multiItems.length === 2 && pe.data.multiItems[1].participantIds.join(',') === 'm0,m1' &&
+    pe.data.multiPartChips.map((c) => c.on).join(',') === 'true,true,false',
+    '构造仅甲乙局部参与消费失败');
+  // 编辑全员笔 i0：回填全员并同步刷新 chips（若漏 _recomputeMulti 则 chips 仍停留 true,true,false）
+  defE.onMultiItemEdit.call(pe, { currentTarget: { dataset: { id: pe.data.multiItems[0].id } } });
+  p(pe.data.multiEditId === pe.data.multiItems[0].id && pe.data.multiPartIds.join(',') === 'm0,m1,m2' &&
+    pe.data.multiPartChips.map((c) => c.on).join(',') === 'true,true,true',
+    'onMultiItemEdit 回填局部参与人未同步刷新 multiPartChips');
+  // 模拟编辑态内用户改选局部分摊人（此时 chips 变为仅甲），再取消编辑必须复位全员
+  pe.setData({ multiPartIds: ['m0'] }, () => defE._recomputeMulti.call(pe));
+  p(pe.data.multiPartChips.map((c) => c.on).join(',') === 'true,false,false', '构造编辑态局部分摊人失败');
+  // 取消编辑：复位全员并刷新胶囊，防下一笔静默按局部参与人记账（M5）
+  defE.onMultiItemEditCancel.call(pe);
+  p(pe.data.multiEditId === '' && pe.data.multiAmountInput === '' &&
+    pe.data.multiPartIds.join(',') === 'm0,m1,m2' &&
+    pe.data.multiPartChips.map((c) => c.on).join(',') === 'true,true,true',
+    'onMultiItemEditCancel 未复位 multiPartIds 回全员并刷新 multiPartChips');
+  pe.setData({ multiPayerId: 'm2', multiAmountInput: '9.00', multiReasonInput: '饮料' });
+  defE.onMultiItemAdd.call(pe);
+  p(pe.data.multiItems[2].participantIds.join(',') === 'm0,m1,m2' &&
+    pe.data.multiPartIds.join(',') === 'm0,m1,m2' &&
+    pe.data.multiPartChips.map((c) => c.on).join(',') === 'true,true,true',
+    '取消编辑后记新消费残留旧局部参与人致错账');
+  // 编辑局部笔 i1 并保存：multiPartIds / chips 与实际写入 participantIds 三者一致无残留
+  defE.onMultiItemEdit.call(pe, { currentTarget: { dataset: { id: pe.data.multiItems[1].id } } });
+  pe.setData({ multiAmountInput: '18.00' });
+  defE.onMultiItemAdd.call(pe);
+  p(pe.data.multiEditId === '' && pe.data.multiItems[1].participantIds.join(',') === 'm0,m1' &&
+    pe.data.multiPartIds.join(',') === 'm0,m1' &&
+    pe.data.multiPartChips.map((c) => c.on).join(',') === 'true,true,false',
+    'onMultiItemAdd 保存编辑态后 multiPartIds/multiPartChips 与实际参与人不一致');
+  // 编辑态分摊人归零回落全员时保存，multiPartIds 亦须同步全员（防残留空数组/旧局部致口径漂移）
+  defE.onMultiItemEdit.call(pe, { currentTarget: { dataset: { id: pe.data.multiItems[1].id } } });
+  pe.setData({ multiPartIds: [], multiAmountInput: '20.00' });
+  defE.onMultiItemAdd.call(pe);
+  p(pe.data.multiItems[1].participantIds.join(',') === 'm0,m1,m2' &&
+    pe.data.multiPartIds.join(',') === 'm0,m1,m2' &&
+    pe.data.multiPartChips.map((c) => c.on).join(',') === 'true,true,true',
+    'onMultiItemAdd 保存回落全员时 multiPartIds 残留旧值');
+
   return out;
 }
 
@@ -400,4 +559,59 @@ mutate('删成员归零回落单人而非全员', (S) => {
     'if (!partIds.length && members.length) partIds = [members[0].id];');
 });
 
-console.log('[check-aa-multi-settle] PASS — 静态断言 + 行为回放 + 28 组变异自证全绿');
+// 2027-01-01 方案3 反向变异自证
+mutate('未结清文案不过滤已清转账', (S) => {
+  S.fn = S.fn.replace('const left = res.transfers.filter((t) => !settled[transferKey(t)]);', 'const left = res.transfers.slice();');
+});
+mutate('未结清文案不打码长数字', (S) => {
+  S.fn = S.fn.replace('  return maskLongDigits(lines.join(\'\\n\'));\n}\n\nmodule.exports',
+    '  return lines.join(\'\\n\');\n}\n\nmodule.exports');
+});
+mutate('稳定键漏绑金额 cents', (S) => {
+  S.fn = S.fn.replace("+ '#' + Math.max(0, Math.floor(Number(t && t.cents) || 0));", "+ '';");
+});
+mutate('明细「改」不回填金额', (S) => {
+  S.js = S.js.replace('multiAmountInput: aa.formatCents(item.cents),', 'multiAmountInput: \'\',');
+});
+mutate('编辑保存退回新增而非原地更新', (S) => {
+  S.js = S.js.replace('    if (editId) {\n      const idx = items.findIndex((it) => it.id === editId);\n      if (idx < 0) { this.setData({ multiEditId: \'\', multiErr: \'\' }); return; }\n      items[idx] = item;\n    } else items.push(item);',
+    '    items.push(item);');
+});
+mutate('改账不失效旧结清勾选', (S) => {
+  S.js = S.js.replace('const settled = (this.data.multiSettled || []).filter((k) => !!validKeys[k]);',
+    'const settled = (this.data.multiSettled || []).slice();');
+});
+mutate('清空漏清 multiEditId', (S) => {
+  S.js = S.js.replace('multiEditId: \'\', multiSettled: [], multiSettledCopyText: \'\'', 'multiEditId: \'i1\', multiSettled: [], multiSettledCopyText: \'\'');
+});
+mutate('WXML 结清勾选改冒泡', (S) => {
+  S.wxml = S.wxml.replace('catchtap="onMultiSettleTap"', 'bindtap="onMultiSettleTap"');
+});
+
+// 2027-01-01 1.1.0.4-rework-1 反向变异自证（M1/M5/M2）
+function aaReplaceInMethod(src, from, to, needle, repl) {
+  const a = src.indexOf(from), b = src.indexOf(to, a);
+  if (a < 0 || b < 0) return src;
+  return src.slice(0, a) + src.slice(a, b).replace(needle, repl) + src.slice(b);
+}
+mutate('onMultiItemEdit 回填未同步刷新 multiPartChips', (S) => {
+  S.js = aaReplaceInMethod(S.js, 'onMultiItemEdit(e) {', 'onMultiItemEditCancel() {',
+    '    }, () => this._recomputeMulti());', '    });');
+});
+mutate('onMultiItemEditCancel 未复位 multiPartIds 回全员', (S) => {
+  S.js = aaReplaceInMethod(S.js, 'onMultiItemEditCancel() {', 'onMultiItemDel(e) {',
+    'multiPartIds: (this.data.multiMembers || []).map((m) => m.id),', '');
+});
+mutate('onMultiItemEditCancel 未刷新 multiPartChips', (S) => {
+  S.js = aaReplaceInMethod(S.js, 'onMultiItemEditCancel() {', 'onMultiItemDel(e) {',
+    '}, () => this._recomputeMulti());', '});');
+});
+mutate('onMultiItemAdd 保存编辑态残留 multiPartIds', (S) => {
+  S.js = aaReplaceInMethod(S.js, 'onMultiItemAdd() {', 'onMultiItemEdit(e) {',
+    '      multiPartIds: partIds,', '');
+});
+mutate('方案3 样式重复粘贴未去重', (S) => {
+  S.wxss = S.wxss + '\n.aa-edit { margin-left: 12rpx; font-size: 24rpx; color: var(--brand); }\n';
+});
+
+console.log('[check-aa-multi-settle] PASS — 静态断言 + 行为回放 + 41 组变异自证全绿');

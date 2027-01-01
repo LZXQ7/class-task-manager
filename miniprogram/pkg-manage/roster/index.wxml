@@ -565,6 +565,22 @@
             bindtap="onQuickLeaveDate"
           >{{item.text}}</view>
         </view>
+        <!-- 2027-01-01 方案1：起日联动快捷时长（1/2/3 天，含首尾、夹紧上限） -->
+        <view class="lv-quick lv-quick-days">
+          <view
+            wx:for="{{leaveDaysOpts}}"
+            wx:key="days"
+            data-pressable
+            class="lv-quick-pill"
+            data-days="{{item.days}}"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+            catchtap="onQuickLeaveDays"
+          >{{item.text}}</view>
+        </view>
+        <view wx:if="{{leaveDateReversed}}" class="lv-date-err">结束日期早于开始日期</view>
+        <view wx:elif="{{leaveDaysText}}" class="lv-days-badge">{{leaveDaysText}}</view>
 
         <!-- 2026-11-02 需求①：请假时段 = **多选**。
      全天 与 上午/下午/晚上 互斥；上午/下午/晚上 之间任意 1~3 组合（含跳段，如上午+晚上）。
@@ -583,18 +599,79 @@
         <view class="lv-hint">{{leavePeriodHint}}</view>
         <view class="lv-hint">区间内已排的值日会自动标记为「已请假」（按整天标记）；撤销时恢复。</view>
 
-        <!-- 请假事由（与提交请假申请同口径）：公假 / 病假 / 事假 / 其他。选「其他」必须手填说明。 -->
+        <!-- 请假事由（与提交请假申请同口径）：公假 / 病假 / 事假 / 其他。选「其他」必须手填说明。
+             2027-01-01 方案1：4 枚平铺胶囊直点替代 selector picker -->
         <view class="lv-sec-t">请假事由</view>
-        <picker mode="selector" range="{{leaveReasonOpts}}" range-key="text" value="{{leaveReasonIndex}}" bindchange="onLeaveReasonChange">
-          <view class="lv-date lv-reason-pick">
-            <text>{{leaveReasonText}}</text>
-            <app-icon name="chevron-down" variant="gray" size="{{26}}" />
-          </view>
-        </picker>
+        <view class="lv-reason-pills">
+          <view
+            wx:for="{{leaveReasonOpts}}"
+            wx:key="key"
+            data-pressable
+            class="lv-pchip {{leaveReasonIndex === index ? 'on' : ''}}"
+            data-i="{{index}}"
+            catchtap="onLeaveReasonTap"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >{{item.text}}</view>
+        </view>
         <input wx:if="{{leaveReasonIsOther}}" class="lv-reason-input" value="{{leaveReasonNote}}"
           placeholder="请填写具体事由（必填，最多 30 字）" placeholder-class="f-ph" maxlength="30" bindinput="onLeaveReasonNoteInput" />
+        <!-- 2027-01-01 方案1：「其他」常用事由胶囊，点选回填仍可编辑 -->
+        <view wx:if="{{leaveReasonIsOther}}" class="lv-reason-quick">
+          <text
+            wx:for="{{leaveReasonQuickOpts}}"
+            wx:key="*this"
+            data-pressable
+            class="lv-quick-pill {{leaveReasonNote === item ? 'on' : ''}}"
+            data-text="{{item}}"
+            catchtap="onLeaveReasonQuickTap"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >{{item}}</text>
+        </view>
 
         <view class="lv-sec-t">选择同学（点一下即登记上面的日期）</view>
+        <!-- 2027-01-01 方案1：纯展示层快筛（分组 + 隐藏已请假），与搜索词叠加仅派生 leaveCands -->
+        <view class="lv-cand-filter">
+          <view
+            data-pressable
+            class="lv-quick-pill {{leaveGroup === 'ALL' ? 'on' : ''}}"
+            data-group="ALL"
+            catchtap="onLeaveGroup"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >全部</view>
+          <view
+            data-pressable
+            class="lv-quick-pill {{leaveGroup === 'A' ? 'on' : ''}}"
+            data-group="A"
+            catchtap="onLeaveGroup"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >A组</view>
+          <view
+            data-pressable
+            class="lv-quick-pill {{leaveGroup === 'B' ? 'on' : ''}}"
+            data-group="B"
+            catchtap="onLeaveGroup"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >B组</view>
+          <view
+            data-pressable
+            class="lv-quick-pill lv-quick-hide {{leaveHideOnLeave ? 'on' : ''}}"
+            data-on="{{leaveHideOnLeave ? '0' : '1'}}"
+            catchtap="onLeaveHideOnLeave"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >隐藏已请假</view>
+        </view>
         <view class="lv-search">
           <app-icon name="search" variant="gray" size="{{32}}" />
           <input class="lv-search-input" value="{{leaveKw}}" placeholder="搜索姓名或序号" placeholder-class="f-ph" bindinput="onLeaveKw" />
@@ -794,14 +871,34 @@
       <view class="lv-hint">改日期后，区间内值日的「已请假」标记会自动重算。</view>
 
       <view class="lv-sec-t">请假事由</view>
-      <picker mode="selector" range="{{leaveReasonOpts}}" range-key="text" value="{{edReasonIndex}}" bindchange="onEdReasonChange">
-        <view class="lv-date lv-reason-pick">
-          <text>{{edReasonText}}</text>
-          <app-icon name="chevron-down" variant="gray" size="{{26}}" />
-        </view>
-      </picker>
+      <view class="lv-reason-pills">
+        <view
+          wx:for="{{leaveReasonOpts}}"
+          wx:key="key"
+          data-pressable
+          class="lv-pchip {{edReasonIndex === index ? 'on' : ''}}"
+          data-i="{{index}}"
+          catchtap="onEdReasonTap"
+          hover-class="press-dim"
+          hover-start-time="0"
+          hover-stay-time="60"
+        >{{item.text}}</view>
+      </view>
       <input wx:if="{{edReasonIsOther}}" class="lv-reason-input" value="{{edReasonNote}}"
         placeholder="请填写具体事由（必填，最多 30 字）" placeholder-class="f-ph" maxlength="30" bindinput="onEdReasonNoteInput" />
+      <view wx:if="{{edReasonIsOther}}" class="lv-reason-quick">
+        <text
+          wx:for="{{leaveReasonQuickOpts}}"
+          wx:key="*this"
+          data-pressable
+          class="lv-quick-pill {{edReasonNote === item ? 'on' : ''}}"
+          data-text="{{item}}"
+          catchtap="onEdReasonQuickTap"
+          hover-class="press-dim"
+          hover-start-time="0"
+          hover-stay-time="60"
+        >{{item}}</text>
+      </view>
 
       <view class="f-actions">
         <view data-pressable class="btn btn-ghost f-cancel" bindtap="onHistEditClose" hover-class="btn-hover" hover-stay-time="60">取消</view>

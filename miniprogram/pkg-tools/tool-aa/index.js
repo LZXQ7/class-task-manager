@@ -44,7 +44,11 @@ Page({
     /* 2026-12-27 方案2：按笔勾选参与人（默认全员，至少保留 1 人防除零） */
     multiPartIds: [],
     multiPartChips: [],
-    multiPartial: false
+    multiPartial: false,
+    /* 2027-01-01 方案3：明细行回填编辑 + 最少转账逐笔结清勾选（纯内存，零 storage/请求） */
+    multiEditId: '',
+    multiSettled: [],
+    multiSettledCopyText: ''
   },
 
   onLoad(options) {
@@ -87,7 +91,8 @@ Page({
       multiTotalCents: 0, multiTotalText: '0.00', multiPerCents: 0, multiPerText: '0.00', multiRemainder: 0,
       multiShares: [], multiTransfers: [], multiTransferCount: 0, multiTransferSumCents: 0,
       multiTransferSumText: '0.00', multiCopyText: '', multiErr: '',
-      multiPartIds: [], multiPartChips: [], multiPartial: false
+      multiPartIds: [], multiPartChips: [], multiPartial: false,
+      multiEditId: '', multiSettled: [], multiSettledCopyText: ''
     });
   },
 
@@ -95,7 +100,8 @@ Page({
   onModeTap(e) {
     const mode = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.mode) || '') === 'multi' ? 'multi' : 'single';
     if (mode === this.data.mode) return;
-    this.setData({ mode: mode }, () => {
+    // 切模式清空编辑态防孤儿（结算勾选保留，切回仍在同一批账）
+    this.setData({ mode: mode, multiEditId: '' }, () => {
       if (mode === 'multi') this._recomputeMulti();
       else this._recompute();
     });
@@ -129,8 +135,15 @@ Page({
     if (!validIds[payerId]) payerId = members.length ? members[0].id : '';
     this.setData({
       multiNamesInput: raw, multiMembers: members, multiItems: items,
-      multiPayerId: payerId, multiPartIds: partIds
+      multiPayerId: payerId, multiPartIds: partIds,
+      multiEditId: this._validEditId(items, this.data.multiEditId)
     }, () => this._recomputeMulti());
+  },
+
+  /** 明细变更后编辑态 id 单一真源：目标笔已被清掉即复位，防孤儿编辑态（M1/M5） */
+  _validEditId(items, editId) {
+    if (!editId) return '';
+    return (items || []).some((it) => it.id === editId) ? editId : '';
   },
 
   /** 成员变更后的明细同步单一真源（M1）：清孤儿垫付人 + 参与人剔除，归零笔清理 */
@@ -177,7 +190,7 @@ Page({
     this.setData({ multiReasonInput: String((e && e.detail && e.detail.value) || '').slice(0, 24) }, () => this._recomputeMulti());
   },
 
-  /** 新增一笔消费：垫付人合法 + 金额为正数分 + 最多 30 笔，纯内存 push */
+  /** 新增一笔消费 / 编辑态原地更新：垫付人合法 + 金额为正数分 + 最多 30 笔，纯内存 */
   onMultiItemAdd() {
     if ((this.data.multiMembers || []).length < 2) { this.setData({ multiErr: '请先填写至少 2 位成员简称' }); return; }
     const payerId = this.data.multiPayerId;
@@ -185,13 +198,15 @@ Page({
     if (!member) { this.setData({ multiErr: '请先填写至少 2 位成员简称' }); return; }
     const cents = aa.toCents(this.data.multiAmountInput);
     if (cents === null || cents <= 0) { this.setData({ multiErr: '请输入大于 0 的消费金额' }); return; }
-    if ((this.data.multiItems || []).length >= 30) { this.setData({ multiErr: '最多记录 30 笔消费' }); return; }
+    const editId = String(this.data.multiEditId || '');
+    const items = (this.data.multiItems || []).slice();
+    if (!editId && items.length >= 30) { this.setData({ multiErr: '最多记录 30 笔消费' }); return; }
     const validIds = {};
     (this.data.multiMembers || []).forEach((m) => { validIds[m.id] = true; });
     const chosen = (this.data.multiPartIds || []).filter((pid) => !!validIds[pid]);
     const partIds = chosen.length ? chosen : (this.data.multiMembers || []).map((m) => m.id);
     const item = {
-      id: 'i' + Date.now() + '_' + Math.floor(Math.random() * 100000),
+      id: editId || ('i' + Date.now() + '_' + Math.floor(Math.random() * 100000)),
       payerId: payerId,
       payer: member.name,
       cents: cents,
@@ -199,19 +214,59 @@ Page({
       reason: String(this.data.multiReasonInput || '').trim().slice(0, 24),
       participantIds: partIds.slice()
     };
+    if (editId) {
+      const idx = items.findIndex((it) => it.id === editId);
+      if (idx < 0) { this.setData({ multiEditId: '', multiErr: '' }); return; }
+      items[idx] = item;
+    } else items.push(item);
     this.setData({
-      multiItems: (this.data.multiItems || []).concat([item]),
+      multiItems: items,
+      multiPartIds: partIds,
+      multiEditId: '',
       multiAmountInput: '',
       multiReasonInput: '',
       multiErr: ''
     }, () => this._recomputeMulti());
   },
 
-  /** 删除一笔消费（按 item.id，即时重算） */
+  /** 2027-01-01 方案3：明细行「改」回填垫付人/金额/事由/分摊人进编辑态（原地更新，保存走 onMultiItemAdd） */
+  onMultiItemEdit(e) {
+    const id = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '');
+    const item = (this.data.multiItems || []).find((it) => it.id === id);
+    if (!item) return;
+    const validIds = {};
+    (this.data.multiMembers || []).forEach((m) => { validIds[m.id] = true; });
+    const partIds = (Array.isArray(item.participantIds) ? item.participantIds : [])
+      .filter((pid) => !!validIds[pid]);
+    const nextPartIds = partIds.length ? partIds : (this.data.multiMembers || []).map((m) => m.id);
+    this.setData({
+      multiEditId: item.id,
+      multiPayerId: validIds[item.payerId] ? item.payerId : '',
+      multiAmountInput: aa.formatCents(item.cents),
+      multiReasonInput: String(item.reason || '').slice(0, 24),
+      multiPartIds: nextPartIds,
+      multiErr: ''
+    }, () => this._recomputeMulti());
+  },
+
+  /** 2027-01-01 方案3：取消明细编辑，保留原明细不动，分摊人复位全员并同源刷新胶囊（M1/M5） */
+  onMultiItemEditCancel() {
+    this.setData({
+      multiPartIds: (this.data.multiMembers || []).map((m) => m.id),
+      multiEditId: '', multiAmountInput: '', multiReasonInput: '', multiErr: ''
+    }, () => this._recomputeMulti());
+  },
+
+  /** 删除一笔消费（按 item.id，即时重算；同步清编辑态防孤儿） */
   onMultiItemDel(e) {
     const id = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '');
     if (!id) return;
-    this.setData({ multiItems: (this.data.multiItems || []).filter((it) => it.id !== id), multiErr: '' }, () => this._recomputeMulti());
+    const items = (this.data.multiItems || []).filter((it) => it.id !== id);
+    this.setData({
+      multiItems: items,
+      multiEditId: this._validEditId(items, this.data.multiEditId),
+      multiErr: ''
+    }, () => this._recomputeMulti());
   },
 
   /** 删除一名成员：先清其绑定明细防孤儿 payerId，再即时重算 */
@@ -237,6 +292,7 @@ Page({
         multiItems: [],
         multiPayerId: '',
         multiPartIds: [],
+        multiEditId: '',
         multiErr: ''
       }, () => this._recomputeMulti());
       return;
@@ -247,6 +303,7 @@ Page({
       multiItems: items,
       multiPayerId: payerId,
       multiPartIds: partIds,
+      multiEditId: this._validEditId(items, this.data.multiEditId),
       multiErr: ''
     }, () => this._recomputeMulti());
   },
@@ -276,26 +333,56 @@ Page({
       this.setData({
         multiErr: '',       multiTotalCents: 0, multiTotalText: '0.00', multiPerCents: 0, multiPerText: '0.00', multiRemainder: 0,
       multiShares: [], multiTransfers: [], multiTransferCount: 0, multiTransferSumCents: 0,
-      multiTransferSumText: '0.00', multiCopyText: '',
+      multiTransferSumText: '0.00', multiCopyText: '', multiSettled: [], multiSettledCopyText: '',
       multiPartChips: chips, multiPartial: false, multiItems: items
       });
       return;
     }
+    // 稳定键绑定 from>to#cents：改账致金额变动自动失效旧勾选（M1/M5 防误销）
+    const validKeys = {};
+    res.transfers.forEach((t) => { validKeys[aa.transferKey(t)] = true; });
+    const settled = (this.data.multiSettled || []).filter((k) => !!validKeys[k]);
     const shares = res.shares.map((s, i) => ({
       i: i + 1, name: s.name, paidText: aa.formatCents(s.paidCents),
       fairText: aa.formatCents(s.fairCents), netText: aa.formatCents(Math.abs(s.netCents)),
       netSign: s.netCents > 0 ? '应收' : (s.netCents < 0 ? '应付' : '两清')
     }));
-    const transfers = res.transfers.map((t) => ({
-      key: t.from + '>' + t.to, from: t.from, to: t.to, amountText: aa.formatCents(t.cents)
-    }));
+    const transfers = res.transfers.map((t) => {
+      const key = aa.transferKey(t);
+      return { key: key, from: t.from, to: t.to, amountText: aa.formatCents(t.cents), settled: settled.indexOf(key) >= 0 };
+    });
     this.setData({
       multiErr: '', multiTotalCents: res.totalCents, multiTotalText: aa.formatCents(res.totalCents),
       multiPerCents: res.perCents, multiPerText: aa.formatCents(res.perCents), multiRemainder: res.remainder,
       multiShares: shares, multiTransfers: transfers, multiTransferCount: res.transferCount,
       multiTransferSumCents: res.transferSumCents, multiTransferSumText: aa.formatCents(res.transferSumCents),
       multiCopyText: aa.buildMultiCopyText(res),
+      multiSettled: settled, multiSettledCopyText: aa.buildUnsettledCopyText(res, settled),
       multiPartChips: chips, multiPartial: partial, multiItems: items
+    });
+  },
+
+  /** 2027-01-01 方案3：最少转账行逐笔「待收/已清」勾选（纯内存，改账自动失效旧勾选） */
+  onMultiSettleTap(e) {
+    const key = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '');
+    const valid = {};
+    (this.data.multiTransfers || []).forEach((t) => { valid[t.key] = true; });
+    if (!valid[key]) return;
+    const cur = (this.data.multiSettled || []).filter((k) => !!valid[k]);
+    const next = cur.indexOf(key) >= 0 ? cur.filter((k) => k !== key) : cur.concat([key]);
+    this.setData({ multiSettled: next }, () => this._recomputeMulti());
+  },
+
+  /** 2027-01-01 方案3：复制未结清转账清单（全清提示已全部结清，不写空剪贴板） */
+  onCopyUnsettled() {
+    const text = this.data.multiSettledCopyText || '';
+    if (!text) {
+      wx.showToast({ title: this.data.multiTransferCount ? '已全部结清' : '请先完成结算', icon: 'none' });
+      return;
+    }
+    wx.setClipboardData({
+      data: text,
+      fail() { wx.showToast({ title: '复制失败，请重试', icon: 'none' }); }
     });
   },
 

@@ -96,7 +96,11 @@ function judge(S) {
     const replay = (data) => {
       const c = { data: Object.assign({}, data), setData(pt) { Object.assign(this.data, pt); } };
       // 1.0.9.67：申请人姓名拼音首字母命中复用 member-search 单一真源，回放注入。
-      new Function('ms', body).call(c, require(path.join(ROOT, 'miniprogram/utils/member-search.js')));
+      // 2027-01-01 方案2：已处理时间快筛接入 leave-view-stats 单一真源，同步注入真源（M2 禁造桩）。
+      const leaveViewReal = require(path.join(ROOT, 'miniprogram/pkg-affairs/utils/leave-view-stats.js'));
+      const ymdReal = (d) => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+      new Function('ms', 'leaveView', 'ymd', body).call(
+        c, require(path.join(ROOT, 'miniprogram/utils/member-search.js')), leaveViewReal, ymdReal);
       return c.data.reviewShown;
     };
     p(replay({ reviewFilter: 'ALL', reviewList: list, reviewKw: '张' }).length === 1, '姓名关键词过滤失效');

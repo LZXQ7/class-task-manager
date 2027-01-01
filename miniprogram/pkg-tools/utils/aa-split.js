@@ -203,4 +203,37 @@ function buildMultiCopyText(res) {
   return maskLongDigits(lines.join('\n'));
 }
 
-module.exports = { toCents, formatCents, normalizePeople, split, buildCopyText, maskLongDigits, normalizeNames, validParticipants, settleMulti, buildMultiCopyText };
+/** 转账稳定键：绑定 from>to#cents，改账致金额变动自动失效旧勾选（2027-01-01 方案3） */
+function transferKey(t) {
+  return String(t && t.from || '') + '>' + String(t && t.to || '') + '#' + Math.max(0, Math.floor(Number(t && t.cents) || 0));
+}
+
+/**
+ * 2027-01-01 方案3：未结清转账脱敏复制文案（基于稳定键过滤已清转账，
+ * 笔数/金额守恒、6+ 位数字打码、零外链；全清或 0 笔返回空串）。
+ * @param {Object} res settleMulti 结果
+ * @param {string[]|Object} settledKeys 已结清稳定键集合（数组或 map）
+ */
+function buildUnsettledCopyText(res, settledKeys) {
+  if (!res || !Array.isArray(res.transfers) || !res.transfers.length) return '';
+  const settled = {};
+  if (Array.isArray(settledKeys)) settledKeys.forEach((k) => { settled[String(k)] = true; });
+  else if (settledKeys && typeof settledKeys === 'object') {
+    Object.keys(settledKeys).forEach((k) => { if (settledKeys[k]) settled[k] = true; });
+  }
+  const allKeys = {};
+  res.transfers.forEach((t) => { allKeys[transferKey(t)] = true; });
+  const left = res.transfers.filter((t) => !settled[transferKey(t)]);
+  if (!left.length) return '';
+  const leftSum = left.reduce((a, b) => a + b.cents, 0);
+  const totalSum = res.transfers.reduce((a, b) => a + b.cents, 0);
+  const lines = [
+    '【AA 未结清转账】',
+    '未结清 ' + left.length + ' 笔 / 合计 ' + formatCents(leftSum) + ' 元'
+      + '（共 ' + res.transfers.length + ' 笔 / 合计 ' + formatCents(totalSum) + ' 元）'
+  ];
+  left.forEach((t, i) => lines.push('  ' + (i + 1) + '. ' + t.from + ' 转给 ' + t.to + ' ' + formatCents(t.cents) + ' 元'));
+  return maskLongDigits(lines.join('\n'));
+}
+
+module.exports = { toCents, formatCents, normalizePeople, split, buildCopyText, maskLongDigits, normalizeNames, validParticipants, settleMulti, buildMultiCopyText, transferKey, buildUnsettledCopyText };

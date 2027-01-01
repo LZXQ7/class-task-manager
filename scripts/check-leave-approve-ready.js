@@ -31,7 +31,7 @@ function loadPage(pageSrc, app) {
     require: (id) => {
       if (id.indexOf('course-quick-action') >= 0) return { parseLeavePrefill: () => ({ date: '', periods: [] }) };
       if (id.indexOf('leave-range-check') >= 0) return { daysLabelOf: () => '' };
-      if (id.indexOf('leave-view-stats') >= 0) return { MY_FILTERS: [], filterMyList: (a) => a || [], mySummaryOf: () => ({}), reviewStatsOf: () => ({}) };
+      if (id.indexOf('leave-view-stats') >= 0) return { MY_FILTERS: [], filterMyList: (a) => a || [], filterReviewByRange: (a) => (Array.isArray(a) ? a : []), mySummaryOf: () => ({}), reviewStatsOf: () => ({}) };
       if (id.indexOf('member-search') >= 0) return { matchName: () => false };
       if (id.indexOf('theme') >= 0) return { rootClass: () => '', mount() {}, unmount() {} };
       if (id.indexOf('/utils/api') >= 0) return {};

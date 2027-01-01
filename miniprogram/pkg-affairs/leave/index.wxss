@@ -220,6 +220,25 @@
   color: var(--brand);
   font-weight: 600;
 }
+/* 2027-01-01 方案2：待批清单复制入口 */
+.lv-pending-copy {
+  margin-top: 12rpx;
+  padding: 8rpx 20rpx;
+  border-radius: var(--r-pill);
+  border: 1rpx solid var(--brand);
+  color: var(--brand);
+  font-size: 22rpx;
+  line-height: 1.2;
+  display: inline-block;
+}
+/* 2027-01-01 方案2：已处理近 7/30 天时间快筛 */
+.lv-review-ranges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-bottom: 16rpx;
+}
+.lv-review-ranges .lv-chip { flex: 1; min-width: 0; }
 
 /* 2026-12-22 方案1：天数即时统计 / 倒挂红字 / 已有假条重叠软提醒（深浅色走既有令牌） */
 .lv-date-err { margin-top: 10rpx; font-size: 22rpx; line-height: 32rpx; color: var(--danger); }

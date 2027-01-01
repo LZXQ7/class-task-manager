@@ -340,8 +340,15 @@ Page({
     leaveEnd: '',
     /** 2026-12-13：今天 / 明天 / 后天快捷胶囊，开弹层现算、不落 storage */
     quickDates: [],
+    /** 2027-01-01 方案1：起日联动快捷时长（1/2/3 天）+ 天数/倒挂行内提示 */
+    leaveDaysOpts: [{ days: 1, text: '1天' }, { days: 2, text: '2天' }, { days: 3, text: '3天' }],
+    leaveDaysText: '',
+    leaveDateReversed: false,
     leaveKw: '',
-    /** 选人列表（按搜索词过滤后的学生） */
+    /** 2027-01-01 方案1：选人网格纯展示层快筛（分组 + 隐藏已请假，不动 members/leaveMap 真源） */
+    leaveGroup: 'ALL',
+    leaveHideOnLeave: false,
+    /** 选人列表（按分组/隐藏已请假/搜索词叠加派生的展示副本） */
     leaveCands: [],
     leaveBusy: false,
     /** 原生 picker 的日期上限（今天 + 一年），避免手滑选到很远的未来 */
@@ -378,6 +385,8 @@ Page({
     leaveReasonText: '公假',
     leaveReasonIsOther: false,
     leaveReasonNote: '',
+    /** 2027-01-01 方案1：「其他」常用事由胶囊（点选回填仍可编辑，登记/编辑两态同源复用） */
+    leaveReasonQuickOpts: ['返乡', '校外参赛', '实习面试', '家中有事'],
     /** 历史请假（后端 adjust.leaveHistory，倒序 300 条，含已撤销；筛选全在前端做） */
     leaveHistory: [],
     /**
@@ -1141,7 +1150,8 @@ _clockNow() {
       leaveViewListB: list.filter(x => x.groupTag === 'B'),
       leaveMap: map,
       leaveStat: Object.assign({ leave: 0, leaveA: 0, leaveB: 0, onAll: 0, onA: 0, onB: 0 }, stat),
-      leaveCands: this._leaveFilter(this.data.leaveKw, this.data.members),
+      // 回包时同源刷新选人快筛（传入新 map，确保「隐藏已请假」即时生效，M1）
+      leaveCands: this._deriveLeaveCands(map),
       leaveNow: {
         leave: nowList.length,
         leaveA: nowList.filter(x => x.groupTag === 'A').length,
@@ -1213,6 +1223,28 @@ _clockNow() {
       .slice(0, 200);
   },
 
+  /**
+   * 2027-01-01 方案1：选人网格展示层单一派生真源（M1）——
+   * 分组（全部 / A组 / B组）+ 隐藏已请假 + 搜索词三者叠加，仅派生 leaveCands，
+   * 绝不改 members / leaveMap 真源；回包时传新 map 同步刷新。
+   */
+  _deriveLeaveCands(mapOverride, rowsOverride) {
+    const d = this.data;
+    const group = d.leaveGroup || 'ALL';
+    const map = mapOverride || d.leaveMap || {};
+    const rows = (rowsOverride || d.members || []).filter((m) => {
+      if ((group === 'A' || group === 'B') && String(m.groupTag || '') !== group) return false;
+      if (d.leaveHideOnLeave && map[m.id]) return false;
+      return true;
+    });
+    return this._leaveFilter(d.leaveKw, rows);
+  },
+
+  /** 快筛条件变更后同源刷新选人网格并重新量度弹层滚动范围 */
+  _refreshLeaveCands() {
+    this.setData({ leaveCands: this._deriveLeaveCands() }, () => this._resizeLeaveSheet());
+  },
+
   onLeaveOpen() {
     const now = new Date();
     const today = ymd(now);
@@ -1225,7 +1257,11 @@ _clockNow() {
       leaveStart: today,
       leaveEnd: today,
       quickDates: dq.quickPills(now),
+      leaveDaysText: '1 天',
+      leaveDateReversed: false,
       leaveKw: '',
+      leaveGroup: 'ALL',
+      leaveHideOnLeave: false,
       // 时段每次开弹层都回落到「全天」（空数组 = 全天）
       leavePeriods: [],
       periodAllOn: true,
@@ -1350,8 +1386,59 @@ _clockNow() {
     this.setData({ leaveReasonNote: String((e.detail && e.detail.value) || '').slice(0, 30) });
   },
 
+  /** 2027-01-01 方案1：事由平铺胶囊（登记态，复用 REASON_OPTS，选「其他」才显示手填说明） */
+  onLeaveReasonTap(e) {
+    const raw = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.i;
+    if (typeof raw !== 'string' && typeof raw !== 'number') return;
+    const s = String(raw).trim();
+    if (!/^\d+$/.test(s)) return;
+    const idx = Number(s);
+    const opt = REASON_OPTS[idx];
+    if (!opt) return;
+    const isOther = opt.key === 'OTHER';
+    this.setData({
+      leaveReasonIndex: idx,
+      leaveReasonText: opt.text,
+      leaveReasonIsOther: isOther,
+      leaveReasonNote: isOther ? this.data.leaveReasonNote : ''
+    });
+  },
+
+  /** 2027-01-01 方案1：「其他」常用事由胶囊（登记态，点选回填仍可编辑） */
+  onLeaveReasonQuickTap(e) {
+    const text = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.text) || '');
+    if ((this.data.leaveReasonQuickOpts || []).indexOf(text) < 0) return;
+    this.setData({ leaveReasonNote: text });
+  },
+
+  /** 2027-01-01 方案1：事由平铺胶囊（历史编辑态，严格隔离 ed* 字段） */
+  onEdReasonTap(e) {
+    const raw = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.i;
+    if (typeof raw !== 'string' && typeof raw !== 'number') return;
+    const s = String(raw).trim();
+    if (!/^\d+$/.test(s)) return;
+    const idx = Number(s);
+    const opt = REASON_OPTS[idx];
+    if (!opt) return;
+    const isOther = opt.key === 'OTHER';
+    this.setData({
+      edReasonIndex: idx,
+      edReasonText: opt.text,
+      edReasonIsOther: isOther,
+      edReasonNote: isOther ? this.data.edReasonNote : ''
+    });
+  },
+
+  /** 2027-01-01 方案1：「其他」常用事由胶囊（历史编辑态，点选回填仍可编辑） */
+  onEdReasonQuickTap(e) {
+    const text = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.text) || '');
+    if ((this.data.leaveReasonQuickOpts || []).indexOf(text) < 0) return;
+    this.setData({ edReasonNote: text });
+  },
+
   onLeaveClose() {
-    this.setData({ leaveShow: false, histView: 'date' });
+    // 关弹层同步复位分组与隐藏已请假开关，避免下次开弹层继承旧快筛（M5）
+    this.setData({ leaveShow: false, histView: 'date', leaveGroup: 'ALL', leaveHideOnLeave: false });
   },
 
   /**
@@ -1399,10 +1486,24 @@ _clockNow() {
   },
 
   onLeaveKw(e) {
-    const kw = e.detail.value;
-    this.setData({ leaveKw: kw, leaveCands: this._leaveFilter(kw, this.data.members) }, () => {
-      this._resizeLeaveSheet();
-    });
+    const kw = String((e && e.detail && e.detail.value) || '');
+    this.setData({ leaveKw: kw }, () => this._refreshLeaveCands());
+  },
+
+  /** 2027-01-01 方案1：分组快筛「全部 / A组 / B组」（纯展示层派生，不动 members/leaveMap） */
+  onLeaveGroup(e) {
+    const g = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.group) || 'ALL');
+    const next = (g === 'A' || g === 'B') ? g : 'ALL';
+    if (next === this.data.leaveGroup) return;
+    this.setData({ leaveGroup: next }, () => this._refreshLeaveCands());
+  },
+
+  /** 2027-01-01 方案1：「隐藏已请假」开关（按目标态幂等赋值，同 onPendingOnlyConflict 口径） */
+  onLeaveHideOnLeave(e) {
+    const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    const on = String(ds.on) === '1';
+    if (on === !!this.data.leaveHideOnLeave) return;
+    this.setData({ leaveHideOnLeave: on }, () => this._refreshLeaveCands());
   },
 
   /** 原生日期选择（dataset.kind = start | end）；开始晚于结束时结束日期顺延对齐 */
@@ -1411,6 +1512,9 @@ _clockNow() {
     const key = isEnd ? 'leaveEnd' : 'leaveStart';
     const patch = { [key]: e.detail.value };
     if (!isEnd) patch.leaveEnd = dq.alignRange(e.detail.value, this.data.leaveEnd);
+    const info = dq.rangeDaysInfo(patch.leaveStart || this.data.leaveStart, patch.leaveEnd || this.data.leaveEnd);
+    patch.leaveDaysText = info.text;
+    patch.leaveDateReversed = info.reversed;
     this.setData(patch);
   },
 
@@ -1419,7 +1523,18 @@ _clockNow() {
     const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key) || '';
     const hit = (this.data.quickDates || []).find(x => x.key === key);
     if (!hit) return;
-    this.setData({ leaveStart: hit.date, leaveEnd: hit.date });
+    const info = dq.rangeDaysInfo(hit.date, hit.date);
+    this.setData({ leaveStart: hit.date, leaveEnd: hit.date, leaveDaysText: info.text, leaveDateReversed: false });
+  },
+
+  /** 2027-01-01 方案1：1天/2天/3天快捷时长（含首尾、夹紧 leaveMaxDate，纯函数派生） */
+  onQuickLeaveDays(e) {
+    const days = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.days) || 0);
+    const start = this.data.leaveStart;
+    const end = dq.addDaysClamped(start, days, this.data.leaveMaxDate);
+    if (!end) return;
+    const info = dq.rangeDaysInfo(start, end);
+    this.setData({ leaveEnd: end, leaveDaysText: info.text, leaveDateReversed: false });
   },
 
   /** 点某位同学 → 确认 → 按当前区间登记请假 */
@@ -1708,7 +1823,7 @@ _clockNow() {
     // 返回 —— 那一次 _applyLeaveStat 里算出的 leaveCands 是空数组。名单后到时必须补算一次，
     // 否则弹层里「选择同学」一直是空的（同样表现为「只有去搜索框输序号才看得到人」，
     // 因为 onLeaveKw 会现算一遍）。仅在登记弹层开着时算，闭着时省掉这次 setData。
-    if (this.data.leaveShow) patch.leaveCands = this._leaveFilter(this.data.leaveKw, rows);
+    if (this.data.leaveShow) patch.leaveCands = this._deriveLeaveCands(null, rows);
     this.setData(patch, () => {
       // 候选名单从空变成一整屏 ⇒ 弹层内容变高，必须补一次补量/重算高度，
       // 否则面板停在旧的（偏矮的）夹紧值上，后面的人全被裁掉。

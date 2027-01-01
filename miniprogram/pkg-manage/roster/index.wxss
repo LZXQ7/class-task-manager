@@ -887,6 +887,20 @@
   line-height: 32rpx;
   color: var(--brand);
 }
+/* 2027-01-01 方案1：快捷时长胶囊选中态 + 天数/倒挂行内提示 */
+.lv-quick-pill.on { color: #FFFFFF; background: var(--brand); font-weight: 600; }
+.lv-quick-days { margin-top: 12rpx; }
+.lv-date-err { margin-top: 10rpx; font-size: 22rpx; line-height: 32rpx; color: var(--danger); }
+.lv-days-badge {
+  display: inline-block;
+  margin-top: 10rpx;
+  padding: 4rpx 16rpx;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  color: var(--brand);
+  background: var(--brand-light);
+  border-radius: 999rpx;
+}
 .lv-hint {
   margin-top: 12rpx;
   font-size: 22rpx;
@@ -922,6 +936,16 @@
   height: 76rpx;
   margin-top: 4rpx;
 }
+/* 2027-01-01 方案1：事由平铺胶囊 + 「其他」常用事由胶囊 + 选人网格快筛行 */
+.lv-reason-pills, .lv-reason-quick, .lv-cand-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+.lv-reason-pills .lv-pchip { min-width: 120rpx; }
+.lv-quick-hide { margin-left: auto; }
+.lv-cand-filter { margin-top: 16rpx; }
 /* 「其他」的手填说明输入框（必填） */
 .lv-reason-input {
   width: 100%;

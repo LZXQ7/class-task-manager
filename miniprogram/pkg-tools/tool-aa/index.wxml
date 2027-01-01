@@ -54,7 +54,7 @@
       </view>
 
       <view class="aa-card card">
-        <view class="aa-sec-t">记一笔消费（最多 30 笔）</view>
+        <view class="aa-sec-t">{{multiEditId ? '编辑这笔消费' : '记一笔消费（最多 30 笔）'}}</view>
         <view class="aa-field">
           <text class="aa-field-l">垫付人</text>
           <scroll-view scroll-x class="aa-payers">
@@ -85,7 +85,8 @@
         </view>
         <view class="aa-tip">默认全员分摊，点成员取消该笔参与（至少保留 1 人）</view>
         <view wx:if="{{multiErr}}" class="aa-err">{{multiErr}}</view>
-        <view class="aa-add" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onMultiItemAdd">＋ 记入这一笔</view>
+        <view class="aa-add" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onMultiItemAdd">{{multiEditId ? '保存修改' : '＋ 记入这一笔'}}</view>
+        <view wx:if="{{multiEditId}}" class="aa-edit-cancel" hover-class="press-dim" hover-start-time="0" hover-stay-time="60" catchtap="onMultiItemEditCancel">取消编辑</view>
       </view>
 
       <view class="aa-card card">
@@ -99,6 +100,7 @@
           </view>
           <view class="aa-item-r">
             <text class="aa-amt">{{item.amountText}} 元</text>
+            <text class="aa-edit" data-id="{{item.id}}" catchtap="onMultiItemEdit">改</text>
             <text class="aa-del" data-id="{{item.id}}" catchtap="onMultiItemDel">删</text>
           </view>
         </view>
@@ -116,8 +118,12 @@
           <view wx:if="{{!multiTransfers.length}}" class="aa-tip">账目已两清，无需转账</view>
           <view wx:for="{{multiTransfers}}" wx:key="key" class="aa-row">
             <text class="aa-who">{{item.from}} 转给 {{item.to}}</text>
-            <text class="aa-amt">{{item.amountText}} 元</text>
+            <view class="aa-item-r">
+              <text class="aa-amt">{{item.amountText}} 元</text>
+              <text data-pressable class="aa-settle {{item.settled ? 'on' : ''}}" data-key="{{item.key}}" catchtap="onMultiSettleTap" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">{{item.settled ? '已清' : '待收'}}</text>
+            </view>
           </view>
+          <view wx:if="{{multiTransferCount}}" data-pressable class="aa-copy-unsettled" catchtap="onCopyUnsettled" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">复制未结清</view>
         </block>
       </view>
     </block>
