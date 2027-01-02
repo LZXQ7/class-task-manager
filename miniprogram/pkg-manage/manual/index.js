@@ -19,6 +19,7 @@ const CFG = {
   showTestTag: true, // 选人列表标出「测试账号」
   inSessionText: '已在此课次',
   swapWhereLabel: (d, s) => util.weekdayCn(d.weekday) + ' ' + util.whenText(s.kind, s.period),
+  swapDayLabel: (d) => util.weekdayCn(d.weekday) + ' ' + String(d.date || '').slice(5),
   swapTitle: (day, s) => '双向对调 · ' + day.weekdayText + ' ' + util.whenText(s.kind, s.period),
   pickTitle: (mode, day, s) => (mode === 'REASSIGN' ? '换人' : '添加值日') + ' · ' + day.weekdayText + ' ' + util.whenText(s.kind, s.period)
 };
@@ -220,10 +221,17 @@ Page({
   _openPicker(mode, date, sessionId, dutyId) { board.openPicker(this, mode, date, sessionId, dutyId, CFG); },
   onPickerKw(e) { this.setData({ kw: String(e.detail.value || '') }); board.filterPicker(this); },
   onPickerQuickMode(e) { board.switchPickerQuickMode(this, e); },
+  onPickerSwapDay(e) { board.switchSwapQuickDay(this, e); },
   onPickQuickMember(e) { const id = Number(e.currentTarget.dataset.id); if (id) this.onPickMember(e); },
+  onPickSwapQuick(e) {
+    const raw = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
+    const s = String(raw == null ? '' : raw).trim();
+    if (!/^\d+$/.test(s) || !Number(s)) return;
+    this.onPickMember(e);
+  },
   onPickAcMember(e) { const id = Number(e.detail && e.detail.id); if (id) this.onPickMember({ currentTarget: { dataset: { id } } }); },
   onPickMember(e) { board.pickMember(this, e, (id) => this._submit(id)); },
-  onPickerClose() { this.setData({ pickerShow: false }); },
+  onPickerClose() { board.resetSwapQuick(this); this.setData({ pickerShow: false }); },
   onPickerClear() { this.setData({ kw: '' }); board.filterPicker(this); },
 
   /* 2026-12-23 方案2：本周负荷速查抽屉（双页同源委托 board） */

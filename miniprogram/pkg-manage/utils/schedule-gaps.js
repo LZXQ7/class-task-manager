@@ -284,6 +284,36 @@ function deriveBoardConflicts(daysRaw, kind) {
   };
 }
 
+/**
+ * 2027-01-02 方案1：双向对调按日快筛与直选列表（双页同源只读展示层）
+ * ------------------------------------------------------------
+ * 对标排班换班市场与看板按日分栏直选：从 SWAP 候选派生「全部 + 有课日」胶囊 tabs
+ * 与对应直选列表，过滤空/无效项、不改入参；dayKey 默认 'ALL'，传入无效键回落 'ALL'。
+ * 与 derivePickerQuickList（仅 ADD/REASSIGN）严格隔离，互不影响。
+ */
+function deriveSwapQuickView(candidates, dayKey) {
+  const arr = (Array.isArray(candidates) ? candidates : []).filter((it) => {
+    if (it == null || it.id == null) return false;
+    const s = String(it.id).trim();
+    return /^\d+$/.test(s) && Number(s) > 0;
+  });
+  const seen = {};
+  const tabs = [{ key: 'ALL', text: '全部', count: arr.length }];
+  arr.forEach((it) => {
+    const k = it.dayKey != null ? String(it.dayKey) : '';
+    if (!k || seen[k]) return;
+    seen[k] = true;
+    tabs.push({ key: k, text: String(it.dayLabel || k), count: 0 });
+  });
+  tabs.forEach((t) => {
+    if (t.key !== 'ALL') t.count = arr.filter((x) => String(x.dayKey) === t.key).length;
+  });
+  const raw = dayKey == null ? 'ALL' : String(dayKey);
+  const key = raw === 'ALL' || seen[raw] ? raw : 'ALL';
+  const list = key === 'ALL' ? arr.slice() : arr.filter((x) => String(x.dayKey) === key);
+  return { tabs, dayKey: key, list };
+}
+
 module.exports = {
-  slotNeed, deriveGaps, loadHints, hintSub, sortByLoad, derivePickerQuickList, filterBoardByPerson, deriveWorkload, deriveBoardConflicts
+  slotNeed, deriveGaps, loadHints, hintSub, sortByLoad, derivePickerQuickList, deriveSwapQuickView, filterBoardByPerson, deriveWorkload, deriveBoardConflicts
 };

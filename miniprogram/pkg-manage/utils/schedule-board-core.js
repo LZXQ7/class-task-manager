@@ -45,6 +45,8 @@ function initData(extra) {
       { key: 'available', text: '可选' },
       { key: 'all', text: '全部' }
     ],
+    // 2027-01-02 方案1：仅 SWAP 启用的按日快筛与直选列表（与 pickerQuick* 严格隔离）
+    swapDayTabs: [], swapDayKey: 'ALL', swapQuickList: [],
     kw: '', list: [], submitting: false
   }, extra || {});
 }
@@ -109,7 +111,9 @@ function openPicker(page, mode, date, sessionId, rowId, cfg) {
               id: m.memberId,
               name: m.name || '',
               [cfg.swapRowKey]: m[rowKey],
-              where: cfg.swapWhereLabel(d, s)
+              where: cfg.swapWhereLabel(d, s),
+              dayKey: d.date != null ? String(d.date) : '',
+              dayLabel: cfg.swapDayLabel ? cfg.swapDayLabel(d) : String(d.date || '')
             };
           }
         });
@@ -126,6 +130,7 @@ function openPicker(page, mode, date, sessionId, rowId, cfg) {
       pickerCount: all.length,
       pickerItems: all.map((x) => ({ id: x.id, name: x.name, sub: x.where, disabled: false })),
       pickerQuickList: [], pickerQuickCounts: { unassigned: 0, available: 0, all: 0 },
+      swapDayKey: 'ALL', swapDayTabs: [], swapQuickList: [],
       pickerTitle: cfg.swapTitle(day, session),
       kw: '', submitting: false
     });
@@ -174,6 +179,7 @@ function openPicker(page, mode, date, sessionId, rowId, cfg) {
     pickerShow: true, pickerMode: mode, pickerSession: session, [pickerIdKey]: rowId,
     pickerCount: all.length, pickerItems: acItems,
     pickerQuickMode: quickMode, pickerQuickList: quick.list, pickerQuickCounts: quick.counts,
+    swapDayKey: 'ALL', swapDayTabs: [], swapQuickList: [],
     pickerTitle: cfg.pickTitle(mode, day, session),
     kw: '', submitting: false
   });
@@ -202,7 +208,31 @@ function filterPicker(page) {
     (x.seq != null && String(x.seq).indexOf(kw) === 0) ||
     String(x.sub || '').toLowerCase().indexOf(kw.toLowerCase()) >= 0
   ) : all;
-  page.setData({ list });
+  const data = { list };
+  // 2027-01-02 方案1：SWAP 按日快筛与搜索同源刷新（单一真源，输入即联动）
+  if (page.data.pickerMode === 'SWAP') {
+    const view = gaps.deriveSwapQuickView(list, page.data.swapDayKey);
+    data.swapDayTabs = view.tabs;
+    data.swapDayKey = view.dayKey;
+    data.swapQuickList = view.list;
+  }
+  page.setData(data);
+}
+
+/** 2027-01-02 方案1：SWAP 按星期/日期快筛切换（仅 SWAP 生效，与 ADD/REASSIGN 三态严格隔离） */
+function switchSwapQuickDay(page, e) {
+  if (page.data.pickerMode !== 'SWAP') return;
+  const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+  const key = ds.key == null ? '' : String(ds.key);
+  const view = gaps.deriveSwapQuickView(page.data.list || [], key);
+  page.setData({ swapDayKey: view.dayKey, swapDayTabs: view.tabs, swapQuickList: view.list });
+}
+
+/** 2027-01-02 方案1：关闭弹层 / 切回 ADD·REASSIGN 时复位 SWAP 快筛态 */
+function resetSwapQuick(page) {
+  if (page.data.swapDayKey !== 'ALL' || (page.data.swapDayTabs || []).length || (page.data.swapQuickList || []).length) {
+    page.setData({ swapDayKey: 'ALL', swapDayTabs: [], swapQuickList: [] });
+  }
 }
 
 function pickMember(page, e, onSubmit) {
@@ -297,6 +327,6 @@ function publishWithCheck(page, action) {
 }
 
 module.exports = {
-  errText, initData, paintBoard, openPicker, filterPicker, switchPickerQuickMode, pickMember, runSubmit, runBusyAction,
+  errText, initData, paintBoard, openPicker, filterPicker, switchPickerQuickMode, switchSwapQuickDay, resetSwapQuick, pickMember, runSubmit, runBusyAction,
   refreshWorkload, openWorkload, switchWorkloadGroup, pickWorkloadMember, toggleOnlyConflict, publishWithCheck
 };

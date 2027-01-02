@@ -331,16 +331,19 @@
        ⚠️ 必须放在所有滚动/transform 容器之外（position:fixed 顶层），否则会被卡片的
        transform 包含块带跑。入场分两拍 setData（先挂到缩略图位置、下一帧再给目标值），
        合并成一次就不会有过渡（同其它动效踩过的坑）。 -->
-  <view wx:if="{{viewerShow}}" class="nt-viewer">
+  <!-- 2027-01-02 方案2：多图手势切图（_vSwipe 与卡片左滑隔离）、顶部页码、底部原图缩放/保存 -->
+  <view wx:if="{{viewerShow}}" class="nt-viewer" bindtouchstart="onViewerSwipeStart" bindtouchend="onViewerSwipeEnd">
     <view hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="nt-vbg" style="opacity:{{viewerBg}}" bindtap="onViewerClose"></view>
     <view class="nt-vimg {{viewerAnim ? 'anim' : ''}}" style="{{viewerStyle}}">
-      <image hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="nt-vimg-pic" src="{{viewerImages[viewerIndex]}}" mode="aspectFit" bindtap="onViewerClose"  />
+      <image hover-class="press-shrink" hover-start-time="0" hover-stay-time="60" data-pressable class="nt-vimg-pic" show-menu-by-longpress="{{true}}" src="{{viewerImages[viewerIndex]}}" mode="aspectFit" bindtap="onViewerClose"  />
     </view>
+    <view wx:if="{{viewerImages.length > 1}}" class="nt-vpage">{{viewerPageText}}</view>
     <view data-pressable wx:if="{{viewerImages.length > 1}}" class="nt-vnav nt-vprev" bindtap="onViewerPrev" hover-class="press-dim" hover-stay-time="60">‹</view>
     <view data-pressable wx:if="{{viewerImages.length > 1}}" class="nt-vnav nt-vnext" bindtap="onViewerNext" hover-class="press-dim" hover-stay-time="60">›</view>
     <view wx:if="{{viewerImages.length > 1}}" class="nt-vdots">
       <view wx:for="{{viewerImages}}" wx:key="*this" class="nt-vdot {{index === viewerIndex ? 'on' : ''}}"></view>
     </view>
+    <view data-pressable class="nt-vnative" catchtap="onViewerNative">原图缩放 / 保存</view>
   </view>
 
   <!-- 左滑删除的二次确认（1.0.8.85）：软删进回收站可恢复，但仍统一弹确认 -->

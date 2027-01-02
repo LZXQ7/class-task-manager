@@ -88,19 +88,100 @@ function orderedMembers(members) {
   }).map(x => x.m);
 }
 
-/** 数字范围 → 候选项（含合法性与上限校验） */
-function numberItems(start, end) {
+/**
+ * 2027-01-02 方案3：排除号码解析（空白/逗号/顿号/分号分隔的正整数去重集）
+ * 非法项忽略、不改入参，供 numberItems 第三参单一真源消费。
+ */
+function parseExcludedNumbers(raw) {
+  const parts = String(raw == null ? '' : raw).split(/[\s,，、;；]+/);
+  const seen = {};
+  const nums = [];
+  parts.forEach((s) => {
+    if (!/^\d+$/.test(s)) return;
+    const n = Number(s);
+    if (!Number.isSafeInteger(n) || n < 1 || n > 9999 || seen[n]) return;
+    seen[n] = true;
+    nums.push(n);
+  });
+  return nums;
+}
+
+/** 数字范围 → 候选项（含合法性与上限校验；第三参 excludedRaw 可选，向后兼容二参契约） */
+function numberItems(start, end, excludedRaw) {
   const a = Number(start);
   const b = Number(end);
   if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isInteger(a) || !Number.isInteger(b)) {
-    return { items: [], error: '请输入整数号码' };
+    return { items: [], error: '请输入整数号码', excludedCount: 0 };
   }
-  if (a < 1 || b < 1 || a > 9999 || b > 9999) return { items: [], error: '号码需在 1 ~ 9999 之间' };
-  if (a > b) return { items: [], error: '起始号不能大于结束号' };
-  if (b - a + 1 > MAX_ITEMS) return { items: [], error: '一次最多 ' + MAX_ITEMS + ' 个号码' };
+  if (a < 1 || b < 1 || a > 9999 || b > 9999) return { items: [], error: '号码需在 1 ~ 9999 之间', excludedCount: 0 };
+  if (a > b) return { items: [], error: '起始号不能大于结束号', excludedCount: 0 };
+  if (b - a + 1 > MAX_ITEMS) return { items: [], error: '一次最多 ' + MAX_ITEMS + ' 个号码', excludedCount: 0 };
+  const excluded = {};
+  parseExcludedNumbers(excludedRaw).forEach((n) => { if (n >= a && n <= b) excluded[n] = true; });
+  const excludedCount = Object.keys(excluded).length;
   const items = [];
-  for (let n = a; n <= b; n++) items.push({ id: 'n:' + n, name: String(n) });
-  return { items, error: '' };
+  for (let n = a; n <= b; n++) {
+    if (excluded[n]) continue;
+    items.push({ id: 'n:' + n, name: String(n) });
+  }
+  if (!items.length) return { items: [], error: '排除后无可用号码', excludedCount };
+  return { items, error: '', excludedCount };
+}
+
+// 行首序号：1. / 2、/ 3)/ (4) / ① 等（cleanSolitaireText 唯一真源）
+const LEADING_INDEX_RE = /^\s*(?:\d+\s*[.、)）:：]|[（(]\s*\d+\s*[）)]|[①②③④⑤⑥⑦⑧⑨⑩])\s*/;
+
+/**
+ * 2027-01-02 方案3：群接龙文本一键清洗（纯函数、不改入参）
+ * 剔除开头 #接龙 标题/活动说明/格式说明行、剥离行首序号与行尾常见括号状态备注，
+ * 再交给 parseCustom 单一真源拆项去重，保证 text / items / count 与 parseCustom(text) 100% 同源（M1/M5）。
+ * 有编号接龙时首个编号行之前的全部行一律视为标题/说明剔除，防说明行混入名单；
+ * 无编号名单则仅按标题/格式关键词剔除，保留纯人名行。
+ * removed 精确统计行首序号、行尾状态备注、标题/空行与重复/超限剔除的清洗处数；
+ * 首尾空白与纯换行先归一化，不把尾部空行误计为一次清洗（防干净名单误清抽奖/分组结果）。
+ * 返回 { text, items, count, removed }。
+ */
+function cleanSolitaireText(text) {
+  const normalized = String(text == null ? '' : text).replace(/\r\n?/g, '\n').trim();
+  const lines = normalized.split('\n');
+  const trimmed = lines.map((raw) => String(raw || '').trim());
+  let firstIndexed = -1;
+  for (let i = 0; i < trimmed.length; i++) {
+    if (LEADING_INDEX_RE.test(trimmed[i])) { firstIndexed = i; break; }
+  }
+  const cleanLines = [];
+  let removed = 0;
+  let started = false;
+  trimmed.forEach((line, idx) => {
+    if (!line) { removed += 1; return; }
+    if (!started) {
+      // 有编号接龙：首个编号行之前都是 #接龙 标题/活动说明/格式说明，一律剔除
+      if ((firstIndexed >= 0 && idx < firstIndexed)
+          || /^#+\s*/.test(line) || /^[【\[]?\s*(群)?接龙\s*[】\]]?\s*[:：]?/.test(line)
+          || /(?:按以下格式|格式[:：]|示例[:：]|请按格式|接龙规则)/.test(line)) {
+        removed += 1;
+        return;
+      }
+    }
+    let clean = line;
+    if (LEADING_INDEX_RE.test(clean)) { removed += 1; clean = clean.replace(LEADING_INDEX_RE, ''); }
+    const noNote = clean.replace(/\s*[（(][^）)]*(?:接龙|完成|报名|确认|占位|待定|请假|取消|弃权|不参加|已到|备注)[^）)]*[）)]\s*$/, '');
+    if (noNote !== clean) { removed += 1; clean = noNote; }
+    clean = clean.trim();
+    if (!clean) { removed += 1; return; }
+    cleanLines.push(clean);
+    started = true;
+  });
+  const joined = cleanLines.join('\n');
+  const rawTokens = joined.split(/[\n\r,，、\s]+/).filter(Boolean);
+  const items = parseCustom(joined);
+  removed += Math.max(0, rawTokens.length - items.length);
+  return {
+    text: items.map((it) => it.name).join('\n'),
+    items,
+    count: items.length,
+    removed
+  };
 }
 
 /** 自定义文本：换行 / 中英文逗号 / 顿号 / 空白拆项，去空去重 */
@@ -674,6 +755,8 @@ module.exports = {
   memberItems,
   orderedMembers,
   numberItems,
+  parseExcludedNumbers,
+  cleanSolitaireText,
   parseCustom,
   pick,
   balancedGroups,

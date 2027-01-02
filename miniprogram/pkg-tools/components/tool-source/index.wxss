@@ -243,6 +243,32 @@
   font-size: 24rpx;
   line-height: 34rpx;
 }
+/* 2027-01-02 方案3：群接龙清洗按钮（与清空并排，走主题令牌） */
+.ts-solitaire-clean {
+  display: inline-block;
+  margin: 12rpx 0 0 12rpx;
+  padding: 8rpx 24rpx;
+  border: 1rpx solid var(--brand-light);
+  border-radius: 999rpx;
+  background: var(--brand-light);
+  color: var(--brand);
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
+/* 2027-01-02 方案3：数字范围常用规模胶囊与排除号码输入 */
+.ts-range-quick { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 16rpx; }
+.ts-range-chip {
+  padding: 10rpx 22rpx;
+  border: 1rpx solid var(--line-1);
+  border-radius: 999rpx;
+  background: var(--fill-soft);
+  color: var(--text-2);
+  font-size: 24rpx;
+  line-height: 32rpx;
+}
+.ts-range-ex { display: flex; align-items: center; gap: 12rpx; margin-top: 14rpx; }
+.ts-range-ex .ts-input { flex: 1 1 auto; min-width: 0; }
+.ts-range-ex-n { flex: 0 0 auto; font-size: 22rpx; color: var(--brand); }
 .ts-tpls {
   display: flex;
   flex-wrap: wrap;

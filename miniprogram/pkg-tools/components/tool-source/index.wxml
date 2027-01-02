@@ -64,6 +64,25 @@
         <input class="ts-input" type="number" value="{{rangeEnd}}" bindinput="onEndInput" maxlength="4" placeholder="45" />
       </view>
     </view>
+    <!-- 2027-01-02 方案3：常用规模快捷胶囊 + 排除号码（选填，实时提示已排除 N 个） -->
+    <view class="ts-range-quick">
+      <view
+        data-pressable
+        wx:for="{{rangeSizes}}"
+        wx:key="label"
+        data-start="{{item.start}}"
+        data-end="{{item.end}}"
+        class="ts-range-chip"
+        catchtap="onRangeSizeTap"
+        hover-class="press-dim"
+        hover-start-time="0"
+        hover-stay-time="60"
+      >{{item.label}}</view>
+    </view>
+    <view class="ts-range-ex">
+      <input class="ts-input" value="{{rangeExcluded}}" placeholder="排除号码（选填，如 7 19）" placeholder-class="ts-ph" bindinput="onRangeExcludedInput" />
+      <text wx:if="{{rangeExcludedCount}}" class="ts-range-ex-n">已排除 {{rangeExcludedCount}} 个</text>
+    </view>
     <view wx:if="{{rangeError}}" class="ts-err">{{rangeError}}</view>
     <view wx:else class="ts-hint">适合按学号 / 座号抽签，一次最多 200 个号码</view>
   </block>
@@ -82,6 +101,8 @@
     />
     <!-- 2026-12-16 方案3：非空才显示一键清空（catchtap 不触发 textarea 输入） -->
     <view wx:if="{{customText}}" data-pressable class="ts-custom-clear" catchtap="onCustomClear" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">清空</view>
+    <!-- 2027-01-02 方案3：群接龙一键清洗（仅自定义区非空显示，catchtap 防误触输入） -->
+    <view wx:if="{{customText}}" data-pressable class="ts-solitaire-clean" catchtap="onSolitaireClean" hover-class="press-dim" hover-start-time="0" hover-stay-time="60">清洗接龙</view>
     <view class="ts-tpls">
       <view
         wx:for="{{templates}}"

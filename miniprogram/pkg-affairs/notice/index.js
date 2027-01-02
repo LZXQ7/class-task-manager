@@ -23,6 +23,8 @@ const unreadCopy = require('../utils/notice-unread-copy');
 const noticeStar = require('../utils/notice-star');
 // 2026-12-24 方案2：回执已读率进度条 + 跨未读/已读双池拼音秒查（只读展示派生）
 const ackView = require('../utils/notice-ack-view');
+// 2027-01-02 方案2：配图查看器手势切图/页码/原图预览纯函数单一真源
+const viewerUtil = require('../utils/notice-viewer');
 /** 左滑删除区总露出宽度（px，包含删除区本身 + 与卡片的间距；
  *  WXSS 里 .nt-del-zone 实际宽度更小，靠 right 留出间距） */
 const BTN_WIDTH = 88;
@@ -202,7 +204,9 @@ Page({
     viewerIndex: 0,
     viewerStyle: '',
     viewerBg: 0,
-    viewerAnim: false
+    viewerAnim: false,
+    // 2027-01-02 方案2：多图页码（仅多图显示）
+    viewerPageText: ''
   },
 
   /** 角色与权限单一真源（onLoad 与冷启动 auth.ready 同源，杜绝权限位漂移，M1/M5） */
@@ -1257,6 +1261,7 @@ Page({
     clearTimeout(this._flyTimer);   // 飞入动画的收尾定时器（页面已销毁还 setData 会报错）
     clearTimeout(this._stackTimer); // 展开正文后重新量高度的定时器
     clearTimeout(this._viewerTimer); // 图片查看器关闭动画的收尾定时器
+    this._vSwipe = null; // 2027-01-02 方案2：查看器手势态与列表左滑 _swipe 严格隔离
   },
 
   /* ---------------- 左滑手势（露出删除区） ---------------- */
@@ -1442,11 +1447,12 @@ Page({
    * 第 2 拍（下一帧）挂 anim 并给目标值 → 过渡真的跑起来。两拍合并成一次会瞬移（踩过的坑）。
    */
   _openViewer(images, index, from) {
+    this._vSwipe = null;
     if (!from || !from.w) {
       const t = this._viewerTarget(null);
       this.setData({
         viewerShow: true, viewerImages: images, viewerIndex: index, viewerFrom: null,
-        viewerAnim: false, viewerBg: 1,
+        viewerAnim: false, viewerBg: 1, viewerPageText: viewerUtil.pageText(index, (images || []).length),
         viewerStyle: 'position:fixed;left:' + t.left + 'px;top:' + t.top + 'px;width:' + t.w + 'px;height:' + t.h + 'px;'
       });
       return;
@@ -1454,7 +1460,7 @@ Page({
     this._viewerFrom = from;   // 关闭时缩回到这个位置（查看期间已用 page-meta 锁滚动，位置不会漂）
     this.setData({
       viewerShow: true, viewerImages: images, viewerIndex: index, viewerFrom: from,
-      viewerAnim: false, viewerBg: 0,
+      viewerAnim: false, viewerBg: 0, viewerPageText: viewerUtil.pageText(index, (images || []).length),
       viewerStyle: 'position:fixed;left:' + from.left + 'px;top:' + from.top + 'px;width:' + from.w + 'px;height:' + from.h + 'px;'
     }, () => {
       const t = this._viewerTarget(from);
@@ -1467,6 +1473,7 @@ Page({
 
   /** 关闭：反向缩回缩略图位置，背景淡出，动画播完再摘掉整个查看器 */
   onViewerClose() {
+    this._vSwipe = null;
     if (!this.data.viewerShow) return;
     const from = this._viewerFrom || this.data.viewerFrom;
     if (!from || !from.w) { this.setData({ viewerShow: false }); return; }
@@ -1484,7 +1491,7 @@ Page({
     if (n < 2) return;
     let i = this.data.viewerIndex - 1;
     if (i < 0) i = n - 1;
-    this.setData({ viewerIndex: i });
+    this.setData({ viewerIndex: i, viewerPageText: viewerUtil.pageText(i, n) });
   },
 
   /** 多图时切换下一张 */
@@ -1493,6 +1500,40 @@ Page({
     if (n < 2) return;
     let i = this.data.viewerIndex + 1;
     if (i >= n) i = 0;
-    this.setData({ viewerIndex: i });
+    this.setData({ viewerIndex: i, viewerPageText: viewerUtil.pageText(i, n) });
+  },
+
+  /* 2027-01-02 方案2：独立手势态 _vSwipe（与列表卡片左滑 _swipe 严格隔离） */
+  onViewerSwipeStart(e) {
+    const t = e && e.touches && e.touches[0];
+    if (!t) { this._vSwipe = null; return; }
+    this._vSwipe = { x: Number(t.clientX) || 0, y: Number(t.clientY) || 0 };
+  },
+
+  onViewerSwipeEnd(e) {
+    const s = this._vSwipe;
+    this._vSwipe = null;
+    if (!s || !this.data.viewerShow) return;
+    const t = e && e.changedTouches && e.changedTouches[0];
+    if (!t) return;
+    const dir = viewerUtil.swipeDirection(s, { x: Number(t.clientX) || 0, y: Number(t.clientY) || 0 }, this.data.viewerImages.length);
+    if (dir === 'prev') this.onViewerPrev();
+    else if (dir === 'next') this.onViewerNext();
+  },
+
+  /** 底部「原图缩放 / 保存」：唤起微信原生原图预览（失败 console.error + 友好 toast，禁空 catch） */
+  onViewerNative() {
+    const urls = viewerUtil.nativeUrls(this.data.viewerImages);
+    const cur = viewerUtil.nativeCurrentUrl(this.data.viewerImages, this.data.viewerIndex);
+    if (!cur || urls.indexOf(cur) < 0) { util.toast('暂无可查看的原图'); return; }
+    try {
+      Promise.resolve(wx.previewImage({ current: cur, urls })).catch((err) => {
+        console.error('[notice] previewImage 失败', err);
+        util.toast('原图打开失败，请长按图片保存');
+      });
+    } catch (err) {
+      console.error('[notice] previewImage 同步异常', err);
+      util.toast('原图打开失败，请长按图片保存');
+    }
   }
 });

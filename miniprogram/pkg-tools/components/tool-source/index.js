@@ -107,6 +107,15 @@ Component({
     rangeStart: '1',
     rangeEnd: '45',
     rangeError: '',
+    /** 2027-01-02 方案3：数字范围常用规模与排除号码（切班/切模式复位防串池，M5） */
+    rangeSizes: [
+      { label: '1~30', start: 1, end: 30 },
+      { label: '1~45', start: 1, end: 45 },
+      { label: '1~50', start: 1, end: 50 },
+      { label: '1~60', start: 1, end: 60 }
+    ],
+    rangeExcluded: '',
+    rangeExcludedCount: 0,
     customText: '',
     /** 2026-12-29 方案3：本机常用名单（独立键 tool_custom_presets_v1，最多 5 套） */
     presets: [],
@@ -125,7 +134,8 @@ Component({
       this._leaveMemberIds = {};
       this.setData({
         manualExcluded: {}, autoExcluded: {}, excluded: {}, excludedCount: 0,
-        leaveExcludeOn: false, leaveTodayCount: 0, searchKw: '', onlyExcluded: false
+        leaveExcludeOn: false, leaveTodayCount: 0, searchKw: '', onlyExcluded: false,
+        rangeExcluded: '', rangeExcludedCount: 0
       }, () => { this._loadMembers(); this._maybeLoadLeave(); });
     }
   },
@@ -289,6 +299,7 @@ Component({
       let items = [];
       let label = '';
       let rangeError = '';
+      let rangeExcludedCount = 0;
       if (d.mode === 'class') {
         // 两套排除合并后才喂候选：手动临时排除 + 今日请假自动排除，互不覆盖（M1/M5）。
         const excluded = Object.assign({}, d.manualExcluded || {}, d.autoExcluded || {});
@@ -298,10 +309,11 @@ Component({
         const g = GROUPS.filter(x => x.key === d.group)[0];
         label = (g ? g.text : '全体') + '名单';
       } else if (d.mode === 'number') {
-        const r = rt.numberItems(d.rangeStart, d.rangeEnd);
+        const r = rt.numberItems(d.rangeStart, d.rangeEnd, d.rangeExcluded);
         items = r.items;
         rangeError = r.error;
-        label = rangeError ? '' : ('号码 ' + Number(d.rangeStart) + '~' + Number(d.rangeEnd));
+        rangeExcludedCount = Number(r.excludedCount) || 0;
+        label = rangeError ? '' : ('号码 ' + Number(d.rangeStart) + '~' + Number(d.rangeEnd) + (rangeExcludedCount ? ' · 排除 ' + rangeExcludedCount + ' 个' : ''));
       } else {
         items = rt.parseCustom(d.customText);
         label = '自定义条目';
@@ -310,7 +322,8 @@ Component({
       // 与 _syncDisplay 完全同源；items/selectedCount 奖池真源不变、不因搜索中断抽奖（M5）
       const v = viewOf(d);
       this.setData({
-        items, label, rangeError, selectedCount: items.length,
+        items, label, rangeError, rangeExcludedCount,
+        selectedCount: items.length,
         displayMembers: v.displayMembers, excluded: v.excluded,
         excludedCount: v.excludedCount, onlyExcluded: v.onlyExcluded,
         hasSearchKw: v.hasSearchKw
@@ -336,7 +349,7 @@ Component({
 
     onModeChange(e) {
       const key = (e && e.detail && e.detail.key) || 'class';
-      this.setData({ mode: key, searchKw: '', onlyExcluded: false }, () => this._emit());
+      this.setData({ mode: key, searchKw: '', onlyExcluded: false, rangeExcluded: '', rangeExcludedCount: 0 }, () => this._emit());
     },
 
     onGroupChange(e) {
@@ -389,6 +402,49 @@ Component({
 
     onEndInput(e) {
       this.setData({ rangeEnd: (e && e.detail && e.detail.value) || '' }, () => this._emit());
+    },
+
+    /** 2027-01-02 方案3：数字范围常用规模快捷胶囊（catchtap 回填并 _emit({reset:true}) 清旧结果） */
+    onRangeSizeTap(e) {
+      const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+      const a = Number(ds.start);
+      const b = Number(ds.end);
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || a > b) return;
+      this.setData({ rangeStart: String(a), rangeEnd: String(b) }, () => this._emit({ reset: true }));
+    },
+
+    /** 2027-01-02 方案3：排除号码输入（实时刷新候选与已排除 N 个，_emit({reset:true}) 防旧结果残留） */
+    onRangeExcludedInput(e) {
+      const text = String((e && e.detail && e.detail.value) || '');
+      this.setData({ rangeExcluded: text }, () => this._emit({ reset: true }));
+    },
+
+    /** 2027-01-02 方案3：群接龙一键清洗（无有效项/无变化给清晰 toast，仅候选池实质变化才 reset 清旧结果） */
+    onSolitaireClean() {
+      const before = String(this.data.customText || '');
+      const r = rt.cleanSolitaireText(before);
+      if (!r.count) { wx.showToast({ title: '没有可清洗的有效名单', icon: 'none' }); return; }
+      // 与 cleanSolitaireText 首行同源做 \r\n 归一化（M1）：CRLF 干净名单不得绕过判据误清抽奖/分组结果
+      const normBefore = before.replace(/\r\n?/g, '\n').trim();
+      if (r.text === normBefore) {
+        wx.showToast({ title: '名单已是干净格式', icon: 'none' });
+        return;
+      }
+      // 仅当清洗前后候选项序列实质变化（长度或任一 name）才 reset；
+      // 空格/逗号等合法分隔名单只规整为每行一项、候选池不变，不得清空已有结果（M5）
+      const prevItems = rt.parseCustom(before);
+      const changed = prevItems.length !== r.items.length
+        || r.items.some((it, i) => it.name !== prevItems[i].name);
+      rt.saveCustom(r.text);
+      if (changed) {
+        this.setData({ customText: r.text }, () => this._emit({ reset: true }));
+      } else {
+        this.setData({ customText: r.text }, () => this._emit());
+      }
+      // removed>0 为真正清洗；removed===0 仅换行/分隔符规整，杜绝「去除 0 处」自相矛盾文案
+      wx.showToast({ title: r.removed > 0
+        ? ('已清洗 ' + r.count + ' 项（去除 ' + r.removed + ' 处）')
+        : ('已整理为 ' + r.count + ' 项（每行一项）'), icon: 'none' });
     },
 
     onCustomInput(e) {

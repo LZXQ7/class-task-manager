@@ -22,7 +22,10 @@ const bad = (m) => { failed++; console.log('  ✗ ' + m); };
 const check = (c, m) => (c ? ok(m) : bad(m));
 
 const UTIL = { toast() {}, confirm: () => Promise.resolve(true), weekdayCn: (n) => '周' + n, weekdayOfNum: () => 1, whenText: () => '第3节' };
-const GAPS = { loadHints: () => ({}), hintSub: (s) => s, sortByLoad: (a) => a };
+const GAPS = {
+  loadHints: () => ({}), hintSub: (s) => s, sortByLoad: (a) => a,
+  deriveSwapQuickView: (c, k) => ({ tabs: [], dayKey: String(k || 'ALL'), list: Array.isArray(c) ? c.slice() : [] })
+};
 
 function loadCore(src) {
   const box = {

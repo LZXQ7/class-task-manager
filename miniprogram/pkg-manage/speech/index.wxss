@@ -350,3 +350,20 @@
   color: var(--text-3);
   background: var(--fill-soft);
 }
+/* 2027-01-02 方案1：SWAP 按日快筛胶囊（有课日可多于 3 个，换行展示） */
+.pk-swap-tabs { display: flex; flex-wrap: wrap; gap: 10rpx; }
+.pk-swap-tab {
+  flex: none;
+  padding: 10rpx 16rpx;
+  font-size: 22rpx;
+  color: var(--text-2);
+  background: var(--fill-soft);
+  border: 2rpx solid var(--line-1);
+  border-radius: 26rpx;
+}
+.pk-swap-tab.on {
+  color: var(--brand);
+  background: var(--brand-light);
+  border-color: var(--brand);
+  font-weight: 600;
+}

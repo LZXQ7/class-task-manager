@@ -228,6 +228,35 @@
         </scroll-view>
       </view>
 
+      <!-- 2027-01-02 方案1：SWAP 按星期/日期快筛与直选列表（保留顶部搜索，ADD/REASSIGN 自动隐藏） -->
+      <view wx:if="{{pickerMode === 'SWAP'}}" class="pk-quick">
+        <view class="pk-swap-tabs">
+          <view
+            wx:for="{{swapDayTabs}}"
+            wx:key="key"
+            data-key="{{item.key}}"
+            class="pk-swap-tab {{swapDayKey === item.key ? 'on' : ''}}"
+            catchtap="onPickerSwapDay"
+          >{{item.text}} {{item.count}}</view>
+        </view>
+        <scroll-view class="pk-quick-list" scroll-y="{{true}}">
+          <view wx:if="{{!swapQuickList.length}}" class="pk-quick-empty">当前日期下暂无可对调同学，可切换「全部」或搜索姓名</view>
+          <view
+            wx:for="{{swapQuickList}}"
+            wx:key="id"
+            data-id="{{item.id}}"
+            class="pk-quick-row"
+            catchtap="onPickSwapQuick"
+            hover-class="press-dim"
+            hover-start-time="0"
+            hover-stay-time="60"
+          >
+            <text class="pk-quick-name">{{item.name}}</text>
+            <text class="pk-quick-sub">{{item.where}}</text>
+          </view>
+        </scroll-view>
+      </view>
+
       <view class="pk-gap">
         <text class="pk-gap-text">{{pickerMode === 'SWAP' ? '共 ' + pickerCount + ' 人，选一位已排在其它课次的同学双向对调：他去你原课次值日，你去他课次值日。' : '共 ' + pickerCount + ' 人，灰色为不可选（已在此课次 / 请假 / 分组不符）；带「测试」标记的是测试账号，可手动排入，用来验证换班通知。'}}</text>
       </view>

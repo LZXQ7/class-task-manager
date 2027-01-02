@@ -37,7 +37,10 @@ function loadCore(src) {
     require: (id) => {
       if (String(id).indexOf('member-search') >= 0) return MS;
       if (String(id).indexOf('schedule-gaps') >= 0) {
-        return { loadHints: () => ({}), hintSub: (s) => s, sortByLoad: (a) => a };
+        return {
+          loadHints: () => ({}), hintSub: (s) => s, sortByLoad: (a) => a,
+          deriveSwapQuickView: (c, k) => ({ tabs: [], dayKey: String(k || 'ALL'), list: Array.isArray(c) ? c.slice() : [] })
+        };
       }
       return { toast: (m) => toasts.push(m) };
     }

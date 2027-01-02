@@ -602,6 +602,18 @@
 .nt-vdots { position: fixed; bottom: 48rpx; left: 0; right: 0; z-index: 102; display: flex; justify-content: center; gap: 12rpx; }
 .nt-vdot { width: 14rpx; height: 14rpx; border-radius: 50%; background: rgba(255, 255, 255, 0.4); }
 .nt-vdot.on { background: var(--bg-card); }
+/* 2027-01-02 方案2：多图页码 + 底部原图缩放/保存胶囊（用已定义主题令牌） */
+.nt-vpage {
+  position: fixed; top: 96rpx; left: 0; right: 0; z-index: 103;
+  text-align: center; font-size: 26rpx; color: #FFFFFF; letter-spacing: 2rpx;
+  font-variant-numeric: tabular-nums;
+}
+.nt-vnative {
+  position: fixed; bottom: 104rpx; left: 50%; transform: translateX(-50%); z-index: 103;
+  padding: 14rpx 32rpx; border-radius: 32rpx;
+  font-size: 24rpx; color: #FFFFFF; white-space: nowrap;
+  background: rgba(255, 255, 255, 0.18); border: 2rpx solid rgba(255, 255, 255, 0.28);
+}
 
 /* 无障碍兜底：系统开启「减少动态效果」时，高度与箭头都直接到位，不做过渡。
    （过渡时长压到 0.01ms 而不是写 none，是为了让 transitionend / 计时逻辑不突变） */
