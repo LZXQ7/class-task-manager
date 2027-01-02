@@ -108,6 +108,7 @@ Page({
   },
 
   onUnload() {
+    this._unloaded = true;
     theme.unmount(this);   // 深色模式：摘掉主题订阅
   },
 
@@ -124,7 +125,7 @@ Page({
     if (!this._readyBound && app && app.globalData && app.globalData.authChecked === false && typeof app.ready === 'function') {
       this._readyBound = true;
       // app.ready() 是无参 Promise 方法（与 home/mine/duty 等 11 处同源，M1/M3）
-      app.ready().then(() => this.load())
+      app.ready().then(() => { if (!this._unloaded) this.load(); })
         .catch((e) => console.error('[classinfo] app.ready failed', e && e.stack ? e.stack : e));
     }
   },
@@ -333,41 +334,39 @@ Page({
     const arg = classId ? { classId } : {};
     const key = mem.keys.classinfo(cid);
     const cached = mem.read(key);
-
-    /* SWR：先用内存缓存同步渲染 —— 切回本页 / 切回同一个班时瞬间出数，不闪骨架、不白屏。
-     * 缓存只在本运行期有效（不落 storage，与首页 / 通知策略一致）。 */
-    if (cached) {
-      this.setData({ loading: false, stats: cached.stats, feeBalance: cached.feeBalance });
-    }
-    /* 频率闸门：同一班 + 数据仍在新鲜窗口内 + 非强制 → 不打接口。
-     * onShow 每次都跑、Tab 切回都重跑，但班级概况这类低频变化的数据没必要每次打；
-     * 切班（cid 变化）会自然触发重拉，显式动作可传 force 强制刷新。 */
+    if (cached) this.setData({ loading: false, stats: cached.stats, feeBalance: cached.feeBalance });
     const now = Date.now();
+    // 新鲜缓存命中早退：推进代次作废先前在途回包并清在飞标记，防切班慢回包覆写当前班（M3/M5）
     if (!force && cached && this._lastClassId === cid && this._lastLoad && now - this._lastLoad < STALE_MS) {
+      this._dataSeq = (this._dataSeq || 0) + 1;
+      this._inflightCid = null;
       return;
     }
-    /* 没缓存也没内容才显示骨架；有缓存时保持缓存内容、后台静默刷新（避免切回白屏一闪）。 */
     const hasContent = !!this._hasData;
     if (!hasContent && !cached) this.setData({ loading: true });
-
-    /* 同一班的请求已在飞 → 不重复打。
-     * 教职工路径会先按「已知班级」出统计、chips 到齐后再确认选中班；两次 cid 常常相同，
-     * 不去重就会在冷启动时把同一份数据连打两次（6s 直接翻成 12s）。 */
-    if (this._inflightCid === cid) return;
+    // 同班在飞去重：不推进 _dataSeq（否则作废首发请求回包致永久骨架屏死锁），force 可穿透
+    if (!force && this._inflightCid === cid) return;
+    const seq = (this._dataSeq = (this._dataSeq || 0) + 1);
     this._inflightCid = cid;
+    const ok = () => !this._unloaded && seq === this._dataSeq
+      && (Number(this.data.viewClassId) || 0) === cid;
+    const slot = Object.assign({}, cached || {});
 
     // 成员统计（总人数 / A 组 / B 组）—— 班级概况的核心数字
     api.memberStats(arg, { toast: false })
       .then((r) => {
+        if (!ok()) return;
         this._inflightCid = null;
         this._hasData = true;
         this._lastLoad = Date.now();
         this._lastClassId = cid;
-        mem.write(key, { stats: r, feeBalance: this.data.feeBalance });
+        slot.stats = r;
+        mem.write(key, slot);
         this.setData({ loading: false, stats: r });
       })
       .catch((e) => {
         // 不吞：真实原因（超时 / 业务码 / JS 异常）落 console，下次一眼可见
+        if (!ok()) return;
         this._inflightCid = null;
         console.error('[classinfo] memberStats failed', e && e.stack ? e.stack : e);
         this.setData({ loading: false, stats: null });
@@ -376,12 +375,15 @@ Page({
     // 班费余额（total − 已消费，后端 getSummary 直接给 balance）；拿不到保持 null，卡里显示通用文案
     api.feeSummary(arg, { toast: false })
       .then((r) => {
+        if (!ok()) return;
         const c = (r && r.class) || {};
         const feeBalance = (c.balance != null ? Number(c.balance) : null);
-        mem.write(key, { stats: this.data.stats, feeBalance });
+        slot.feeBalance = feeBalance;
+        mem.write(key, slot);
         this.setData({ feeBalance });
       })
       .catch((e) => {
+        if (!ok()) return;
         console.error('[classinfo] feeSummary failed', e && e.stack ? e.stack : e);
       });
   },

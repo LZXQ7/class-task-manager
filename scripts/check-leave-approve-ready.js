@@ -113,7 +113,7 @@ async function replay(pageSrc, opts) {
     check(delta > 0, label + '：变异后翻红（门禁有牙）');
   }
   await mutate('变异1 去掉 app.ready 订阅',
-    "if (app && app.globalData && app.globalData.authChecked === false && typeof app.ready === 'function') {\n      app.ready().then(() => this._syncApproveRole()).catch(() => {});\n    }",
+    "if (app && app.globalData && app.globalData.authChecked === false && typeof app.ready === 'function') {\n      app.ready().then(() => {\n        if (this._unloaded) return;\n        this._syncApproveRole();\n      }).catch((e) => console.error('[leave] app.ready failed', e && e.stack ? e.stack : e));\n    }",
     '');
   await mutate('变异2 _syncApproveRole 不补拉审批列表',
     '      this._loadPending();\n      this._loadReviewed();',

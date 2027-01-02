@@ -153,6 +153,12 @@ Page({
     this._targetSessionId = Number(o.sessionId) || 0;
     const hasScope = o.scope !== undefined && o.scope !== null;
     const scopeParam = hasScope ? ((o.scope === 'A' || o.scope === 'B') ? o.scope : 'ALL') : '';
+    this._scopeParam = scopeParam;
+    this._unloaded = false;
+    this._kickTimer = null;
+    this._sessSeq = 0;
+    this._leaveSeq = 0;
+    this._attSeq = 0;
     const initGroup = scopeParam || g || 'ALL';
     // 脏态基线 / 展示层筛选：切号、重载一律重置（M5 状态语义不残留）
     this._savedAtt = {};
@@ -179,17 +185,25 @@ Page({
       guardShow: false,
       navTitle: name ? (name + ' · 考勤') : '课堂考勤'
     });
-    if (!canEdit) {
-      util.toast('你没有考勤权限');
-      // 门禁沙盒的 wx 桩未必实现 navigateBack；真机一定有
-      setTimeout(() => { if (typeof wx.navigateBack === 'function') wx.navigateBack(); }, 900);
+    // 无缓存冷启动（authChecked===false）：身份与 config 都晚于 onLoad，
+    // 此时不踢出、不提前 _loadAll()，等 app.ready() 就绪后重判权限再拉数（M3/M5）
+    const deferred = !!(app && app.globalData && app.globalData.authChecked === false
+      && typeof app.ready === 'function');
+    if (!canEdit && !deferred) {
+      this._kickNoAuth();
       return;
     }
     // 登录晚于 onLoad：就绪后补一次身份，避免冷启动首屏被误判无权限。
     // 同时课次改走 listWeek 依赖 config.termStart 算周次，冷启动时 config 也晚于 onLoad，
     // 所以身份就绪后必须重拉一次课次（否则首屏课次恒空）。
-    if (app && app.globalData && !app.globalData.authChecked) {
+    if (deferred) {
       app.ready().then(() => {
+        if (this._unloaded) return;
+        // 就绪后仍无考勤权才踢出（原误判：未判 authChecked 直接 return 使下方补刷成死代码）
+        if (!(app.canLeave && app.canLeave()) && !(app.canRosterEdit && app.canRosterEdit())) {
+          this._kickNoAuth();
+          return;
+        }
         this._loadSessions();
         const l = !!(app.canLeave && app.canLeave());
         const r = !!(app.canRosterEdit && app.canRosterEdit());
@@ -197,22 +211,30 @@ Page({
         const m2 = !!(app.isSuper && app.isSuper()) || !!(p2 && p2.groupTag === 'X');
         const g2 = (p2 && (p2.groupTag === 'A' || p2.groupTag === 'B')) ? p2.groupTag : '';
         const needGroup = g2 !== this.data.myGroup;
-        // 只有本账号分组真的变了才重算筛选，避免重复请求覆盖用户手动选择
+        // 首页直达的 scopeParam 是用户明确指定的点名范围，就绪后同步身份不得覆盖它
         const patch = needGroup
-          ? { canManage: m2, myGroup: g2, groupFilter: g2 || 'ALL' }
+          ? { canManage: m2, myGroup: g2, groupFilter: this._scopeParam || (g2 || 'ALL') }
           : { canManage: m2 };
-        if ((l || r) && !this.data.canEdit) {
-          this.setData(Object.assign({ canEdit: true }, patch), () => {
-            if (needGroup) this._applySessions(true); else this._loadAll();
-          });
-        } else if (m2 !== this.data.canManage || needGroup) {
-          this.setData(patch, () => {
-            if (needGroup) this._applySessions(true); else this._loadMembers();
-          });
-        }
-      }).catch(() => {});
+        this.setData(Object.assign({ canEdit: true }, patch), () => {
+          this._loadMembers();
+          this._loadLeave();
+          if (needGroup) this._applySessions(true);
+        });
+      }).catch((e) => console.error('[attendance] app.ready failed', e && e.stack ? e.stack : e));
+    } else {
+      this._loadAll();
     }
-    this._loadAll();
+  },
+
+  /** 无考勤权统一踢出入口：定时器存实例，卸载时清理避免野 navigateBack（M3） */
+  _kickNoAuth() {
+    util.toast('你没有考勤权限');
+    // 门禁沙盒的 wx 桩未必实现 navigateBack；真机一定有
+    if (this._kickTimer) clearTimeout(this._kickTimer);
+    this._kickTimer = setTimeout(() => {
+      this._kickTimer = null;
+      if (typeof wx.navigateBack === 'function') wx.navigateBack();
+    }, 900);
   },
 
   onShow() {
@@ -220,6 +242,8 @@ Page({
   },
 
   onUnload() {
+    this._unloaded = true;
+    if (this._kickTimer) { clearTimeout(this._kickTimer); this._kickTimer = null; }
     theme.unmount(this);
     // 2026-12-04：页面销毁时必须关系统返回守卫，避免影响后续页面（无脏数据也不误拦）
     if (typeof wx.disableAlertBeforeUnload === 'function') {
@@ -259,13 +283,16 @@ Page({
    *    习近平课」「前4周的全班语文」都列进了 12-03 第12周 ⇒ 用户实锤。改走 listWeek 真源。
    */
   _loadSessions() {
+    const seq = (this._sessSeq = (this._sessSeq || 0) + 1);
     const wk = this._weekOf(this.data.date);
     if (!wk) {
+      if (this._unloaded || seq !== this._sessSeq) return;
       this.setData({ sessionsRaw: [], sessions: [], sessionLabel: '', sessionScope: '' }, () => this._decorate());
       return;
     }
     api.courseListWeek(this._payload({ week: wk }), { toast: false })
       .then((r) => {
+        if (this._unloaded || seq !== this._sessSeq) return;
         // 保洁课次（打扫410 / 大扫除）不在课表/考勤点名范围，口径与 data/timetable.js 的
         // CLEAN_NAME_RE 一致（listWeek 未 SELECT s.kind，只能按名字过滤，与课程表页同源）。
         const CLEAN_NAME = /打扫|大扫除/;
@@ -283,7 +310,11 @@ Page({
           }));
         this.setData({ sessionsRaw: list }, () => this._applySessions(true));
       })
-      .catch(() => this.setData({ sessionsRaw: [], sessions: [], sessionLabel: '', sessionScope: '' }, () => this._decorate()));
+      .catch((e) => {
+        if (this._unloaded || seq !== this._sessSeq) return;
+        console.error('[attendance] courseListWeek failed', e && e.stack ? e.stack : e);
+        this.setData({ sessionsRaw: [], sessions: [], sessionLabel: '', sessionScope: '' }, () => this._decorate());
+      });
   },
 
   /**
@@ -353,6 +384,7 @@ Page({
     //    这里若写死 manage 会被 member.list 的 requireAdmin 拒掉 ⇒ 考勤名单恒空（静默失败）。
     api.memberList(this._payload({ public: this.data.canManage ? 'manage' : 'read' }), { toast: false })
       .then((list) => {
+        if (this._unloaded) return;
         const rows = (list || [])
           .filter((x) => x.status !== 'DISABLED' && x.groupTag !== 'X')
           .map((x) => Object.assign({}, x, {
@@ -361,13 +393,19 @@ Page({
           .sort((a, b) => a.seq - b.seq);
         this.setData({ members: rows, loading: false }, () => this._decorate());
       })
-      .catch(() => this.setData({ members: [], loading: false }, () => this._decorate()));
+      .catch((e) => {
+        if (this._unloaded) return;
+        console.error('[attendance] memberList failed', e && e.stack ? e.stack : e);
+        this.setData({ members: [], loading: false }, () => this._decorate());
+      });
   },
 
   /** 今日生效请假（按所选日期，leaveBoard 原生支持 date 参数） */
   _loadLeave() {
+    const seq = (this._leaveSeq = (this._leaveSeq || 0) + 1);
     api.leaveBoard(this._payload({ date: this.data.date }), { toast: false })
       .then((r) => {
+        if (this._unloaded || seq !== this._leaveSeq) return;
         const map = {};
         // 2026-12-09：保留日期口径全列假条（含时段），供「复制考勤汇报」与首页同口径拼装
         this._leaveRaw = ((r && r.list) || []).slice();
@@ -379,15 +417,20 @@ Page({
         });
         this.setData({ leaveMap: map }, () => this._decorate());
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (this._unloaded || seq !== this._leaveSeq) return;
+        console.error('[attendance] leaveBoard failed', e && e.stack ? e.stack : e);
+      });
   },
 
   _loadAttendance() {
+    const seq = (this._attSeq = (this._attSeq || 0) + 1);
     const s = this.data.sessions[this.data.sessionIndex] || null;
     const sessionId = s ? s.id : 0;
     // 当天无课次时不能带 sessionId=0 请求：后端仅在 sessionId>0 才按课次过滤，
     // 会把当天别的课次/别组考勤拉回来串显（M5 状态语义漂移）。直接清空本页派生态并回调装饰。
     if (!sessionId) {
+      if (this._unloaded || seq !== this._attSeq) return;
       this._explicitIds = {};
       this.setData({ attMap: {} }, () => {
         this._savedAtt = this._snapAtt();
@@ -397,6 +440,7 @@ Page({
     }
     api.attendanceList(this._payload({ date: this.data.date, sessionId }), { toast: false })
       .then((r) => {
+        if (this._unloaded || seq !== this._attSeq) return;
         const map = {};
         ((r && r.list) || []).forEach((x) => {
           const id = Number(x.memberId) || 0;
@@ -413,6 +457,7 @@ Page({
         });
       })
       .catch((e) => {
+        if (this._unloaded || seq !== this._attSeq) return;
         // M3：重拉失败不静默吞掉；保留现有 attMap，不把用户眼前的数据清空
         console.error('[attendance] 考勤记录重拉失败', e && (e.errMsg || e.stack) ? (e.errMsg || e.stack) : e);
         util.toast('考勤记录加载失败，请重试');

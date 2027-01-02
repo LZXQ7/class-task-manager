@@ -136,10 +136,15 @@ function judge(X) {
     const ctx = { data: { reasonIndex: 3, reasonIsOther: true, reasonNote: '实习证明' },
       _applyReason(i) { callMethod(X.js, '_applyReason', this, undefined, { REASON_OPTS: REASON, idx: i }); },
       setData(patch) { Object.assign(this.data, patch); } };
-    callMethod(X.js, 'onReasonTap', ctx, { currentTarget: { dataset: { i: 0 } } });
+    callMethod(X.js, 'onReasonTap', ctx, { currentTarget: { dataset: { i: 0 } } }, { REASON_OPTS: REASON });
     const a = ctx.data.reasonIndex === 0 && ctx.data.reasonIsOther === false && ctx.data.reasonNote === '';
-    callMethod(X.js, 'onReasonTap', ctx, { currentTarget: { dataset: { i: 3 } } });
-    return a && ctx.data.reasonIsOther === true;
+    callMethod(X.js, 'onReasonTap', ctx, { currentTarget: { dataset: { i: 3 } } }, { REASON_OPTS: REASON });
+    ctx.data.reasonNote = '实习证明';
+    // 非法下标（空串 / 缺失 / 超界）一律不改事由、不清手填说明（M1/M3）
+    callMethod(X.js, 'onReasonTap', ctx, { currentTarget: { dataset: { i: '' } } }, { REASON_OPTS: REASON });
+    callMethod(X.js, 'onReasonTap', ctx, { currentTarget: { dataset: {} } }, { REASON_OPTS: REASON });
+    callMethod(X.js, 'onReasonTap', ctx, { currentTarget: { dataset: { i: 99 } } }, { REASON_OPTS: REASON });
+    return a && ctx.data.reasonIsOther === true && ctx.data.reasonIndex === 3 && ctx.data.reasonNote === '实习证明';
   })());
 
   // ③ 驳回/撤回一键修改重提

@@ -368,7 +368,8 @@ async function replayToolSource(src) {
   await mutate('变异2b notice 就绪回调漏掉 _syncRole', NOTICE_SRC,
     "this._syncRole();\n        this.load();", 'this.load();', replayNotice);
   await mutate('变异3a classinfo 订阅退回 app.ready(() => ...) 回调式', CLASSINFO_SRC,
-    '      app.ready().then(() => this.load())', '      app.ready(() => this.load())', replayClassinfo);
+    '      app.ready().then(() => { if (!this._unloaded) this.load(); })',
+    '      app.ready(() => { if (!this._unloaded) this.load(); })', replayClassinfo);
   await mutate('变异4a tool-source 订阅退回 app.ready(() => ...) 回调式', TOOLSOURCE_SRC,
     '        app.ready().then(() => {', '        app.ready(() => {', replayToolSource);
   await mutate('变异4b tool-source 去掉 attached 的 app.ready 订阅', TOOLSOURCE_SRC,

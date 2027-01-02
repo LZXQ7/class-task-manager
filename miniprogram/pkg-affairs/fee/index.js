@@ -391,11 +391,15 @@ Page({
     }
     this._feeLoading = true;
     this._feeLoadedAt = now;
+    // 切班并发乱序守卫：旧班回包/超时均不得覆写新班的余额明细与成功态（M3/M5）
+    const seq = (this._feeSeq = (this._feeSeq || 0) + 1);
     // 跨班查看：把当前选中的查看班级带给后端（0/空=本人主班，resolveClassId 回退）
     const viewCid = Number(this.data.feeViewClassId) || 0;
     const arg = viewCid ? { classId: viewCid } : {};
     api.feeSummary(arg, { toast: false })
       .then((r) => {
+        if (this._destroyed || seq !== this._feeSeq) return;
+        this._feeLoading = false;
         const feeClass = this._fmtFund(r && r.class);
         const feeLeague = this._fmtFund(r && r.league);
         // 2026-12-26：仅保留班费，feeActive 恒取 feeClass、canManage 恒取班费管理权
@@ -410,11 +414,12 @@ Page({
         }, () => { this._refreshGroups(); this._refreshPreview(); });
       })
       .catch((e) => {
+        if (this._destroyed || seq !== this._feeSeq) return;
+        this._feeLoading = false;
         // 不吞：真实原因（超时 / 业务码 / JS 异常）一律落 console，下次一眼可见
         console.error('[fee] getSummary failed', e);
         this.setData({ failed: true, loading: false });
-      })
-      .then(() => { this._feeLoading = false; });
+      });
   },
   /**
    * 班费/团费跨班查看（v0.7.43）：拉「可查看班级」列表 —— **仅辅导员**。
@@ -423,6 +428,7 @@ Page({
   _loadFeeClassList() {
     api.classList({ all: true }, { toast: false })
       .then((list) => {
+        if (this._destroyed) return;
         const arr = Array.isArray(list) ? list : [];
         const ids = arr.map(c => Number(c.id));
         const oldSel = Number(this.data.feeViewClassId) || 0;
@@ -434,7 +440,10 @@ Page({
         this.setData({ feeClassList: arr, feeViewClassId: sel });
         if (sel && sel !== oldSel) this._loadFee(true);
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (this._destroyed) return;
+        console.error('[fee] classList failed', e && e.stack ? e.stack : e);
+      });
   },
   /** 班费/团费切班：选中某个可查看班级后立即重拉该班的钱 */
   onFeeClassPick(e) {

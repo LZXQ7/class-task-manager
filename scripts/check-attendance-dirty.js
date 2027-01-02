@@ -176,7 +176,7 @@ variant('dialog 组件注册被删', (V) => { V.json = V.json.replace(/,\s*"dial
 variant('系统返回兜底被删', (V) => { V.js = V.js.split('wx.enableAlertBeforeUnload').join('wx.noSuchAlert'); });
 variant('首页去考勤取消权限门控', (V) => { V.homeWxml = V.homeWxml.replace('wx:if="{{canCourseInfo && canLeave}}" class="ci-go"', 'class="ci-go"'); });
 variant('无课次仍拉全天考勤', (V) => {
-  const from = "    if (!sessionId) {\n      this._explicitIds = {};\n      this.setData({ attMap: {} }, () => {\n        this._savedAtt = this._snapAtt();\n        this._decorate();\n      });\n      return;\n    }\n";
+  const from = "    if (!sessionId) {\n      if (this._unloaded || seq !== this._attSeq) return;\n      this._explicitIds = {};\n      this.setData({ attMap: {} }, () => {\n        this._savedAtt = this._snapAtt();\n        this._decorate();\n      });\n      return;\n    }\n";
   V.js = V.js.replace(from, '');
 });
 variant('保存成功不清 _explicitIds', (V) => {

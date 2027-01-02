@@ -201,8 +201,12 @@ Page({
     // 订阅一次 app.ready() 补刷审批权（与 mine/roster/classes 同源；严格 === false 兼容门禁桩，M1/M5）
     this._wantApproveTab = wantApproveTab;
     this._manualTabSwitched = false;
+    this._unloaded = false;
     if (app && app.globalData && app.globalData.authChecked === false && typeof app.ready === 'function') {
-      app.ready().then(() => this._syncApproveRole()).catch(() => {});
+      app.ready().then(() => {
+        if (this._unloaded) return;
+        this._syncApproveRole();
+      }).catch((e) => console.error('[leave] app.ready failed', e && e.stack ? e.stack : e));
     }
     /* 2026-12-19 方案3：从首页今日课次直达时的预填——日期/时段都经白名单校验，
        非法值回落默认「今天 + 全天」；预填只改表单展示态，冲突校验与假条必传一步不省。 */
@@ -221,12 +225,13 @@ Page({
     });
   },
 
-  onUnload() { theme.unmount(this); },
+  onUnload() { this._unloaded = true; theme.unmount(this); },
 
   onShow() { this.load(); },
 
   /** 2026-12-31 每日巡检缺陷4：异步登录就绪后 canApprove 由 false 翻 true，补审批 tab 并拉审批列表（M1/M5） */
   _syncApproveRole() {
+    if (this._unloaded) return;
     const app = getApp();
     const canApprove = !!(app && app.canApprove && app.canApprove());
     if (!canApprove || canApprove === this.data.canApprove) return;
@@ -669,7 +674,14 @@ Page({
 
   /** 2026-12-13 方案3：4 枚平铺单选胶囊替代 picker，减少跳转层级（复用 REASON_OPTS） */
   onReasonTap(e) {
-    const i = Number((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.i) || 0);
+    // 与名册 onLeaveReasonTap 同口径：严格校验非空非负整数下标，
+    // 非法入参（空串/缺失/超界）一律 return，避免 Number("")===0 命中公假并清空手填说明（M1/M3）
+    const raw = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.i);
+    if (typeof raw !== 'string' && typeof raw !== 'number') return;
+    const t = String(raw).trim();
+    if (!/^\d+$/.test(t)) return;
+    const i = Number(t);
+    if (i < 0 || i >= REASON_OPTS.length) return;
     this._applyReason(i);
   },
 

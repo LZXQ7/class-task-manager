@@ -50,27 +50,53 @@ Page({
       current: c.currentWeek || 1, week: c.currentWeek || 1
     });
   },
-  onUnload() { theme.unmount(this); swipe.cancel(this); },
+  onUnload() { this._unloaded = true; theme.unmount(this); swipe.cancel(this); },
   onShow() {
     const app = getApp();
     if (app.track) app.track.pageView('manual');
-    const run = () => this.load();
-    if (app && app.globalData && !app.globalData.authChecked) app.ready().then(run);
-    else run();
+    const run = () => {
+      if (!this._weekManual) this._syncConfigFromApp();
+      this.load();
+    };
+    if (app && app.globalData && !app.globalData.authChecked && typeof app.ready === 'function') {
+      app.ready().then(run).catch((e) => console.error('[manual] app.ready failed', e && e.stack ? e.stack : e));
+    } else run();
+  },
+
+  /** 冷启动 config 晚于 onLoad 就绪：用户未手动切周时同步真实周次，避免卡第 1 周请求错周（M1/M5） */
+  _syncConfigFromApp() {
+    if (this._unloaded || this._weekManual) return;
+    const c = (getApp().globalData && getApp().globalData.config) || {};
+    const patch = {};
+    if (c.termStart) patch.termStart = c.termStart;
+    if (c.totalWeeks) patch.totalWeeks = c.totalWeeks;
+    if (c.currentWeek) { patch.current = c.currentWeek; patch.week = c.currentWeek; }
+    if (Object.keys(patch).length) this.setData(patch);
   },
 
   _memKey() { return mem.keys.manual(this.data.week); },
   _invalidateDuty() { mem.invalidateSchedule(this.data.week); },
 
   load() {
+    // 切周代次守卫：旧周/已卸载回包整条丢弃，不写全局缓存也不覆盖当前周（M3/M5）
+    const seq = (this._loadSeq = (this._loadSeq || 0) + 1);
     const key = this._memKey();
     const cached = mem.read(key);
     const hasContent = !!cached;
+    if (this._unloaded || seq !== this._loadSeq) return;
     if (hasContent) this._paint(cached);
     else this.setData({ loading: true, failed: false });
     api.scheduleManualBoard({ week: this.data.week }, { toast: false })
-      .then((r) => { mem.write(key, r); this._paint(r); })
-      .catch((e) => { this.setData({ loading: false, failed: !hasContent }); util.toast(board.errText(e)); });
+      .then((r) => {
+        if (this._unloaded || seq !== this._loadSeq) return;
+        mem.write(key, r);
+        this._paint(r);
+      })
+      .catch((e) => {
+        if (this._unloaded || seq !== this._loadSeq) return;
+        this.setData({ loading: false, failed: !hasContent });
+        util.toast(board.errText(e));
+      });
   },
 
   _paint(r) {
@@ -163,6 +189,7 @@ Page({
     this.onWeekChange({ detail: { week: wk } });
   },
   _applyWeek(wk) {
+    this._weekManual = true;
     this.setData({ onlyConflict: false });
     this.setData({ week: wk, personKw: '', personHasKw: false, personMatchCount: 0, personSessionCount: 0 });
     this.setData({ workloadShow: false, workloadGroup: 'ALL' });
